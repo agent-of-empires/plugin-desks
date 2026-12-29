@@ -14,7 +14,7 @@ import time
 import tty
 from pathlib import Path
 
-from desk_core.actions import ACTIONS, ACTION_BY_ID, HELP_ONLY, TAB_NEEDS
+from desk_core.actions import ACTION_BY_ID, TAB_NEEDS
 
 from . import aoe
 from .box import Confirm, Editor
@@ -35,14 +35,11 @@ START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
 KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down", "\r": "enter", "\x1b[C": "enter",
         "\x1bOC": "enter", "\x1b": "back", "\x1b[D": "back", "\x1bOD": "back", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", " ": "pgdn", "b": "browser",
         "n": "next", "p": "prev", "a": "ask", "y": "yes", "o": "order", "<": "less", ">": "more", "u": "undo",
-        "q": "quit", "\x03": "quit", "?": "help", ":": "palette", "\x0b": "palette",
+        "q": "quit", "\x03": "quit", "?": "help",
         "[": "tab.prev", "]": "tab.next", "\t": "tab.next", "\x1b[Z": "tab.prev",
         **{str(i): f"tab{i}" for i in range(1, 10)}}
-# how a key is written in help and hints, for the checks and the palette
-DISPLAY_KEYS = {"↑": "\x1b[A", "↓": "\x1b[B", "Enter": "\r", "Esc": "\x1b", "PgDn": "\x1b[6~", "PgUp": "\x1b[5~",
-                "Ctrl-C": "\x03", "Ctrl-K": "\x0b", "Ctrl-S": "\x13", "Tab": "\t", "Shift-Tab": "\x1b[Z", "Space": " "}
 HELP_GROUPS = (
-    ("Everywhere", ("quit", "help", "palette")),
+    ("Everywhere", ("quit", "help")),
     ("Desk tabs", ("tab.next", "tab.prev", "tab.jump")),
     ("The list", ("up", "down", "enter", "next", "prev", "ask", "order", "less", "more", "browser", "pgdn")),
     ("A card", ("up", "down", "enter", "next", "prev", "ask", "browser", "back", "undo", "pgdn")),
@@ -111,7 +108,6 @@ class App:
         self.tab = TAB_NEEDS  # the active tab: TAB_NEEDS (every desk) or a desk id
         self.memory, self.restore_mem, self.tabs_seen = {}, None, None  # per-tab selection, scroll, open card and trail
         self.help_open, self.help_pane = False, Pane()  # ? help over the same state, Esc closes it
-        self.palette = None  # : action palette: {ctx, query, pane, reset}
         self.done = False  # q or Ctrl-C asked to quit
         self.tabs_at, self.tab_spots = None, []  # the tab row's line and the click spots on it
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach, "copy": aoe.copy}
@@ -215,8 +211,6 @@ class App:
     def context(self):
         if self.help_open:
             return "help"
-        if self.palette is not None:
-            return "palette"
         if isinstance(self.box, Editor):
             return "editor"
         if self.box:
@@ -227,8 +221,6 @@ class App:
         """The key bar's hints for the current context: every one is a real binding (FF-03)."""
         if self.help_open:
             return [("Esc", "close", "back"), ("↑↓", "scroll", None), ("q", "quit", "quit")]
-        if self.palette is not None:
-            return [("↑↓", "move", None), ("Enter", "run", "enter"), ("Esc", "close", "back"), ("Ctrl-C", "quit", "quit")]
         if isinstance(self.box, Editor):
             return [*[("Ctrl+S", "continue", "send")] * (self.box.do["act"] in ("ask", "reply")), ("Esc", "done", "back"),
                     ("Enter", "new line", None), ("Ctrl-C", "quit", "quit")]
@@ -242,10 +234,10 @@ class App:
                 *[("[", "prev tab", "tab.prev"), ("]", "next tab", "tab.next")] * (len(self.tabs()) > 1),
                 *[("o", "by desk" if self.order else "longest first", "order")] * (not self.reading),
                 *[("<", "narrower", "less"), (">", "wider list", "more")] * (self.split is not None), ("b", "browser", "browser"),
-                ("?", "help", "help"), (":", "actions", "palette"), ("q", "quit", "quit")]
+                ("?", "help", "help"), ("q", "quit", "quit")]
 
     def help_view(self):
-        """`?` help, built from the same action table as the bar and the palette."""
+        """`?` help, built from the action table."""
         sections = []
         for title, ids in HELP_GROUPS:
             rows = [{"text": f"{' / '.join(a.keys)}   {a.title}"} for a in (ACTION_BY_ID[i] for i in ids)]
@@ -255,13 +247,6 @@ class App:
             "Ctrl+S   send the words", "Esc   keep them and close", "Enter   new line", "Ctrl+U / Ctrl+W   delete to the line start / word",
             "Home / End / PgUp / PgDn   move in the field", "Ctrl-C   quit (refused while your words are unsent)")]})
         return {"sections": sections}
-
-    def palette_entries(self):
-        """The actions of the palette's context that match its title prefix, in table order."""
-        if self.palette is None:
-            return []
-        q = self.palette["query"].casefold()
-        return [a for a in ACTIONS if a.in_palette and self.palette["ctx"] in a.contexts and a.title.casefold().startswith(q)]
 
     def drawn(self, cols, rows):
         tiny = cols < MIN_COLS or rows < MIN_ROWS
@@ -281,21 +266,6 @@ class App:
                 self.body = 0, height
                 self.help_pane.show(lines(self.help_view(), cols, compact=True), height)
                 return self.help_pane.drawn(cols, self.style, True, None, down)
-            if self.palette is not None:
-                self.body = 0, height
-                entries = self.palette_entries()
-                rows_ = [{"text": f"{a.title}   {' / '.join(a.keys)}", "id": a.id, "do": {"palette": a.id}} for a in entries]
-                pane = self.palette["pane"]
-                pane.show(rows_, max(1, height - 1))
-                if self.palette.get("reset") or (rows_ and (pane.cur is None or pane.cur >= len(rows_))):
-                    pane.cur = 0 if rows_ else None
-                    self.palette["reset"] = False
-                    pane.reveal()
-                dump = [ink(self.style["name"], fit(f"Action: {self.palette['query']}▌", cols))]
-                dump += pane.drawn(cols, self.style, True, None, down)
-                if not rows_:
-                    dump = dump[:1] + [ink(self.style["dim"], fit("  No action matches.", cols))] + dump[1:]
-                return dump[:height]
             named = height > 2  # the line with the sides' names
             height -= named
             self.body = int(named), height
@@ -329,7 +299,7 @@ class App:
                      (("Desks", listed, self.left, not self.reading), ("Card", cols - listed - 3, self.right, self.reading))]
             return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
 
-        box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box and not (self.help_open or self.palette is not None) else []
+        box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box and not self.help_open else []
         bar, self.spots = keybar(self.hints(), cols, self.style, 3 if rows >= 16 else 1, over, down)
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
         trouble = f"Make the terminal wider (at least {MIN_COLS}x{MIN_ROWS}). Enter still opens; q quits." if tiny else self.trouble or ("" if self.list else "Reading the desks…") or (
@@ -353,7 +323,7 @@ class App:
             return next((press for (row, a, b), press in self.spots.items() if row == y - self.foot and a <= x < b), None)
         if self.tabs_at is not None and y == self.tabs_at:
             return next((press for a, b, press in self.tab_spots if a <= x < b), None)
-        if self.help_open or self.palette is not None:
+        if self.help_open:
             return None
         right = self.reading if self.split is None else x > self.split
         if y == top - 1 and self.split is None and self.reading:
@@ -405,7 +375,7 @@ class App:
 
     def grab(self, x, y):
         """What holds the text at a cell, with its first column and row there, and the cell."""
-        if self.help_open or self.palette is not None:
+        if self.help_open:
             return None
         top, height = self.body
         if self.box and self.boxed_at < y < self.foot:
@@ -517,8 +487,6 @@ class App:
                     self.note = "Pasted text goes into a field: open one first, as your reply or a question."
             elif isinstance(x, tuple):
                 self.mouse(*x)
-            elif self.palette is not None:
-                self.palette_raw(x)
             elif isinstance(self.box, Editor):
                 self.write(x)
             else:
@@ -614,46 +582,6 @@ class App:
     def open_help(self):
         self.help_open, self.help_pane = True, Pane()
 
-    def open_palette(self):
-        ctx = self.context()
-        if ctx not in ("list", "card", "confirm"):
-            return
-        self.palette = {"ctx": ctx, "query": "", "pane": Pane(), "reset": True}
-
-    def palette_key(self, key):
-        p = self.palette
-        if p is None:
-            return
-        if key == "back":
-            self.palette = None
-        elif key == "enter":
-            do = p["pane"].target()
-            if do:
-                a = ACTION_BY_ID.get(do.get("palette"))
-                self.palette = None
-                if a and a.press:
-                    self.press(a.press, calm=self.clock())
-        elif key in ("up", "down"):
-            p["pane"].move(1 if key == "down" else -1)
-        elif key in ("pgup", "pgdn"):
-            p["pane"].scroll((p["pane"].height - 1) * (1 if key == "pgdn" else -1))
-
-    def palette_raw(self, raw):
-        if raw == "\x03":
-            self.press("quit")
-        elif raw == "\x1b":
-            self.press("back")
-        elif raw in ("\r", "\n"):
-            self.press("enter")
-        elif raw in ("\x1b[A", "\x1bOA", "\x1b[B", "\x1bOB", "\x1b[5~", "\x1b[6~"):
-            self.press({"\x1b[A": "up", "\x1bOA": "up", "\x1b[B": "down", "\x1bOB": "down", "\x1b[5~": "pgup", "\x1b[6~": "pgdn"}[raw])
-        elif self.palette is not None and raw in ("\x7f", "\x08"):
-            self.palette["query"] = self.palette["query"][:-1]
-            self.palette["reset"] = True
-        elif self.palette is not None and len(raw) == 1 and raw.isprintable():
-            self.palette["query"] += raw
-            self.palette["reset"] = True
-
     def press(self, key, calm=None):
         """calm: when it came, if it can be no part of pasted text."""
         self.note = ""
@@ -671,14 +599,8 @@ class App:
             elif key in ("pgup", "pgdn"):
                 self.help_pane.scroll((self.help_pane.height - 1) * (1 if key == "pgdn" else -1))
             return
-        if self.palette is not None:
-            self.palette_key(key)
-            return
         if key == "help":
             self.open_help()
-            return
-        if key == "palette":
-            self.open_palette()
             return
         if key in ("tab.next", "tab.prev") or (key.startswith("tab") and (key[3:].isdigit() or key.startswith("tab:"))):
             if not self.box:

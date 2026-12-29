@@ -42,6 +42,9 @@ def card(k, **more):
 LIST = {"ok": True, "head": "2 need you", "page": "/desks", "sections": [
     {"title": "Build desk", "note": "2 need you", "rows": [card("w1"), card("w2", text="w2 日本語のタイトル 🎉 " * 5)]},
     {"title": "Parked", "note": "1", "fold": True, "rows": [{"text": "w3 Later", "open": {"desk": "build", "key": "w3"}}]}]}
+TABS = [{"desk": "needs", "title": "Needs you", "count": 2, "needs": 2, "key": "1"},
+        {"desk": "build", "title": "Build", "count": 1, "needs": 1, "key": "2"},
+        {"desk": "notes", "title": "Notes", "count": 0, "needs": 0, "key": "3"}]
 CARD = {"ok": True, "head": "2 need you", "page": "/desks?link=build.w1", "sections": [
     {"rows": [{"text": "w1 A title", "style": "title"}, {"text": HOSTILE}, {"text": "x " * 300},
               {"text": "https://x.y/1", "open": {"url": "https://x.y/1"}}]},
@@ -72,6 +75,45 @@ class Screen(unittest.TestCase):
     def open(self):
         self.app.press("enter")
         self.app.took(("build", "w1"), LIST, CARD, "")
+
+    def test_tabs_switch_by_bracket_number_and_click(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab.next")
+        self.assertEqual(self.app.tab, "build")
+        self.app.press("tab.prev")
+        self.app.press("tab3")
+        self.assertEqual(self.app.tab, "notes")
+        self.click("Build")
+        self.assertEqual(self.app.tab, "build")
+
+    def test_a_tab_keeps_its_selection(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab2")
+        self.draw()
+        self.app.press("down")
+        self.draw()
+        pick = self.app.left.target()
+        self.assertEqual(pick, {"desk": "build", "key": "w2"})
+        self.app.press("tab1")
+        self.draw()
+        self.app.press("tab2")
+        self.draw()
+        self.assertEqual(self.app.left.target(), pick)
+
+    def test_q_quits(self):
+        self.app.typed(keys("q")[0])
+        self.assertTrue(self.app.done)
+
+    def test_question_mark_opens_help_and_esc_closes_it(self):
+        self.app.typed(keys("?")[0])
+        self.assertTrue(self.app.help_open)
+        shown = "\n".join(self.draw())
+        self.assertIn("Next desk tab", shown)
+        self.assertIn("Quit the terminal view", shown)
+        self.app.press("back")
+        self.assertFalse(self.app.help_open)
 
     def test_every_size_is_filled_and_never_passed(self):
         for reading in (False, True):
