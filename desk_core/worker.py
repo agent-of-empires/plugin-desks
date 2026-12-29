@@ -1483,6 +1483,7 @@ class Worker:
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         self.release()  # should a timer be lost
+        self.watch_lines()  # a refresh ends the tick
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
             self.refresh(force=True, quiet=True)
             return
@@ -1491,7 +1492,6 @@ class Worker:
         self.look_for_projects()
         self.relay()
         self.watch_files()
-        self.watch_lines()
         watch.tick(self)
         due.tick(self)
         self.orch.ensure()

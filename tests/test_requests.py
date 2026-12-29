@@ -40,6 +40,8 @@ class Requests(Awake, Case):
         self.state("state", "QUESTION: which base?\nHEAD 7dcaf77\n")
         self.assertEqual(self.stop("Waiting"), "HEAD 7dcaf77")
         self.assertEqual(self.item()["asks"]["text"], "QUESTION: which base?")  # goes before a mere fact
+        self.stop()
+        self.assertNotIn("asks", self.item())  # nor is the fact new at the next stop
         for rel, line in (("state", "READY"), ("state", "READY-bench 12 builds"), ("state", "SLOT-wait tests"),
                           ("state.txt", "NEED-rust-slot: 40 min"), ("sec/state.txt", "NEED-rust-slot: 10 min more")):
             self.state(rel, line + "\n", ago=-1)
@@ -83,6 +85,7 @@ class Requests(Awake, Case):
         self.assertNotIn("asks", self.item())  # it still works
         self.say("SLOT start")  # the same words, written again
         self.assertEqual(self.tick(0.5), [])  # within the minute after the last
+        self.w.last_refresh = 0  # a refresh ends the tick
         self.assertEqual((len(self.tick(0.5)), self.told()), (1, ["SLOT start"]))
         self.w.save()
         self.w.store.data = Store(self.w.store.path).data  # a restart
@@ -117,9 +120,9 @@ class Requests(Awake, Case):
         self.awake()
         self.state("state.txt", "SLOT start\nSLOT end\n" * 60)
         self.stop()
-        for line in ("SLOT start", "SLOT end", "PLAN ready", "PLAN ready"):
-            self.say(line)
+        for *more, line in (["SLOT start"], ["SLOT end"], ["SLOT start", "SLOT end"], ["PLAN ready"], ["PLAN ready"]):
+            self.say(*more, line)
             self.w.session_status("S1", "Running")
             self.tick(5)
             self.w.session_status("S1", "Idle")
-            self.assertEqual((len(self.typed()), self.told()), (1, [line]))
+            self.assertEqual((len(self.typed()), self.told()), (1, [*more, line]))

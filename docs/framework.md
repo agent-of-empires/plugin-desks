@@ -126,10 +126,10 @@ again once an answer went to the session or it began to work again), and aoe's
 status changes are `session_status` events. At each tick (30 seconds), also while the session works, and on a change to Idle or
 Waiting the worker looks at the time and size of the session's state files, `state`, `state.md` and `state.txt`, there and one
 folder down (20 folders at most), and reads the end (8 KB) of one that changed (`desk_core.requests`). A line counts when it
-starts with a word of three or more capitals (`DONE-x`, `QUESTION: ...`, `SLOT wait`), and is new when it was not there at the last look
+starts with a word of three or more capitals (`DONE-x`, `QUESTION: ...`, `SLOT wait`), and is new when it was not there at the last look: after its end, or in a file written anew one it did not have
 (`lines` on the session's record). New lines are a `session_line` event with `untrusted: {request, file, earlier?}`: the newest, and up
 to 19 before it, those of an event not read yet with them. They wake the orchestrator at once, a `PLAN` line with the next message, or when
-the session stops after it. After a wake the session's next ones wait a minute and come together. The first look at a session tells one line.
+the session stops after it. After one that is not a `PLAN` the tick leaves the session's next ones for a minute, so they come together; a stop does not wait. The first look at a session tells one line.
 When the session stops, its newest line that starts with `NEED`, `PLAN`, `DONE`, `SLOT`, `READY` or `QUESTION`, or else its newest, goes on the
 item as `asks: {text, session, at}` until it works again or the item ends, once (`requests` keeps the last 20). The page and the terminal show it on its card, and in place of the item's
 note when it is a question (`NEED-`, `PLAN-`, `QUESTION`); nothing acts on it. The worker reads and writes in that folder only through

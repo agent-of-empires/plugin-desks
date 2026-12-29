@@ -41,12 +41,34 @@ def files(folder):
     return sorted(out, key=lambda x: x[1].st_mtime, reverse=True)
 
 
-def lines(folder, rel, size):
-    """Such lines in the file's end, the last one last."""
+def end(folder, rel, size):
+    """The file's end from the start of a line on, and where in the file that is."""
     at = max(0, size - TAIL)
     _, data = folders.part(folder, rel, at, size - at)
-    found = (clean(x) for x in data.decode(errors="replace").splitlines()[1 if at else 0:])  # the first may be cut
-    return [x for x in found if LINE.match(x)][-LINES:]
+    whole = data.partition(b"\n")[2] if at else data  # the first may be cut
+    return whole, at + len(data) - len(whole)
+
+
+def lines(data):
+    """Such lines in it, the last one last."""
+    return [x for x in map(clean, data.decode(errors="replace").splitlines()) if LINE.match(x)][-LINES:]
+
+
+def added(rel, data, at, was):
+    """The lines that were not there at the last look: those after its end when the file only grew, else those it did not have."""
+    _, size, old = was
+    cut = max(0, size - at)
+    before = [digest(rel, x) for x in lines(data[:cut])]
+    if at + len(data) > size and (not cut or b"\n" in (data[cut - 1:cut], data[cut:cut + 1])) \
+            and before == old[len(old) - len(before):] and (at or len(before) == len(old)):
+        return lines(data[cut:])
+    had, out = Counter(old), []
+    for line in lines(data):
+        if had[digest(rel, line)]:
+            had[digest(rel, line)] -= 1
+        else:
+            out.append(line)
+    return out
 
 
 def clean(s):
@@ -70,7 +92,7 @@ def newest(folder, s):
         return None
     for rel, st in files(folder):
         try:
-            found = lines(folder, rel, st.st_size)
+            found = lines(end(folder, rel, st.st_size)[0])
         except OSError:
             continue
         if not found:
@@ -80,7 +102,7 @@ def newest(folder, s):
         if not (found := found[after[-1] if after else 0:]):
             return None
         line = says(found)
-        seen.append(digest(rel, line))
+        seen += dict.fromkeys(digest(rel, x) for x in (line, found[-1]))  # what follows the line was looked at too
         del seen[:-SHOWN]
         return line
     return None
@@ -99,23 +121,16 @@ def new(folder, s):
         if was[:2] == at or not st.st_size:  # empty: about to be written anew
             continue
         try:
-            found = lines(folder, rel, st.st_size)
+            data, start = end(folder, rel, st.st_size)
         except OSError:
             continue
-        marks, old = [digest(rel, x) for x in found], was[2]
-        if st.st_size > TAIL or len(found) == LINES:  # the oldest go out of sight as new ones come
-            old = next((old[k:] for k in range(len(old)) if marks[:len(old) - k] == old[k:]), old)
-        had = Counter(old)
+        found = lines(data)
         seen.pop(rel, None)
-        seen[rel] = [*at, marks]
+        seen[rel] = [*at, [digest(rel, x) for x in found]]
         if first:
             out = [(says(found), rel)] if found else out
-            continue
-        for line, mark in zip(found, marks):
-            if had[mark]:
-                had[mark] -= 1
-            else:
-                out.append((line, rel))
+        else:
+            out += [(x, rel) for x in added(rel, data, start, was)]
     for rel in list(seen)[:-KEPT]:
         del seen[rel]
     if not out or first and digest(out[-1][1], out[-1][0]) in s.get("requests", []):
