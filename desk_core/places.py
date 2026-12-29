@@ -215,6 +215,21 @@ def resume(w):
     return do(w.desk.id, DESK, "Resume", "desk.pause", f"Resume the {w.desk.name}?", "It catches up with what happened meanwhile.", params={"paused": False})
 
 
+def looking(w):
+    """Whether the desk looks for new work, and in which repositories (look.py)."""
+    did, name, on, repos = w.desk.id, w.desk.name, w.store.data["newWork"], " ".join(w.store.data["watchRepos"])
+    rows = [do(did, DESK, f"Look for new work: {'on' if on else 'off'}", "look.set", f"Stop the {name} looking for new work?" if on else
+               f"Let the {name} look for new work?",
+               "No refresh and no changed issues or PRs. A duty by the clock needs a due time on an item." if on else
+               "It hears again of changed issues and PRs.", params={"on": not on})]
+    if on:
+        rows += [{"text": f"Repositories to watch: {repos or 'all'}", "style": "dim"},
+                 field(did, DESK, "repos", "Repositories to watch", 2000, "owner/repo or owner/*, with spaces between."),
+                 do(did, DESK, "Save repositories", "look.set", f"Change what the {name} watches?", fields={"repos": "repos"}, defaults={"repos": repos}),
+                 *([do(did, DESK, "Watch all repositories", "look.set", f"Watch all repositories on the {name}?", params={"repos": ""})] if repos else [])]
+    return rows
+
+
 def intervals(did, key, own, shared):
     """The interval of the notifications, folded under the one in use; own: a desk's, None as all desks."""
     names = {n: x[0].upper() + x[1:] for n, x in EVERY.items()}
@@ -329,6 +344,7 @@ def desk(host, did, asks, agent=None, probe=False):
     rows += [*renaming(d),
              do(did, DESK, f"Notifications: {'on' if on else 'off'}", "notify.set", "No more notifications?" if on else
                 "Notify your phone about each new card?", "" if on else about, params={"on": not on})]
+    rows += looking(w)
     rows.append(to(did, "Instructions", INSTRUCTIONS))
     off = do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
              "the desk's data stay, and you can turn it on again here.", params={"enabled": False})

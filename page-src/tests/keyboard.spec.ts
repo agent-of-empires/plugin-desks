@@ -39,6 +39,11 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
   },
   {
+    on: "the desk's page: the repositories to watch", fields: ["Repositories to watch"],
+    to: async (frame) => (await deskPage(frame)).getByRole("button", { name: /^Repositories to watch/ }).click(),
+    opts: {},
+  },
+  {
     on: "the desk's page: a model for its orchestrator",
     fields: ["Search models", /^The model's name/],
     opts: { extra: { strip: true, choices: [{ models: Array.from({ length: 9 }, (_, i) => ({ id: `m-${i}`, name: `Model ${i}` })) }] } },

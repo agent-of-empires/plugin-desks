@@ -78,6 +78,8 @@ CHANGES = [
     (53, "", None),  # only the setup's questions: a desk that is set up has nothing to hear
     (54, """\
 - {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
+    (55, """\
+- The maintainer can turn "Look for new work" off for a desk, or list the repositories it watches. Off: no "Desk refresh" and no changed or loose_prs events, so give a duty by the clock a "due" on an item. A list: those events come from its repositories only. The PRs of your items are watched as before.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

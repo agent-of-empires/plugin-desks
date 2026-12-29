@@ -409,6 +409,8 @@ export interface PayloadCtx {
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
   notify?: boolean;
+  /** whether the desk looks for new work, and the repositories that look covers (empty: all) */
+  look?: { on: boolean; repos: string[] };
   /** this desk's orchestrator agent/model override, the global values it falls back to, what runs now and the saved target */
   orchSession?: {
     own: { agent?: string; model?: string };

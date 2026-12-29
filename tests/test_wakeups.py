@@ -221,6 +221,82 @@ def row(n, at, title="A thing", is_pr=False):
             **({"pull_request": {}} if is_pr else {})}
 
 
+class LookSettings(Awake, Watched):
+    """The maintainer's two settings of the look: off (#274), and only some repositories (#275)."""
+    ISSUES = f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"
+
+    def setUp(self):
+        super().setUp()
+        self.awake()
+        self.gh.routes[self.ISSUES] = [row(7, "2026-12-15T10:00:00Z")]
+        self.tick(15)
+        self.tick(0)
+        self.read()
+
+    def look(self, **kw):
+        self.w.handle("look.set", {"origin": "dashboard", **kw})
+
+    def hours(self, n=3):
+        return sum((self.tick(15) for _ in range(n * 4)), [])
+
+    def changed(self):
+        self.gh.routes[self.ISSUES] = [row(40, "2026-12-15T12:20:00Z")]
+
+    def test_off_no_changes_and_no_refresh_reach_it_not_after_a_start_either(self):
+        self.look(on=False)
+        self.changed()
+        self.assertEqual(self.hours(), [])
+        self.w.refresh(force=True)
+        self.assertEqual((self.typed(), self.read()["events"]), ([], []))
+
+    def test_off_a_session_still_wakes_it(self):
+        self.look(on=False)
+        self.w.session_status("S1", "Error")
+        (said,) = self.typed() or self.tick(20)
+        self.assertTrue(said.startswith("Desk: 1 event"), said)
+
+    def test_off_an_answer_still_wakes_it(self):
+        self.look(on=False)
+        self.run_("card.put", key="w1", body="Go?", buttons=["Start"])
+        self.answer(button="Start")
+        self.assertTrue(any(m.startswith("Desk: 1 answer") for m in self.typed()), self.typed())
+
+    def test_on_again_looks_afresh_with_one_refresh_and_no_burst(self):
+        self.look(on=False)
+        self.changed()
+        self.look(on=True)
+        self.assertEqual([m[:12] for m in self.hours(1)], ["Desk refresh"])
+        self.assertNotIn("changed", [e["type"] for e in self.read()["events"]])
+
+    def test_a_repository_outside_the_list_brings_nothing_and_one_in_it_does(self):
+        for watched, told in (("other/*", []), (REPO.split("/")[0].upper() + "/*", ["changed"]), (REPO.upper(), ["changed"])):
+            with self.subTest(watched):
+                self.look(repos=watched)
+                self.gh.routes[self.ISSUES] = [row(7, "2026-12-15T10:00:00Z")]
+                self.hours()  # the first look of a repository added back has nothing to compare with
+                self.read()
+                self.changed()
+                self.tick(20)
+                self.tick(20)
+                self.assertEqual([e["type"] for e in self.read()["events"]], told)
+
+    def test_the_watch_of_an_items_own_pr_goes_on_outside_the_list(self):
+        self.look(repos="other/*")
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.hours(1)
+        self.assertIn("github", [e["type"] for e in self.read()["events"]])
+
+    def test_only_a_signed_in_maintainer_sets_it_and_only_repositories(self):
+        for p in ({"origin": "token", "on": False, "repos": "a/b"}, {"origin": "dashboard", "repos": "a/b nonsense"}, {"origin": "dashboard", "repos": 3}):
+            self.w.handle("look.set", p)
+            self.assertEqual((self.w.store.data["newWork"], self.w.store.data["watchRepos"]), (True, []), p)
+            self.assertIn("look", self.w.msgs)
+        self.look(repos="acme/*, a/b  a/b")
+        self.assertEqual(self.w.store.data["watchRepos"], ["acme/*", "a/b"])
+        self.look(repos="")
+        self.assertEqual(self.w.store.data["watchRepos"], [])
+
+
 class Look(Awake, Watched):
     """The refresh message, over a desk that watches #12 in the one registered project."""
 

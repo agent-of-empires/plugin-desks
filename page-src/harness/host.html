@@ -531,6 +531,11 @@ function onRequest({ data: m }) {
         p.ctx.notify = m.params.params.on;
         p.ctx.rev += 1;
       }
+      if (m.params.method === "look.set" && p) {
+        const { on, repos } = m.params.params;
+        p.ctx.look = { ...p.ctx.look, ...(on === undefined ? {} : { on }), ...(repos === undefined ? {} : { repos: repos.split(" ").filter(Boolean) }) };
+        p.ctx.rev += 1;
+      }
       if (m.params.method === "notify.every") {
         const { desk, every } = m.params.params;
         if (desk === MANAGE) H.desks.every = every;

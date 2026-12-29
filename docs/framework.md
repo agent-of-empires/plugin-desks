@@ -78,6 +78,11 @@ that is no project, a label on a watched PR, a duty by the clock). When no repos
 be read it goes out every time. A start, a resume and the first look always send it. The code never
 picks work: it says what changed.
 
+The maintainer sets two things per desk (`look.set {on?, repos?}`, from the page or the terminal view).
+`newWork` off: no look, no refresh message (also on a start or a resume) and no `changed` or `loose_prs`
+event; everything else wakes the desk as before. `watchRepos` (`owner/repo` or `owner/*`, case ignored;
+empty: all) narrows the repositories above; the GitHub watch of an item's PRs is not narrowed.
+
 **Orchestrator lifecycle.** Created with `aoe add` (`--no-sandbox`, terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes

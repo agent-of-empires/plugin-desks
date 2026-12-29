@@ -469,6 +469,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
       maintainer: "alice",
       folds: {},
       notify: false,
+      look: { on: true, repos: [] },
       every: null,
       everyAll: 0,
       orchSession: { own: {}, global: { agent: "claude", model: "" }, now: { agent: "claude", model: "" }, target: { agent: "claude", model: "" } },

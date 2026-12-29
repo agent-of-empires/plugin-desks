@@ -43,6 +43,8 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
+        "newWork": True,  # whether the desk looks for new work (look.py)
+        "watchRepos": [],  # "owner/repo" or "owner/*": the repositories that look covers; empty: all it knows
         "notify": False,  # whether the maintainer wants a notification for each new card
         "orchestrator": {},  # {agent?, model?}: this desk's orchestrator session overrides over the global settings
         "every": None,    # minutes between two batches of them (times.EVERY); None: as all desks
@@ -119,6 +121,7 @@ class Store:
         for k, v in empty_state().items():
             if v is not None and not isinstance(base["orch"].get(k), type(v)):
                 base["orch"][k] = v
+        base["watchRepos"] = [x for x in base["watchRepos"] if isinstance(x, str)]
         # left by the compile line of 0.7: nothing else ends such a wait
         for it in base["items"].values():
             if isinstance(it, dict) and isinstance(it.get("waits"), dict) and it["waits"].get("line"):
