@@ -110,8 +110,9 @@ class Quiet(Awake, Case):
         self.assertEqual(self.files(), [])  # the files as they are
         self.assertEqual((again("demo", "question"), again("demo", "question")), (both, []))
         self.w.session_status("S1", "Idle")
-        self.w.session_status("S1", "Running")  # told by the orchestrator itself
-        self.assertEqual(again("demo", "question"), both)
+        self.assertEqual((self.files(), again("demo", "question")), ([], both))  # it works again, and no status said so yet
+        self.w.session_status("S1", "Running")
+        self.assertEqual((again("demo", "question"), again("demo", "question")), (both, []))
 
     def structured(self, *events):
         """A structured orchestrator the desk typed to now and holds as Running; its history ends in `events`."""

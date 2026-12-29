@@ -1470,7 +1470,9 @@ class Worker:
                 except OSError:
                     got = None
                 s["files"][f.name] = [at, got]
-                if before == at or got and got == digest:
+                # written while the desk holds it as not working: it worked again, which a listing says late
+                working = s.get("lastStatus") in (None, WORKS)
+                if before == at or working and got and got == digest:
                     continue
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
@@ -1490,6 +1492,8 @@ class Worker:
         if not s or s.get("lastStatus") == status:
             return
         turned = WORKS in (status, s.get("lastStatus"))
+        if status in ("Idle", "Waiting", "Stopped", "Error"):
+            self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
         s["lastStatus"] = status
         if self.refresh_session_state(sid):
             turned = True
@@ -1503,7 +1507,6 @@ class Worker:
             if turned:
                 self.push()
             return
-        self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
