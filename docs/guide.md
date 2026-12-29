@@ -224,6 +224,11 @@ is in a link, which it then follows, or an icon or badge: under 48 pixels high o
 how long the card has waited. What led to it, the *Context*, is in the column beside the card, or with no room for one opens from
 that line. The bar under the card has its place among the others, *Ask about this card* and *Work session*.
 
+**Copying from a card.** A block of code or plain text in a card, a feed line or the instructions has a copy button at its right. It copies the whole
+block without a line break at the end, so that a single pasted command waits for Enter, and without the `$` before commands when the block has nothing else.
+Long lines wrap on the page and are copied as one line. A block with other markup in it, or one that was cut short, has no button. In the terminal view,
+drag over the text.
+
 **Answering on the page.** The reply box and the buttons under it stay in view while the card scrolls, in a bar at its lower
 edge. Questions are numbered, and the bar counts them: *1 of 2 answered*, which goes to the first one without an answer when
 pressed. Only *Submit answers* sends, once every question has an answer, or with a note alone when none of the options fit. A card always shows its whole text: scroll to read on.
