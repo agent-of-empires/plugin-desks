@@ -122,7 +122,7 @@ def item_line(w, it, full=False):
          "stage": it.get("stage"), "state": it.get("state"),
          **({"parked": True} if it.get("parked") else {}),
          **({"next": nxt} if nxt else {}),
-         **due.public(it), "session": it.get("session"), "note": it.get("note"),
+         **due.public(it), "session": it.get("session"), "news": it.get("news"), "note": it.get("note"),
          **({"sessions": live_ids} if len(all_sessions) > 1 else {}),
          **({"archivedSessions": archived_ids} if archived_ids else {}),
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"rewritten": True} if c.get("rewritten") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),

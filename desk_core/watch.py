@@ -141,7 +141,8 @@ def baseline(it, repo, n):
 
 
 def poll(w, it, repo, n, pic=None, pic_error=None):
-    """One read of one of the item's PRs: what changed since the last read becomes one github event.
+    """One read of one of the item's PRs: what changed since the last read becomes a github event
+    (what the session named on the item gets is one of its own).
     `pic`: its checks and merge state (picture.py), None when that read failed."""
     pr_id = f"{repo}#{n}"
     st = baseline(it, repo, n)

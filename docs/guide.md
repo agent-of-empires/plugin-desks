@@ -522,12 +522,15 @@ listings, long files in parts) and to read the brief once.
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
   wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
-  it on the item. On your own PR the desk then sends that session a short notice with the link (never the comment's text)
-  for a change request, a commented review, a review comment or a member's comment, failed CI or a conflict. It sends
-  nothing to a Stopped or Error session or on a parked item. A failed CI run it sent does not wake the orchestrator. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
-  line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
-  branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points
-  are all answered but who was not asked to look again. The orchestrator is told of your open PRs that no item names.
+  it on the item. On the item's own PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
+  a short notice with the link (never the comment's text) for a change request, a commented review or a review comment
+  from a bot or someone with a role in the repository (owner, member or collaborator), a comment from a person with such
+  a role, failed CI or a conflict. It sends nothing on a parked item, or to a session that is Stopped, in Error, snoozed
+  or at a prompt. A failed CI run it sent does not wake the orchestrator. The card's header says in two lines at most
+  what its PRs need now, and by whom. A tap shows the rest, a line for each PR: state, CI, approvals, what keeps it from
+  merging, and the reviews. CI means the latest run of each check the branch rules require. On your own PRs this counts
+  what reviewers said that nobody answered, and names a reviewer whose points are all answered but who was not asked to
+  look again. The orchestrator is told of your open PRs that no item names.
 
 ## Trust
 
