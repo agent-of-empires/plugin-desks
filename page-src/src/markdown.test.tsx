@@ -108,6 +108,10 @@ describe("the body sanitizer", () => {
       ["```\n$ 7z x a.7z\n$ git commit -m \"don't\"\n```", "7z x a.7z\ngit commit -m \"don't\""],
       // nor is one on a line that a quote or a `\` goes on to
       ["```\n$ printf '%s' 'price \\\n$ 5'\n$ echo \"a\n$ b\"\n$ echo \\\n$ c\n```", "printf '%s' 'price \\\n$ 5'\necho \"a\n$ b\"\necho \\\n$ c"],
+      // an apostrophe in a comment opens no quote; a `#` inside a word starts no comment
+      ["```\n$ ls # don't\n$ rm x # can't\n```", "ls # don't\nrm x # can't"],
+      ["```\n$ # it's slow\n$ make\t# it's slow\n```", "# it's slow\nmake\t# it's slow"],
+      ["```\n$ echo a#'b\n$ c'\n```", "echo a#'b\n$ c'"],
       // blank lines before (the block shows one fewer) and spaces after are text; line breaks at the end would run a command
       ["```\n\n\n  Hello  \n```", "\n  Hello  "],
       ["```\nmake\n\n  \n```", "make"],

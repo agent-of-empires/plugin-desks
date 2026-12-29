@@ -29,8 +29,9 @@ async function copyText(text: string) {
   return ok;
 }
 
-/** A command after its prompt, over all its lines: a quote or a `\` takes it to the next. "$ 5" and "$ 5k" are prices. */
-const COMMAND = /^\$ (?!\d[\d.,]*[km]?\b)((?:[^'"\\\n]|\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*")+)$/gim;
+/** A command after its prompt, over all its lines: a quote or a `\` takes it to the next, but not in a comment. "$ 5" and
+ *  "$ 5k" are prices. */
+const COMMAND = /^\$ (?!\d[\d.,]*[km]?\b)(#.*|(?:[ \t]#.*|[^'"\\\n]|\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*")+)$/gim;
 
 /** What of a block goes to the clipboard: what it shows, without the line breaks at its end, which would run a command
  *  where it is pasted, and without the signs of a prompt when it holds only commands. */
