@@ -261,29 +261,49 @@ function Stopped({ p }: { p: Payload }) {
   );
 }
 
+const sameDays = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** The desk's working-hours editor. A field you did not edit follows a schedule saved elsewhere; one you edited
+ *  keeps its words. Edits are held as unsent so a reload does not drop them. */
 function WorkingHours({ d, p, inert }: { d: Desk; p: Payload; inert: boolean }) {
-  const sched = p.ctx?.schedule;
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  const [days, setDays] = useState<number[]>(() => (sched?.days as number[] | undefined) ?? [0, 1, 2, 3, 4]);
-  const [start, setStart] = useState(sched?.start ?? "09:00");
-  const [end, setEnd] = useState(sched?.end ?? "17:00");
+  const sched = p.ctx!.schedule!;
+  const savedDays = sched.days ?? [0, 1, 2, 3, 4];
+  const savedStart = sched.start ?? "09:00";
+  const savedEnd = sched.end ?? "17:00";
+  const [form, setForm] = useState(() => ({
+    days: savedDays, start: savedStart, end: savedEnd, savedDays, savedStart, savedEnd,
+  }));
+  if (form.savedStart !== savedStart || form.savedEnd !== savedEnd || !sameDays(form.savedDays, savedDays)) {
+    setForm((f) => ({
+      days: sameDays(f.days, f.savedDays) ? savedDays : f.days,
+      start: f.start === f.savedStart ? savedStart : f.start,
+      end: f.end === f.savedEnd ? savedEnd : f.end,
+      savedDays, savedStart, savedEnd,
+    }));
+  }
+  const dirty = !sameDays(form.days, form.savedDays) || form.start !== form.savedStart || form.end !== form.savedEnd;
+  useUnsent(dirty);
   const toggle = (i: number) =>
-    setDays((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i].sort((a, b) => a - b)));
+    setForm((f) => ({
+      ...f,
+      days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort((a, b) => a - b),
+    }));
   return (
     <div className="pb-3 pt-1">
       <div className="flex flex-wrap gap-2 text-sm">
         {DAYS.map((name, i) => (
           <label key={i} className="flex items-center gap-1">
-            <input type="checkbox" checked={days.includes(i)} disabled={inert} onChange={() => toggle(i)} />
+            <input type="checkbox" checked={form.days.includes(i)} disabled={inert} onChange={() => toggle(i)} />
             {name}
           </label>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2 pt-2">
-        <input type="time" aria-label="Start time" value={start} disabled={inert} onChange={(e) => setStart(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
+        <input type="time" aria-label="Start time" value={form.start} disabled={inert} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
         <span className="text-sm">to</span>
-        <input type="time" aria-label="End time" value={end} disabled={inert} onChange={(e) => setEnd(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
-        <Button small disabled={inert} onClick={() => void d.setSchedule({ enabled: true, days, start, end })}>
+        <input type="time" aria-label="End time" value={form.end} disabled={inert} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
+        <Button small disabled={inert} onClick={() => void d.setSchedule({ enabled: true, days: form.days, start: form.start, end: form.end })}>
           Save
         </Button>
       </div>
@@ -303,6 +323,11 @@ export function DeskPage({ d }: { d: Desk }) {
   const { paused, busy, refused } = pauseOf(d.s, desk);
   const rename = useRename(d, desk, title);
   const [change, setChange] = useState(!!typed(d, `edit:${desk}`));
+  // the last schedule this page saw, so turning working hours off and on again keeps it
+  const schedKey = JSON.stringify(p.ctx?.schedule ?? null);
+  const [lastSched, setLastSched] = useState(() => ({ key: schedKey, sched: p.ctx?.schedule ?? null }));
+  if (p.ctx?.schedule && lastSched.key !== schedKey) setLastSched({ key: schedKey, sched: p.ctx.schedule });
+  const schedMsg = d.s.msgs.schedule || p.ctx?.msgs?.schedule;
   const low = warningsOf(d).filter((w) => w.badge);
   const noted = d.s.msgs[MANAGE] || p.ctx?.msgs?.[MANAGE];
   const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orchSaid(d.s, desk).said, deskRow(d.s)?.own ? "" : noted].filter(Boolean);
@@ -371,17 +396,17 @@ export function DeskPage({ d }: { d: Desk }) {
                   <Button
                     small
                     disabled={inert}
-                    onClick={() =>
-                      void d.setSchedule(
-                        p.ctx?.schedule ? { enabled: false } : { enabled: true, days: [0, 1, 2, 3, 4], start: "09:00", end: "17:00" },
-                      )
-                    }
+                    onClick={() => {
+                      const keep = lastSched.sched ?? { days: [0, 1, 2, 3, 4], start: "09:00", end: "17:00" };
+                      void d.setSchedule(p.ctx?.schedule ? { enabled: false } : { enabled: true, ...keep });
+                    }}
                   >
                     {p.ctx?.schedule ? "Turn off" : "Turn on"}
                   </Button>
                 }
               />
-              {p.ctx?.schedule && <WorkingHours key={JSON.stringify(p.ctx.schedule)} d={d} p={p} inert={inert} />}
+              {!p.ctx?.schedule && schedMsg && <Msg className="pb-2">{schedMsg}</Msg>}
+              {p.ctx?.schedule && <WorkingHours d={d} p={p} inert={inert} />}
               {deskRow(d.s)?.own && (
                 <div>
                   <Row label="Change this desk" more="A designer drafts it, you approve" open={change} disabled={inert} onClick={() => setChange(!change)} />

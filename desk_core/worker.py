@@ -750,8 +750,19 @@ class Worker:
             d = local.date() + timedelta(days=offset)
             if d.weekday() not in days:
                 continue
-            for fold in (0, 1):
-                cand = datetime(d.year, d.month, d.day, sh, sm, fold=fold).astimezone()
+            naive = datetime(d.year, d.month, d.day, sh, sm)
+            # both occurrences of an ambiguous (fall-back) start are kept; a start in a daylight-saving
+            # gap does not exist, so use the first valid instant inside the window instead
+            cands = [naive.replace(fold=fold).astimezone() for fold in (0, 1)
+                     if naive.replace(fold=fold).astimezone().astimezone().replace(tzinfo=None) == naive]
+            if not cands:
+                lo = min(naive.replace(fold=fold).astimezone() for fold in (0, 1)).astimezone(timezone.utc)
+                for mins in range(1, 241):
+                    t = (lo + timedelta(minutes=mins)).astimezone()
+                    if t.date() == d and self.in_schedule_window(sched, t):
+                        cands = [t]
+                        break
+            for cand in cands:
                 if cand > local and (best is None or cand < best):
                     best = cand
         return iso(best.astimezone(timezone.utc)) if best is not None else None
@@ -1447,7 +1458,8 @@ class Worker:
             self.msg("schedule", not_signed_in(params, "Change the working hours"))
             return self.push()
         params = params if isinstance(params, dict) else {}
-        before = self._last_paused
+        # the cached state catches a transition since the last tick; paused() catches one since then
+        before = bool(self._last_paused) or bool(self.paused())
         # disable
         if params.get("enabled") is False or ("schedule" in params and params.get("schedule") in (None, False)):
             old = self._schedule()
@@ -1483,9 +1495,9 @@ class Worker:
 
     def _after_schedule_change(self, before, changed=True):
         """Save a schedule change; when it lets the desk run again, catch up as a manual resume does."""
+        self.msgs.pop("schedule", None)  # a successful change clears an earlier refusal
         after = self.paused()
-        if changed:
-            self._last_paused = after
+        self._last_paused = after
         self.save()
         self.push()
         if changed and before and not after:

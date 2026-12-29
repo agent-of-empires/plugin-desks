@@ -324,9 +324,9 @@ def desk(host, did, asks, agent=None, probe=False):
                      *([] if step else [resume(w)])]  # the setup has it
         elif w.paused():
             rows += [{"text": f"Paused by schedule until {when(w.schedule_paused_until())}.", "style": "dim"},
-                     *([] if step else [resume(w),
-                                       do(did, DESK, "Pause", "desk.pause", f"Pause the {w.desk.name}?", "No orchestrator turns and no new sessions; your answers wait.",
-                                          params={"paused": True})])]
+                     *([] if step else [resume(w)]),  # the setup has Resume itself
+                     do(did, DESK, "Pause", "desk.pause", f"Pause the {w.desk.name}?", "No orchestrator turns and no new sessions; your answers wait.",
+                        params={"paused": True})]
         else:
             if hold:
                 rows += [{"text": f"Running until {when(hold)}.", "style": "dim"}]

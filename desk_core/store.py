@@ -8,6 +8,7 @@ is moved aside like one that does not parse.
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -128,11 +129,16 @@ class Store:
         for s in base["sessions"].values():
             if isinstance(s, dict):
                 s.pop("slot", None)
-        # a working-hours schedule must have the right shape; otherwise treat it as off
+        # a working-hours schedule must have the right shape and usable times; otherwise treat it as off
         sched = base.get("schedule")
+        hhmm = r"([01]\d|2[0-3]):[0-5]\d"
+        start = sched.get("start") if isinstance(sched, dict) else None
+        end = sched.get("end") if isinstance(sched, dict) else None
         ok = (isinstance(sched, dict) and isinstance(sched.get("days"), list)
               and all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in sched["days"])
-              and isinstance(sched.get("start"), str) and isinstance(sched.get("end"), str))
+              and isinstance(start, str) and isinstance(end, str)
+              and re.fullmatch(hhmm, start.strip()) is not None and re.fullmatch(hhmm, end.strip()) is not None
+              and start.strip() < end.strip())
         if sched is not None and not ok:
             base["schedule"] = None
         if not isinstance(base.get("scheduleHoldUntil"), (str, type(None))):
