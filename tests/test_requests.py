@@ -5,6 +5,7 @@ import os
 import time
 from unittest import mock
 
+from desk_core import requests
 from desk_core.store import Store
 from tests.base import Case
 from tests.test_wakeups import Awake
@@ -60,7 +61,7 @@ class Requests(Awake, Case):
             os.mkdir(odd)
             with open(odd + b"/state", "w") as f:
                 f.write("NEED-a key\n")
-        self.state("a/state", "Done: x\nREADYing\nREADME.md: new\nCI green\nsha: 2\n")
+        self.state("a/state", "Done: x\nREADYing\nREADME.md: new\nCI green\nsha: 2\n    GET /x returned 500\n\tERROR in log\n")
         self.state("b/state", "x" * 20000 + "\nNEED-review " + "y" * 400 + "\n", ago=60)
         line = self.stop()
         self.assertEqual((line[:13], len(line)), ("NEED-review y", 300))
@@ -94,6 +95,13 @@ class Requests(Awake, Case):
         self.w.session_status("S1", "Idle")
         self.assertEqual((self.told(), self.item()["asks"]["text"]), ([], "SLOT start"))
 
+    def test_a_line_told_by_the_version_before_is_not_told_after_the_update(self):
+        self.state("state.txt", "DONE-x\n")
+        self.w.store.data["sessions"]["S1"]["requests"] = [requests.digest("state.txt", "DONE-x")]
+        self.assertIsNone(self.stop())
+        self.say("DONE-y")
+        self.assertEqual(self.stop(), "DONE-y")
+
     def test_a_plan_waits_for_the_next_message_until_the_session_stops(self):
         self.awake()
         self.w.session_status("S1", "Running")
@@ -126,3 +134,16 @@ class Requests(Awake, Case):
             self.tick(5)
             self.w.session_status("S1", "Idle")
             self.assertEqual((len(self.typed()), self.told()), (1, [*more, line]))
+
+    def test_what_is_new_at_a_stop_is_on_the_item_whatever_line_the_file_ends_in(self):
+        notes = ("y" * 80 + "\n") * 100
+        for text, asks in (("QUESTION: a?\nHEAD abc\n", "QUESTION: a?"),
+                           ("QUESTION: a?\nHEAD abc\nQUESTION: b?\nHEAD abc\n", "QUESTION: b?"),
+                           ("QUESTION: c?\nHEAD abc\n", "QUESTION: c?"),  # written anew
+                           ("QUESTION: c?\nHEAD abc\nQUESTION: c?\nHEAD abc\n", "QUESTION: c?"),  # asked again
+                           ("QUESTION: d?\n" + notes[:4050] + "QUESTION: e?\n" + notes, "QUESTION: e?"),
+                           ("QUESTION: d?\n" + notes[:4050] + "QUESTION: e?\n" + notes[:4050], None)):  # d? is back in sight
+            self.at = getattr(self, "at", 0) + 1
+            self.state("state.txt", text, ago=-self.at)
+            self.stop()
+            self.assertEqual((self.item().get("asks") or {}).get("text"), asks)

@@ -7,6 +7,7 @@ import re
 import stat
 import unicodedata
 from collections import Counter
+from difflib import SequenceMatcher
 
 from . import folder as folders
 
@@ -17,7 +18,6 @@ LINE_MAX = 300
 LINES = 100  # looked at in a file's end
 TOLD = 20  # lines told at once, the newest
 KEPT = 100  # files remembered, per session
-SHOWN = 20  # lines shown on an item before, per session
 LINE = re.compile(r"^[A-Z]{3}[A-Z0-9]*(?![\w/]|\.\w)")
 SAYS = re.compile(r"^(?:NEED|PLAN|DONE|SLOT|READY|QUESTION)\b")  # says how the work stands: goes before a HEAD or a SHA
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|.)?", re.S)
@@ -50,8 +50,9 @@ def end(folder, rel, size):
 
 
 def lines(data):
-    """Such lines in it, the last one last."""
-    return [x for x in map(clean, data.decode(errors="replace").splitlines()) if LINE.match(x)][-LINES:]
+    """Such lines in it, the last one last; not an indented one, such as pasted output."""
+    return [y for x in data.decode(errors="replace").splitlines()
+            if not x[:1].isspace() and LINE.match(y := clean(x))][-LINES:]
 
 
 def added(rel, data, at, was):
@@ -62,8 +63,13 @@ def added(rel, data, at, was):
     if at + len(data) > size and (not cut or b"\n" in (data[cut - 1:cut], data[cut:cut + 1])) \
             and before == old[len(old) - len(before):] and (at or len(before) == len(old)):
         return lines(data[cut:])
+    found = lines(data)
+    if at + len(data) < size and (size > TAIL or len(old) == LINES):
+        # it got shorter and its start was out of sight: what comes before the lines it still has is old, back in sight
+        same = SequenceMatcher(None, old, [digest(rel, x) for x in found], False).find_longest_match()
+        old, found = old[same.a + same.size:], found[same.b + same.size:]
     had, out = Counter(old), []
-    for line in lines(data):
+    for line in found:
         if had[digest(rel, line)]:
             had[digest(rel, line)] -= 1
         else:
@@ -86,36 +92,14 @@ def says(found):
     return next((x for x in reversed(found) if SAYS.match(x)), found[-1])
 
 
-def newest(folder, s):
-    """What the session stopped with, for its item; None when that was shown for this session before. Marks it shown."""
+def news(folder, s, looks):
+    """The lines, each with its file, that were not there at the last look of this kind, the newest last. s[looks] keeps
+    [mtime, size, digests] of each file, and one whose mtime and size are the same is not read. The first look gives one
+    line only, and none that a version before "lines" told."""
     if folder is None:
-        return None
-    for rel, st in files(folder):
-        try:
-            found = lines(end(folder, rel, st.st_size)[0])
-        except OSError:
-            continue
-        if not found:
-            continue
-        seen = s.setdefault("requests", [])
-        after = [i for i, x in enumerate(found, 1) if digest(rel, x) in seen]
-        if not (found := found[after[-1] if after else 0:]):
-            return None
-        line = says(found)
-        seen += dict.fromkeys(digest(rel, x) for x in (line, found[-1]))  # what follows the line was looked at too
-        del seen[:-SHOWN]
-        return line
-    return None
-
-
-def new(folder, s):
-    """{request, file, earlier?}: the newest such line, and the ones before it, that were not there at the last look; None
-    when there is none. "lines" keeps [mtime, size, digests] of each file, and one whose mtime and size are the same is
-    not read. The first look at a session tells one line only, and none that its item showed."""
-    if folder is None:
-        return None
-    first = "lines" not in s
-    seen, out = s.setdefault("lines", {}), []
+        return []
+    first = looks not in s
+    seen, out = s.setdefault(looks, {}), []
     for rel, st in reversed(files(folder)):
         at, was = [st.st_mtime_ns, st.st_size], seen.get(rel) or [0, 0, []]
         if was[:2] == at or not st.st_size:  # empty: about to be written anew
@@ -133,9 +117,21 @@ def new(folder, s):
             out += [(x, rel) for x in added(rel, data, start, was)]
     for rel in list(seen)[:-KEPT]:
         del seen[rel]
-    if not out or first and digest(out[-1][1], out[-1][0]) in s.get("requests", []):
-        return None
-    return told([x for x, _ in out], out[-1][1])
+    if first and out and digest(out[0][1], out[0][0]) in s.get("requests", []):
+        return []
+    return out
+
+
+def newest(folder, s):
+    """What the session stopped with, for its item; None when nothing is new since its last stop."""
+    out = news(folder, s, "stops")
+    return says([x for x, _ in out]) if out else None
+
+
+def new(folder, s):
+    """{request, file, earlier?}: the newest line since the last tick or stop, and the ones before it; None without any."""
+    out = news(folder, s, "lines")
+    return told([x for x, _ in out], out[-1][1]) if out else None
 
 
 def told(found, rel):
