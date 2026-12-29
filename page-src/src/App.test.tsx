@@ -262,12 +262,14 @@ describe("the desk", () => {
 
   it("what an item's session asks shows on its row in place of the note, and on its card", async () => {
     FULL.w31.asks = { text: "QUESTION: rebase on main or keep the base?", session: "s31", at: "2026-12-10T13:55:00Z" };
+    FULL.w31.line = { of: "asks", text: "Asks: QUESTION: rebase on main or keep the base?" };
     try {
       await openCard("w31", parkedPayload("w31"));
       expect(row("w31").textContent).toContain("Asks: QUESTION: rebase on main or keep the base?");
       expect(row("w31").textContent).not.toContain("A card is still open.");
       expect(main().getByText((_, el) => el?.hasAttribute("data-asks") ?? false).textContent).toMatch(/^Its session asks \(.+\): QUESTION: rebase/);
     } finally {
+      delete FULL.w31.line;
       delete FULL.w31.asks;
     }
   });
@@ -322,7 +324,7 @@ describe("the desk", () => {
 
   it("a row shows the last answer and when it was given, also after it was read, and before it what matters now", async () => {
     const p = deskPayload();
-    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, waits: { for: "the CI run", since: "2026-12-10T12:00:00Z", old: true } } : it));
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, waits: { for: "the CI run", since: "2026-12-10T12:00:00Z", old: true }, line: { of: "waits", text: "Waits for the CI run", at: "2026-12-10T12:00:00Z" } } : it));
     await setup(p);
     const said = (key: string) => row(key).querySelector("[data-last-answer]")?.textContent || "";
     expect(said("w8")).toMatch(/^Answered .+ ago: Approve plan$/); // orchestrator read it

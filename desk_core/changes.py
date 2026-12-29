@@ -85,6 +85,11 @@ CHANGES = [
 - A review session's result.json wakes you at once now, unless your desk's own definition of the role says otherwise.""", ("review",)),
     (56, """\
 - Text the maintainer should copy (a command, a prompt, a message to send) goes in a fenced code block of its own, without prompt signs or notes in it: the page puts a copy button on each block that copies all of it.""", None),
+    (57, """\
+- Fewer wake-ups: changed issues and PRs come with the next message, or after 2 hours (not 20 minutes). A result file written again with the same content is no event, unless the session was answered or began to work again since.
+- The line the desk types has an events command to run as it is. When it names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, leave "ack" out: what you were given once comes again with "again": true.""", None),
+    (58, """\
+- A row now shows one status line the desk works out: a card, an answer, a session's question, a wait, what a PR needs, a session working or stopped, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
     (59, """\
 - The desk can tell a session about its PR itself (a link, no GitHub text): name it on the item with {P}.item.put {"key", "news": its session id} ("" takes it off), when the desk instructions let it act on PR news without an OK for each round. It then hears of a change request, a commented review or review comment, a member's comment, failed CI and a conflict on the maintainer's own open PR. A github event with "sentTo" is that: do not pass it on. With none named, on a parked item, or when that session is Stopped or Error, the event is as before and yours to pass on.""", None),
 ]

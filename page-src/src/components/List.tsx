@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { ChevronRight, House, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
-import { age, arr, asksOf, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
+import { age, arr, asksOf, factOf, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
@@ -41,7 +41,7 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
   const yours = asksOf(it) || it.waits ? undefined : it.message;
-  const stage = yours ? "" : stageLabel(d.s.payload, it.stage);
+  const stage = yours || factOf(it) ? "" : stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
   const said = yours ? "" : lastAnswerNote(it);
   const note = yours
@@ -102,7 +102,7 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
           {note && (
             <>
               {((!way && stage) || by) && " · "}
-              <span data-row-note className={clsx(!asksOf(it) && it.waits?.old && "text-status-warning")}>{note}</span>
+              <span data-row-note className={clsx(it.line?.of === "waits" && it.waits?.old && "text-status-warning")}>{note}</span>
             </>
           )}
           {said && (

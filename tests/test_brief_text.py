@@ -12,10 +12,10 @@ from tests.helpers import cfg
 
 # sha256 of the brief, {(desk, with instructions)}
 AT = (59, {
-    ("build", False): "4a7a80a93eec538d78def4f147a09d910e8f85609bf5b6446d96221e05810595",
-    ("build", True): "139bf2a7e91af9d2f0e9284c54aaa8767997d1fe43256c40638e8955aaf642df",
-    ("review", False): "6a86131de45d65144ca995e03aceddf94dec267b85e26178973a42d96f00c378",
-    ("review", True): "100bd897e035e1e20212ec7b3534bef9bfd998b29316fad9c2ff211a5462e2b0",
+    ("build", False): "ac163b626a21824613c9fd4eab83780296ae339be9d9287fe9573b4902c67f0a",
+    ("build", True): "4dfe65f54ec4ad1f622a06bcf276dfdb6498d4ffb5baac0bfd7286d02ac3dd46",
+    ("review", False): "ba3ba8e6ba412879209c0b3f7e365d9bd7b62e87012fb00b11d626e75dc95af9",
+    ("review", True): "497b792ad270be392fbd84aaa409ad62c82357c2b498bc5b83316df79e4aefe1",
 })
 
 
