@@ -28,7 +28,7 @@ export function swipeFrom(from: At, width: number) {
   };
 }
 
-/** Whether a table or code under the finger scrolls that way instead. */
+/** Whether a table under the finger scrolls that way instead. */
 const scrolls = (path: EventTarget[], by: 1 | -1) =>
   path.some((e) => {
     if (!(e instanceof Element) || e.scrollWidth <= e.clientWidth || !/auto|scroll/.test(getComputedStyle(e).overflowX)) return false;

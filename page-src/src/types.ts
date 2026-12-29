@@ -77,6 +77,8 @@ export interface Card {
   diff?: string;
   /** the PR got new commits after the card was written */
   outdated?: boolean;
+  /** the session wrote its drafts again after the card was written */
+  rewritten?: boolean;
   /** how many pictures and videos it shows */
   media?: number;
   /** cut to fit the page: no answer can be sent from it */
@@ -205,6 +207,8 @@ export interface Item {
   /** what it waits for; `old`: longer than it should */
   waits?: { for: string; since: string; old?: boolean };
   result?: string;
+  /** its one status, from what the desk knows (status_line in state.py); absent once it ended */
+  line?: { of: "answer" | "card" | "asks" | "pr" | "session" | "waits" | "note" | "idle" | "stage" | "none"; text: string; at?: string };
   updatedAt?: string;
   /** how long its answer still waits before the orchestrator hears of it, in ms when this came */
   holdMs?: number;

@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.26.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.25.0...v0.26.0) (2026-12-29)
+
+
+### Features
+
+* **desks:** one status line per item, worked out from what the desk knows ([#285](https://github.com/agent-of-empires/plugin-desks/issues/285)) ([cc5ea9e](https://github.com/agent-of-empires/plugin-desks/commit/cc5ea9eadde27732dcdc8acfc0e658c197a8cc96))
+* **page:** a copy button on each text block of a card ([#290](https://github.com/agent-of-empires/plugin-desks/issues/290)) ([282b230](https://github.com/agent-of-empires/plugin-desks/commit/282b230e3a12513a078bb4d3bac47f3abe6facbd))
+* **page:** draw a desk's page with the parts of All ([#291](https://github.com/agent-of-empires/plugin-desks/issues/291)) ([4b2d7a2](https://github.com/agent-of-empires/plugin-desks/commit/4b2d7a20506702594e181ea1346482af12ce64dc))
+* questions on draft cards, a final drafts file, and a mark for changed drafts ([#286](https://github.com/agent-of-empires/plugin-desks/issues/286)) ([3d303d6](https://github.com/agent-of-empires/plugin-desks/commit/3d303d6bd903b1642584a655ee10e6c6d9fbae25))
+
+
+### Bug Fixes
+
+* **page:** a copied block keeps the text it shows ([#292](https://github.com/agent-of-empires/plugin-desks/issues/292)) ([dcc0dd3](https://github.com/agent-of-empires/plugin-desks/commit/dcc0dd38a68d4101ceff73200c89bc1455fa2ab7))
+* send due wake-up messages after a missed Idle, and fewer that say little ([#284](https://github.com/agent-of-empires/plugin-desks/issues/284)) ([c756e62](https://github.com/agent-of-empires/plugin-desks/commit/c756e62f0a4de731f7c6d0981215168d1f29e23b))
+
+## [0.25.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.24.0...v0.25.0) (2026-12-29)
+
+
+### Features
+
+* **page:** reply to and reopen queued/done cards ([#268](https://github.com/agent-of-empires/plugin-desks/issues/268)) ([1dbca38](https://github.com/agent-of-empires/plugin-desks/commit/1dbca3814fbdede690ac03bfb1372cfa1edda722))
+
+
+### Bug Fixes
+
+* **phone:** use valid push tags for answers and late promises ([#272](https://github.com/agent-of-empires/plugin-desks/issues/272)) ([8096252](https://github.com/agent-of-empires/plugin-desks/commit/8096252b16610698b50475dd8aaefe2da72031cf))
+
 ## [0.24.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.23.1...v0.24.0) (2026-12-28)
 
 

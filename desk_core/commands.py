@@ -5,6 +5,7 @@ aoe sends each as the worker's `provider.<name>` request (manifest [[provider_ca
 is a result with ok false and the reason, since aoe drops the text of an error reply. They read and
 arrange the desk: items, cards, feeds and sessions. None of them writes to GitHub; the
 orchestrator does that with its own gh."""
+import json
 import re
 import secrets
 import shlex
@@ -124,7 +125,7 @@ def item_line(w, it, full=False):
          **due.public(it), "session": it.get("session"), "note": it.get("note"),
          **({"sessions": live_ids} if len(all_sessions) > 1 else {}),
          **({"archivedSessions": archived_ids} if archived_ids else {}),
-         "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
+         "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"rewritten": True} if c.get("rewritten") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {}),
                   **({"labels": c["labels"]} if c.get("labels") else {})} if c else None,
          "answered": cards.summary(it["answer"]) if it.get("answer") else None,
@@ -462,13 +463,19 @@ def take_off(it, gone, before, said):
 def put_item(w, p):
     """Create an item for any job (no key), or change one's fields, stage, note and context.
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
+    A stage on an ended item reopens it as active, without its old result and close time.
     "" as pr or issue takes that number off an item.
     settled: the open findings on its PRs that were answered."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     flag = parked_of(p)
     if p.get("key"):
-        it = live_item(w, p)
+        it = w.item(p)
+        stage = stage_of(p)
+        # a stage on an ended item reopens it; its old outcome and close time go
+        reopen = it.get("state") in ENDED and stage is not None
+        if not reopen:
+            it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
         gone = taken_off(p, it, said)
         if p.get("settled"):
@@ -477,6 +484,10 @@ def put_item(w, p):
             except ValueError as e:
                 raise CommandError(f"settled: {e}; nothing changed") from None
         was, before = staged(it), dict(it)
+        if reopen:
+            it.update({"state": "active", "stageAt": w.iso_now()})
+            it.pop("closedAt", None)
+            it.pop("result", None)
         it.update({**said, "updatedAt": w.stamp()})
         take_off(it, gone, before, said)
         apply_parked(it, flag)
@@ -559,8 +570,8 @@ def update_item(w, p):
 
 # ---- cards -----------------------------------------------------------------------------------
 
-# what a session drafted that a card shows to edit or skip: card.put's field, its file, buttons that go with it
-DRAFTS = {"replies": ("replies.json", '["Post all", "Hold"]'), "review": ("result.json", '["Request changes", "Hold"]')}
+# what a session drafted that a card shows to edit or skip: card.put's field and its file
+DRAFTS = {"replies": "replies.json", "review": "result.json"}
 
 
 def media_from(w, item, picks):
@@ -594,11 +605,8 @@ def put_card(w, p):
     if len(drafts) > 1:
         raise CommandError("send replies or review, not both")
     for k in drafts:
-        file, such = DRAFTS[k]
         if not c.get("session"):
-            raise CommandError(f'{k}: name the "session" whose {file} the card shows')
-        if c.get("questions"):
-            raise CommandError(f"{k}: send buttons with them (such as {such}) or none, not questions")
+            raise CommandError(f'{k}: name the "session" whose {DRAFTS[k]} the card shows')
     if "replies" in drafts:
         c["replies"] = cards.replies(w.session_dir(c["session"]))
     if "review" in drafts:
@@ -607,6 +615,11 @@ def put_card(w, p):
         c["replies"], head = cards.review(w.session_dir(c["session"]), int(pr))
         if head:
             c["head"] = head  # the commit the session reviewed
+    if c.get("replies"):
+        sent = sum(len(json.dumps(c.get(k) or "")) for k in ("body", "replies", "questions"))
+        if sent > cards.DRAFT_CARD_SENT:
+            raise CommandError(f"{drafts[0]}: with the body and questions, at most {cards.DRAFT_CARD_SENT} bytes as the page "
+                               f"gets it ({sent} written; a character outside ASCII takes 6 or more); shorten them")
     if "media" in p:
         sid = c.get("session") or media_from(w, item, p["media"])
         if sid and not c.get("session"):

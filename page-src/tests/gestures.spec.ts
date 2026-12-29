@@ -32,13 +32,9 @@ async function swipe(page: Page, on: Locator, by: number, ...then: number[]) {
   return hints(page, "input.touch");
 }
 
-/** A card whose body has code and a table wider than a phone. */
+/** A card whose body has a table wider than a phone. */
 const WIDE_BODY = [
-  "Before the code.",
-  "",
-  "```",
-  "x".repeat(200),
-  "```",
+  "Before the table.",
   "",
   "| " + Array.from({ length: 9 }, (_, i) => `Column ${i}`).join(" | ") + " |",
   "|" + "---|".repeat(9),
@@ -135,24 +131,22 @@ test("phone: an open Ask box stays under a swipe", async ({ page }) => {
   await onTab(page, /^Build desk/);
 });
 
-test("phone: code or a table that can still move scrolls, and the desk stays", async ({ page }) => {
+test("phone: a table that can still move scrolls, and the desk stays", async ({ page }) => {
   const full = structuredClone(FULL);
   full.w1.card!.body = WIDE_BODY;
   const { frame } = await open(page, { ...PHONE, link: "w1", data: { payload: payloadFor("desk"), full } });
   const main = await loaded(frame);
-  for (const what of [".draft-md pre", ".draft-md .md-table"]) {
-    const box = main.locator(what).first();
-    await box.scrollIntoViewIfNeeded();
-    expect(await swipe(page, box, -150), what).toEqual([]);
-    await expect.poll(() => box.evaluate((e) => e.scrollLeft), what).toBeGreaterThan(50);
-    await swipe(page, box, 150);
-    await expect(main).toBeVisible();
-    await onTab(page, /^Build desk/);
-  }
+  const box = main.locator(".draft-md .md-table");
+  await box.scrollIntoViewIfNeeded();
+  expect(await swipe(page, box, -150)).toEqual([]);
+  await expect.poll(() => box.evaluate((e) => e.scrollLeft)).toBeGreaterThan(50);
+  await swipe(page, box, 150);
+  await expect(main).toBeVisible();
+  await onTab(page, /^Build desk/);
 });
 
 for (const width of [740, 1024])
-  test(`a touch screen ${width} px wide: a card opened on All swipes to aoe, and its code and table scroll`, async ({ page }) => {
+  test(`a touch screen ${width} px wide: a card opened on All swipes to aoe, and its table scrolls`, async ({ page }) => {
     const full = structuredClone(FULL);
     full.w1.card!.body = WIDE_BODY;
     const { frame, errors } = await open(page, { width, height: 900, touch: true, desk: null, data: { payload: payloadFor("desk"), full } });
@@ -163,13 +157,11 @@ for (const width of [740, 1024])
     const color = (e: Element) => getComputedStyle(e).backgroundColor;
     expect(await main.evaluate(color)).toBe(rgb(THEMES.dark.cssVars["--color-surface-900"]));
     expect((await swipe(page, main.getByRole("heading", { level: 3 }), 200))[0]).toMatchObject({ phase: "start", roomLeft: false, roomRight: false });
-    for (const what of [".draft-md pre", ".draft-md .md-table"]) {
-      const wide = main.locator(what).first();
-      await wide.scrollIntoViewIfNeeded();
-      expect((await swipe(page, wide, -150))[0], what).toMatchObject({ phase: "start", roomLeft: true, roomRight: false });
-      await expect.poll(() => wide.evaluate((e) => e.scrollLeft), what).toBeGreaterThan(50);
-      expect((await swipe(page, wide, 60))[0], what).toMatchObject({ phase: "start", roomRight: true });
-    }
+    const wide = main.locator(".draft-md .md-table");
+    await wide.scrollIntoViewIfNeeded();
+    expect((await swipe(page, wide, -150))[0]).toMatchObject({ phase: "start", roomLeft: true, roomRight: false });
+    await expect.poll(() => wide.evaluate((e) => e.scrollLeft)).toBeGreaterThan(50);
+    expect((await swipe(page, wide, 60))[0]).toMatchObject({ phase: "start", roomRight: true });
     expect(errors).toEqual([]);
   });
 

@@ -72,7 +72,7 @@ class CardWriting(Case):
         self.w.cfg["desk_instructions"] = "Rules."
         for desk, cmd in ((self.w.desk, "build.item.put"), (REVIEW, "review.item.put")):
             text = O.brief_text(self.w.cfg, desk, "")
-            for want in (cmd, '"about"', '"origin"', '"now"', "Keep \"now\" current", "answered from the page alone",
+            for want in (cmd, '"about"', '"origin"', '"now"', "Change \"now\"", "answered from the page alone",
                          "<details><summary>", 'class="callout"', "kbd", "colspan", "GitHub renders them", "one callout"):
                 self.assertIn(want, text, (desk.id, want))
         self.assertIn("its origin is its author and link", O.brief_text(self.w.cfg, REVIEW, ""))

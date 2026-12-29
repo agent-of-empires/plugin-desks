@@ -73,7 +73,7 @@ request a repository (the registered projects' and the live items'; desks that r
 of each other share the request), the last 50 updated issues and
 PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
 event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
-out with the next message (20 minutes at most, below). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository
+out with the next message (2 hours at most, below; it does not put off the refresh that comes anyway). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository
 that is no project, a label on a watched PR, a duty by the clock). When no repository could
 be read it goes out every time. A start, a resume and the first look always send it. The code never
 picks work: it says what changed.
@@ -81,10 +81,11 @@ picks work: it says what changed.
 **Orchestrator lifecycle.** Created with `aoe add` (`--no-sandbox`, terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
-with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
-on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
-event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
+with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`):
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line on why (it counts from the first one not told),
+and a closed session with nothing left to purge. `changed` waits 2 hours (`HOLD`). When a message is due and only a Running status holds it back,
+the desk reads a structured orchestrator's history at its next listing: an Idle that did not reach it would hold messages without end. An answer and an urgent
+event (a session's question file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
@@ -120,7 +121,8 @@ takes on any live aoe session the orchestrator did not start from a plan: any pr
 no brief, for an item or a new one (role `job`, files `question` and `result`); it is refused
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
-artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
+artifact folder: each file written (new, or with other content) is a `session_file` event (the same content counts
+again once an answer went to the session or it began to work again), and aoe's
 status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
@@ -213,6 +215,12 @@ once as `not_asked_again` and stays in the PR's line. A request to a whole team 
 
 The desk merges nothing.
 
+**The status line.** (`desk_core.state.status_line`) The overview, the rows of the page and of the terminal view and
+the card header show one line for an item that has not ended, the first of: its answer not read yet, its open card, its
+session's question, what it waits for, what somebody has to do on its PR, a session working, stopped or in error, its
+`note`, a session idle (not one that shows a prompt), its stage. Typed text is never shown over a fact, and there is no override of one. A row has
+the stage beside the line only when the line is typed text.
+
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =
 {for, on: people | checks, since}`; `{}` takes either away, and the same one sent again keeps its record. Each tick (30 seconds) compares them with the clock:
 - at its time a promise is a `due {key, what, by}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed
@@ -244,7 +252,8 @@ the work is and why), `origin` (a string or `{text, url}`) and `now` (what is ha
 Markdown and the page's HTML, at most 1200, 400 and 400 characters. `pr: ""` or `issue: ""` takes that number off an item,
 with the PR's last read and a link that was its own; null is a field left out. Its stage is a free label of
 at most 40 characters, kept in lower case; the desk's `stages` are only suggestions and the page's order.
-`done` and `dropped` are not stages: end the item with `<prefix>.item.end`.
+`done` and `dropped` are not stages: end the item with `<prefix>.item.end`. A `stage` on an ended item reopens it as `active`
+and drops its `result` and `closedAt`; without a stage, `item.put` refuses an ended item.
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`
@@ -258,19 +267,20 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons, questions or none) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. `review: true` (with `session`, on an item with a
-`pr`, buttons or none) puts that session's `result.json` review in the same list: its `draft` as
+`pr`, buttons, questions or none) puts that session's `result.json` review in the same list: its `draft` as
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
-24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
+24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. A card
+with drafts (replies or a review) is at most 48 KiB with its body and questions, as the page gets them. The
 page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `quote: {by, text}`, from the last 100
 others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
 and edits one after Edit. The
-verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
+verdict is only a button's label, or the pick of a question when the card asks more than that. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). `labels` are up to 5 free labels of at most 40 characters, kept in lower case, with single spaces and once each
 (`desk_core.labels`); code attaches no meaning to them. A card is refused while an answer waits to be read. Cards are numbered per
 item.
@@ -291,11 +301,18 @@ the desk no longer tracks the session nothing is sent, and the answer's `relay` 
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges.
 
+**Final drafts file.** Reading the answer to a card with drafts writes `final/<key>-<card>.json` in the desk's data folder:
+`{desk, key, card, at, button?, answers?, text?, head?, outdated?, rewritten?, replies}`, `replies` as the maintainer left
+them (edits applied, skipped ones out). The answer's `final` is its path (`finalLost` when it could not be written), and
+whoever posts takes the texts from it only. It goes with its item. A card is `rewritten` while its session's drafts no
+longer read as the card's copy; it can still be answered, and the file has the card's copy.
+
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
 batch n or before, and the rest comes again with `again: true` (a note as `(again) ...`) beside
 what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
-went out once again, and clears what went out twice. A message typed on the page before version 8,
+went out once again, and clears what went out twice. The line the desk types has the command without
+an `ack`, and names the last batch for a session that got one: only the orchestrator knows whether it read that reply. A message typed on the page before version 8,
 when it had a box, is a `message` event until acknowledged, and is never dropped either.
 
 **Two names for a command.** `<prefix>.<command>` is a starter's own, as its brief says.
@@ -382,9 +399,9 @@ with `before: true` the text it replaced in place of the one in use (`instructio
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
-Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
+Needs you (`open`, including a parked item with an open card), In progress (`answered`, as *Sent*, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
 the desk gives that `group`), Parked (`parked: true` or the stage `parked`, and not open, answered or ended) and
-Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's title, a line with its PR's link or its own, its stage and state, its context, the body, the
+Done. The first is a frame that does not fold, all but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's title, a line with its PR's link or its own, its stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
 rest folded), then its records. On a desktop the title and that line are a bar over the card, with the buttons and the reply box in one under that, and from 46rem
@@ -555,8 +572,8 @@ result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
-questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
-payload would pass its cap; a drafted review is not cut: the item's feed, records and context make way), `answer` (while `answered`), `feed` and `history` (records, the
+questions?, buttons?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+payload would pass its cap, after the item's feed, records and context have made way; a drafted review, and drafts with questions, are never cut), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in
@@ -625,7 +642,7 @@ check the head and state first.
 ## The Review desk
 
 `desks/review/`, prefix `review`, item keys `j12` (items from before keep `owner/repo#123`). Role
-`review` (files result, question urgent; its brief asks for the verdict, findings and the drafted
+`review` (files result urgent, question urgent; its brief asks for the verdict, findings and the drafted
 review or reply, and does not say who posts). Its rules: find the PRs and issues the instructions name
 with `gh`, start a review session, show the verdict and the draft (under a fold, as it would
 post) on a card. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, nudges, closes, merges, or approves fork CI is the desk

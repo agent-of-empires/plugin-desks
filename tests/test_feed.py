@@ -172,6 +172,22 @@ class Questions(Case):
         self.assertFalse(any(recorded(x, h) for x in (q, a)), "the question and its answer stay in Updates")
         self.assertTrue(recorded(b, h))
 
+    def test_a_question_on_a_queued_or_done_item_is_on_its_feed_and_wakes_the_orchestrator(self):
+        for start in ("queued", "done"):
+            key = self.run_("item.put", title=f"Job {start}", stage="queued" if start == "queued" else "working")["key"]
+            if start == "done":
+                self.run_("item.end", key=key, why="finished", **{"as": "done"})
+            self.read()
+            self.assertEqual(self.ask(key, text="  Please reopen and check CI.  "), "")
+            it = self.item(key)
+            q = it["feed"][-1]
+            self.assertEqual((q["by"], q["text"], q["ask"]), ("you", "Please reopen and check CI.", True))
+            self.assertEqual(it["state"], "done" if start == "done" else "active")
+            self.assertTrue(self.w.store.data["orch"]["events"][-1].get("now"), "it wakes the orchestrator at once")
+            (got,) = [e for e in self.read()["events"] if e["type"] == "question" and e["key"] == key]
+            self.assertEqual((got["key"], got["text"]), (key, "Please reopen and check CI."))
+            self.assertIn("item.update", got["reply"])
+
     def ask_desk(self, text, **kw):
         self.w.handle("ask", {"text": text, "origin": "dashboard", "desk": "build", **kw})
         return self.w.msgs.get("ask:", ("",))[0]

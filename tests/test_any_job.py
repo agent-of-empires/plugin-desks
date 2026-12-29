@@ -53,6 +53,33 @@ class Items(Case):
         self.assertIn("item.end", out["error"])
         self.assertEqual(self.item()["stage"], "researching")
 
+    def test_item_put_with_a_stage_reopens_an_ended_item(self):
+        for how in ("done", "dropped"):
+            key = self.run_("item.put", title="Look into it", stage="researching")["key"]
+            self.run_("item.end", key=key, why="finished", **{"as": how})
+            it = self.item(key)
+            self.assertEqual(it["state"], how)
+            self.assertTrue(it.get("closedAt") and it.get("result"))
+            out = self.run_("item.put", key=key, stage="building")
+            self.assertTrue(out["ok"], out)
+            self.assertEqual(out["stage"], "building")
+            self.assertEqual((it["state"], it["stage"], it.get("result"), it.get("closedAt")),
+                             ("active", "building", None, None))
+            self.w.store.items.pop(key)
+
+    def test_item_put_on_an_ended_item_needs_a_stage(self):
+        key = self.run_("item.put", title="Look into it", stage="researching")["key"]
+        self.run_("item.end", key=key, why="finished", **{"as": "done"})
+        out = self.run_("item.put", key=key, title="Renamed")
+        self.assertFalse(out["ok"], out)
+        self.assertIn("has ended", out["error"])
+        self.assertEqual((self.item(key)["state"], self.item(key)["title"]), ("done", "Look into it"))
+        for stage in ("done", "dropped"):
+            out = self.run_("item.put", key=key, stage=stage)
+            self.assertFalse(out["ok"], out)
+            self.assertIn("item.end", out["error"])
+        self.assertEqual(self.item(key)["state"], "done")
+
     def test_the_orchestrator_sets_each_stage_and_nothing_moves_it(self):
         self.started()
         self.assertEqual(self.item()["stage"], "new")

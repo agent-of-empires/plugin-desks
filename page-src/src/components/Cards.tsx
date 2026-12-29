@@ -8,6 +8,7 @@ import { useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
 import {
   asksOf,
+  noteOf,
   age,
   answerOf,
   answerParams,
@@ -151,6 +152,10 @@ function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   return (
     <>
       {c.watch && <PrLine d={d} at={c.key} w={c.watch} />}
+      {(s.line?.of === "session" || s.line?.of === "idle") && (
+        // the other facts have their own lines here
+        <p data-line className="m-0 mt-1 text-note text-text-secondary">{noteOf(s)}</p>
+      )}
       {s.asks && (
         // the session's own words: shown as written, never as Markdown or a link
         <p data-asks className={clsx("m-0 mt-1 text-note whitespace-pre-wrap [overflow-wrap:anywhere]", asksOf(s) ? "text-status-warning" : "text-text-secondary")}>
@@ -189,7 +194,7 @@ function Body({ d, k, text, most, what, className = "mt-3 text-sm" }: {
   return (
     <div className={clsx("card-brief select-text", className)}>
       <div className={clsx(rest && !more && "fade-last")}>
-        <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
+        <Markdown text={more || !rest ? text : shown} cut={!!rest && !more} folds={foldsOf(d, `${k}:body`)} />
       </div>
       {rest && <ShowAll all={more} what={what} onClick={() => d.dispatch({ type: "toggle", key, open: !more })} className="mt-2" />}
     </div>
@@ -655,8 +660,13 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
       <AnswerBar>
         {msg && <Msg className={line}>{msg}</Msg>}
         {c.card?.outdated && (
-          <p data-outdated className={clsx("m-0 text-note text-status-warning short:truncate", line)}>
+          <p data-outdated className={clsx("m-0 text-note text-status-warning", line)}>
             Outdated: the PR got new commits since. You can still answer; the orchestrator checks it first.
+          </p>
+        )}
+        {c.card?.rewritten && (
+          <p data-rewritten className={clsx("m-0 text-note text-status-warning", line)}>
+            The session changed or removed its drafts after this card. These are the old ones.
           </p>
         )}
         <SpokenField

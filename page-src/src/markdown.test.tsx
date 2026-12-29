@@ -1,6 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ShortLink } from "./components/ui";
 import { Markdown, type Folds } from "./components/Markdown";
 import { ImagesCtx } from "./links";
@@ -16,10 +16,11 @@ const ATTRS = new Set(["colspan", "rowspan", "open", "class", "title", "role", "
 
 function clean(root: Element) {
   for (const el of root.querySelectorAll("*")) {
+    if (el.closest(".md-block > button")) continue; // the page's own
     expect(SAFE.has(el.tagName), el.outerHTML).toBe(true);
     for (const a of el.getAttributeNames()) expect(ATTRS.has(a), `${a} on ${el.outerHTML}`).toBe(true);
     const cls = el.getAttribute("class");
-    if (cls !== null) expect(["md-link", "md-table"]).toContain(cls);
+    if (cls !== null) expect(["md-link", "md-table", "md-block"]).toContain(cls);
   }
 }
 
@@ -93,6 +94,68 @@ describe("the body sanitizer", () => {
     expect(root.querySelector("details")?.hasAttribute("open")).toBe(false);
     expect(root.textContent).toContain("☑ done");
     expect(root.textContent).toContain("☐ not yet");
+  });
+
+  it("a whole block of plain text has a copy button, which copies what shows without prompts and the last line break", () => {
+    let copied: string | undefined;
+    document.execCommand = () => ((copied = document.querySelector("textarea")?.value), true);
+    for (const [body, want] of [
+      ["```sh\n$ npm ci\n\n$ npm test \\\n    --watch\n```", "npm ci\n\nnpm test \\\n    --watch"],
+      // a `$` that is no prompt stays: in a file, before a command's output, in a price
+      ["```\n$ cat > a\n$ text\nEOF\n```", "$ cat > a\n$ text\nEOF"],
+      ["```\n$ 5 per seat\n```", "$ 5 per seat"],
+      ["```\n$ 5k a year\n```", "$ 5k a year"],
+      ["```\n$ 7z x a.7z\n$ git commit -m \"don't\"\n```", "7z x a.7z\ngit commit -m \"don't\""],
+      // nor is one on a line that a quote or a `\` goes on to
+      ["```\n$ printf '%s' 'price \\\n$ 5'\n$ echo \"a\n$ b\"\n$ echo \\\n$ c\n```", "printf '%s' 'price \\\n$ 5'\necho \"a\n$ b\"\necho \\\n$ c"],
+      // an apostrophe in a comment opens no quote; a `#` inside a word starts no comment
+      ["```\n$ ls # don't\n$ rm x # can't\n```", "ls # don't\nrm x # can't"],
+      ["```\n$ # it's slow\n$ make\t# it's slow\n```", "# it's slow\nmake\t# it's slow"],
+      ["```\n$ echo hi;# don't\n$ echo next\n```", "echo hi;# don't\necho next"],
+      ["```\n$ echo a#'b\n$ c'\n```", "echo a#'b\n$ c'"],
+      // blank lines before (the block shows one fewer) and spaces after are text; line breaks at the end would run a command
+      ["```\n\n\n  Hello  \n```", "\n  Hello  "],
+      ["```\nmake\n\n  \n```", "make"],
+      ["```\nprice: $ 5\n\n  <b>two</b>\n```", "price: $ 5\n\n  <b>two</b>"],
+      ["<pre>raw &amp; plain</pre>", "raw & plain"],
+      ["<pre><code>make</code>\n</pre>", "make"],
+      // a line break that didn't show, and signs that turn the direction or don't show at all
+      ["```\necho hello\rrm -rf x\u202e\u200b\u001b[0m\n```", "echo hello\nrm -rf x[0m"],
+      // a flag is kept, the same characters alone aren't
+      ["```\n\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}a\u{e0067}\u{e007f}\u{1f3f4}\u{e0072}\u{e006d}\u{e007f}\n```", "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}a\u{1f3f4}"],
+      // a closed fold in it doesn't show, so it must not be copied unseen
+      ["<pre>make<details><summary>x</summary>rm -rf ~</details></pre>", null],
+      ["Run `make` now.", null],
+      ["```\nrm -rf /tmp/bui…", null], // the worker cut it
+      ["```\nmake\n``…", null],
+      ["```\n\n```", null],
+    ] as const) {
+      const { container, unmount } = render(<Markdown text={body} />);
+      const button = container.querySelector("button");
+      if (want === null) expect(button, body).toBeNull();
+      else {
+        fireEvent.click(button!);
+        expect(copied).toBe(want);
+        expect(container.textContent, "it shows each line break it copies").not.toContain("\r");
+        if (!want.includes("$") && !body.includes("$")) expect(container.querySelector("pre")!.textContent!.trimEnd()).toBe(want.trimEnd());
+      }
+      unmount();
+    }
+    expect(render(<Markdown text={"```\nfirst of ma"} cut />).container.querySelector("button")).toBeNull();
+  });
+
+  it("a copy that fails after its card is gone selects nothing", async () => {
+    let fail = () => {};
+    document.execCommand = () => false;
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => new Promise((_, no) => (fail = () => no(new Error()))) } });
+    const select = vi.spyOn(Selection.prototype, "selectAllChildren");
+    const { container, unmount } = render(<Markdown text={"```\nmake\n```"} />);
+    fireEvent.click(container.querySelector("button")!);
+    unmount();
+    await act(async () => fail());
+    expect(select).not.toHaveBeenCalled();
+    select.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("an item's link is named a PR only when it goes to github.com", () => {

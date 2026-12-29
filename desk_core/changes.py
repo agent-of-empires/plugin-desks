@@ -76,6 +76,20 @@ CHANGES = [
     (52, """\
 - {P}.item.put "stage" refuses "done" and "dropped": they are not stages. End the item with {P}.item.end, which ends it as done or dropped and withdraws its open card.""", None),
     (53, "", None),  # only the setup's questions: a desk that is set up has nothing to hear
+    (54, """\
+- {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
+    (55, """\
+- A card with "replies" or "review" can carry "questions" in place of buttons: on a review, the verdict first, then up to 3 more.
+- An answer to such a card gets "final": a file with the drafts as the maintainer left them (skipped ones out), with the button and the answers. Post from that file only, never from a session's replies.json or result.json (a session that posts takes the texts of its relayed answer); with "finalLost" post nothing and ask again. "rewritten": true: the session wrote its drafts again after the card, and the file has the card's.""", None),
+    (55, """\
+- A review session's result.json wakes you at once now, unless your desk's own definition of the role says otherwise.""", ("review",)),
+    (56, """\
+- Text the maintainer should copy (a command, a prompt, a message to send) goes in a fenced code block of its own, without prompt signs or notes in it: the page puts a copy button on each block that copies all of it.""", None),
+    (57, """\
+- Fewer wake-ups: changed issues and PRs come with the next message, or after 2 hours (not 20 minutes). A result file written again with the same content is no event, unless the session was answered or began to work again since.
+- The line the desk types has an events command to run as it is. When it names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, leave "ack" out: what you were given once comes again with "again": true.""", None),
+    (58, """\
+- A row now shows one status line the desk works out: a card, an answer, a session's question, a wait, what a PR needs, a session working or stopped, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
