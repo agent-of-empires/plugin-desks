@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.24.0...v0.25.0) (2026-12-29)
+
+
+### Features
+
+* **page:** reply to and reopen queued/done cards ([#268](https://github.com/agent-of-empires/plugin-desks/issues/268)) ([1dbca38](https://github.com/agent-of-empires/plugin-desks/commit/1dbca3814fbdede690ac03bfb1372cfa1edda722))
+
+
+### Bug Fixes
+
+* **phone:** use valid push tags for answers and late promises ([#272](https://github.com/agent-of-empires/plugin-desks/issues/272)) ([8096252](https://github.com/agent-of-empires/plugin-desks/commit/8096252b16610698b50475dd8aaefe2da72031cf))
+
 ## [0.24.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.23.1...v0.24.0) (2026-12-28)
 
 

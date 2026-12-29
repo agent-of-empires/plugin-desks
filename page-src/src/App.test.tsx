@@ -250,6 +250,16 @@ describe("the desk", () => {
     }
   });
 
+  it("says when the session rewrote a card's drafts", async () => {
+    FULL.w31.card!.rewritten = true;
+    try {
+      await openCard("w31", parkedPayload("w31"));
+      expect(main().getByText(/^The session changed or removed its drafts after this card/)).toBeTruthy();
+    } finally {
+      delete FULL.w31.card!.rewritten;
+    }
+  });
+
   it("what an item's session asks shows on its row in place of the note, and on its card", async () => {
     FULL.w31.asks = { text: "QUESTION: rebase on main or keep the base?", session: "s31", at: "2026-12-10T13:55:00Z" };
     FULL.w31.line = { of: "asks", text: "Asks: QUESTION: rebase on main or keep the base?" };

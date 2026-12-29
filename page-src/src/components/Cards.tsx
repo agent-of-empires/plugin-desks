@@ -660,8 +660,13 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
       <AnswerBar>
         {msg && <Msg className={line}>{msg}</Msg>}
         {c.card?.outdated && (
-          <p data-outdated className={clsx("m-0 text-note text-status-warning short:truncate", line)}>
+          <p data-outdated className={clsx("m-0 text-note text-status-warning", line)}>
             Outdated: the PR got new commits since. You can still answer; the orchestrator checks it first.
+          </p>
+        )}
+        {c.card?.rewritten && (
+          <p data-rewritten className={clsx("m-0 text-note text-status-warning", line)}>
+            The session changed or removed its drafts after this card. These are the old ones.
           </p>
         )}
         <SpokenField

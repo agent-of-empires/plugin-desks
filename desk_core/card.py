@@ -20,6 +20,8 @@ REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
 # a drafted review (result.json) has the same limits, but its review text may be longer; and all of it as the
 # page gets it (bytes of JSON), so that the page never has to cut it
 REVIEW_TEXT_MAX, REVIEW_SENT = 8000, 36 * 1024
+# a card with drafts, its body and questions with them: the page gets all of it whole, as a cut card can't be answered
+DRAFT_CARD_SENT = 48 * 1024
 OTHER = "Other"
 SUMMARY_MAX = 300  # characters of an answer in a line
 
@@ -371,7 +373,7 @@ def answer_of(card, p, files=()):
     if not out:
         return None, "Write a reply first."
     left = review_left(card.get("replies") or [], edits)
-    if left and (edits or out.get("button")):
+    if left and (edits or answers or out.get("button")):
         out["review"] = left
     return out, None
 
@@ -448,6 +450,7 @@ def replies_text(rs, edits):
     by_i = {e["i"]: e for e in edits}
     out = ["The review on the card, as the maintainer left it:" if rs[0].get("kind") else
            "The replies on the card, as the maintainer left them:"]
+    out.append("Whoever posts takes these texts, never replies.json or result.json as they are now.")
     for r in rs:
         e = by_i.get(r["i"]) or {}
         if e.get("skip"):
@@ -462,6 +465,6 @@ def record(card, closed, at, answer=None, taken=None):
     """A closed card as the item's history keeps it: what it showed, what was answered and when,
     and what the orchestrator reported doing (while it was open, and after)."""
     return {"n": card.get("n"), "at": card.get("at"), "body": card.get("body") or "",
-            **{k: card[k] for k in ("questions", "buttons", "session", "replies", "head", "outdated") if card.get(k)},
+            **{k: card[k] for k in ("questions", "buttons", "session", "replies", "head", "outdated", "rewritten") if card.get(k)},
             **({"answer": answer} if answer else {}), **({"takenAt": taken} if taken else {}),
             "closed": closed, "closedAt": at, "reports": list(card.get("reports") or [])}

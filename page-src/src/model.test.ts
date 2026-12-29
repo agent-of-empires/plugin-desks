@@ -626,6 +626,14 @@ describe("a review round's replies on one card", () => {
     expect(answerParams(card, {}, "", "Post all")).toEqual({ params: { key: "w9", card: 3, button: "Post all" } });
   });
 
+  it("sends the answers and the reply edits together when the card asks questions", () => {
+    const asked: Item = { ...card, card: { ...card.card!, buttons: undefined, questions: [{ id: "q1", header: "Verdict", text: "Which?", options: [{ label: "Post" }, { label: "Hold" }] }] } };
+    const forms = { [draftKey(asked)]: { q1: { picks: ["Post"], other: "", otherOn: false } } };
+    expect(answerParams(asked, forms, "", undefined, edit(BUILD, 3, { skip: true }).edits)).toEqual({
+      params: { key: "w9", card: 3, answers: { q1: { picks: ["Post"] } }, replies: [{ i: 3, skip: true }] },
+    });
+  });
+
   it("refuses a reply left empty unless it is skipped", () => {
     const s = edit(BUILD, 2, { body: "  " });
     expect(answerParams(card, {}, "", "Post all", s.edits)).toEqual({ msg: "Reply 2 is empty: write it, or skip it." });
