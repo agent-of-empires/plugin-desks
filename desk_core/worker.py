@@ -1949,7 +1949,9 @@ class Worker:
                 # its Idle may not have reached the desk, and an idle session says nothing more
                 if self.acp_orch_status() == "Idle" and self.orch.overdue():
                     log("orchestrator: its history says Idle while the desk held it as Running; a message was due")
-                    self.orch_status("Idle")
+                    # only the message: a background command may still run, so a session to replace waits for aoe's own Idle
+                    self.orch.host_status, self.orch.assumed = "Idle", False
+                    self.orch.nudge()
         self.forget_gone(sessions, listed_then)
         for sid, status, row in pending:
             self.session_status(sid, status, row)

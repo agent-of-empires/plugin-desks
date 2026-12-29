@@ -161,6 +161,13 @@ class Quiet(Awake, Case):
         self.assertTrue(said.startswith("Desk: 1 event."), said)
         self.assertEqual(self.listing(1), [])  # once
 
+    def test_reading_its_history_replaces_no_session_after_a_change_of_settings(self):
+        self.structured({"UserPromptSent": {"text": "go"}}, {"Stopped": {"reason": "prompt_complete"}})
+        self.w.orch.session_settings = lambda: {"acp": True, "model": "opus"}
+        self.w.event({"type": "session_restored", "session": "S9"})
+        self.assertEqual(len(self.listing(6)), 1)
+        self.assertEqual(self.w.orch.st["session"], "O1")
+
     def test_a_structured_orchestrator_that_works_is_left_alone(self):
         self.structured({"Stopped": {"reason": "prompt_complete"}}, {"UserPromptSent": {"text": "go"}})
         self.assertEqual((self.listing(6), self.looks), ([], []))  # nothing waits
