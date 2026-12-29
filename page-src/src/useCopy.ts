@@ -29,13 +29,14 @@ async function copyText(text: string) {
   return ok;
 }
 
-/** What of a block goes to the clipboard: without the last line break, which would run a command where it is pasted,
- *  and without the signs of a prompt when every line is a command or goes on with one. */
+/** A command after its prompt, over all its lines: a quote or a `\` takes it to the next. "$ 5" and "$ 5k" are prices. */
+const COMMAND = /^\$ (?!\d[\d.,]*[km]?\b)((?:[^'"\\\n]|\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*")+)$/gim;
+
+/** What of a block goes to the clipboard: what it shows, without the line breaks at its end, which would run a command
+ *  where it is pasted, and without the signs of a prompt when it holds only commands. */
 export const toCopy = (text: string) => {
-  const t = text.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
-  const lines = t.split("\n");
-  const commands = lines.every((l, i) => !l.trim() || /^\$ (?!\d)/.test(l) || lines[i - 1]?.endsWith("\\"));
-  return commands ? t.replace(/^\$ /gm, "") : t;
+  const t = text.replace(/(?:\n[ \t]*)+$/, "");
+  return t.replace(COMMAND, "").trim() ? t : t.replace(COMMAND, "$1");
 };
 
 export type Copied = "" | "ok" | "no";
