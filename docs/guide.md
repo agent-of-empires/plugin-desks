@@ -627,6 +627,6 @@ npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBU
 `.aoe-build/bin/desks-worker` and `desk-terminal`. Worker diagnostics go to stderr, each line naming its desk
 (`aoe plugin logs agent-of-empires.desks`).
 
-Releases: PR titles follow Conventional Commits; release-please keeps a release PR that bumps
-`aoe-plugin.toml`, `desks/__init__.py` and `page-src/package.json` and writes
-`CHANGELOG.md`.
+Release Please keeps the manifest, worker and page versions in sync, including
+both version fields in `page-src/package-lock.json`. See [Release](../README.md#release)
+for the publication workflow.
