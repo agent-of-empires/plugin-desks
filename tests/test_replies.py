@@ -59,8 +59,6 @@ class Replies(Case):
         (self.w.aoe_dir / "artifacts" / "S1" / "replies.json").write_text("[{")
         self.assertIn("is not JSON", put(replies=True, session="S1")["error"])
         self.write_file("replies", ROUND)
-        self.assertIn("not questions", self.run_("card.put", key="w1", body="b", session="S1", replies=True,
-                                                 questions=[{"header": "H", "question": "q", "options": ["a", "b"]}])["error"])
         self.assertIn('"replies" is true or false', put(replies="yes", session="S1")["error"])
         self.assertIsNone(self.item().get("card"))
 

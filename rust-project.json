@@ -1,0 +1,11 @@
+{
+  "crates": [
+    {
+      "display_name": "validate_manifest",
+      "root_module": "tools/validate_manifest/src/main.rs",
+      "edition": "2021",
+      "deps": [],
+      "is_workspace_member": true
+    }
+  ]
+}

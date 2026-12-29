@@ -12,6 +12,7 @@ order, so each store has a single writer; page clicks and commands take the same
 """
 import collections
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -34,8 +35,8 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import ADDRESS, Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, message, ordered, own_words, words_id
-from .store import HISTORY_MAX, Store, write_text
+from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, latest, left_status, message, ordered, own_words, status_line, words_id
+from .store import HISTORY_MAX, Store, write_json, write_text
 from .times import iso, ts
 
 DAY = 86400
@@ -386,11 +387,17 @@ class Worker:
     def take_answer(self, it):
         """The orchestrator read an item's answer: the card closes into its record, the answer waits to
         go into the card's session when it names one (relay), and its feed shows it."""
+        self.check_drafts(it)
         c, a = it["card"], it["answer"]
         whole = a
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies", "review", "label") if a.get(k)},
-               **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
+               **{k: c[k] for k in ("head", "outdated", "rewritten") if c.get(k)}}
+        if c.get("replies"):
+            try:
+                out["final"] = self.final_file(it, c, a)
+            except OSError as e:
+                out["finalLost"] = f"could not be written ({e}); post nothing, and put the card again"
         files, where = a.get("files") or [], {}
         if files:
             try:
@@ -408,6 +415,8 @@ class Worker:
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
             about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
+            if "finalLost" in out:
+                about.append("Post nothing from this card: the desk could not save its final texts.")
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
@@ -417,6 +426,37 @@ class Worker:
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
         return out
+
+    def final_path(self, key, n):
+        return self.store.path.parent / "final" / f"{media.copies(key)}-{n}.json"
+
+    def final_file(self, it, c, a):
+        """The card's drafts as the maintainer left them, for whoever posts: edits applied, skipped ones left
+        out. In the desk's own folder, which no sandboxed session mounts."""
+        by_i = {e["i"]: e for e in a.get("replies") or []}
+        kept = [{**r, "body": by_i.get(r["i"], {}).get("body") or r["body"]} for r in c["replies"]
+                if not by_i.get(r["i"], {}).get("skip")]
+        path = self.final_path(it["key"], a["n"])
+        write_json(path, {"desk": self.desk.id, "key": it["key"], "card": a["n"], "at": a["at"],
+                          **{k: a[k] for k in ("button", "answers", "text") if a.get(k)},
+                          **{k: c[k] for k in ("head", "outdated", "rewritten") if c.get(k)}, "replies": kept})
+        return str(path)
+
+    def check_drafts(self, it):
+        """Mark the open card when its session's drafts no longer read as the card's copy (not `outdated`:
+        a PR read sets that one from the head), and take the mark off when they do again."""
+        c = it.get("card") or {}
+        drafted, sid = c.get("replies"), c.get("session")
+        if not drafted or sid not in self.store.data["sessions"]:
+            return
+        folder = self.session_dir(sid)
+        try:
+            found = cards.review(folder, drafted[0]["pr"])[0] if drafted[0].get("kind") else cards.replies(folder)
+        except CommandError:
+            found = None
+        if (found != drafted) != bool(c.get("rewritten")):
+            c["rewritten"] = found != drafted
+            it["updatedAt"] = stamp()
 
     def relay_soon(self):
         """The waiting answers into their sessions, after the reply that gave them: a session can be
@@ -463,6 +503,7 @@ class Worker:
         folder = self.session_dir(sid)
         if not s or folder is None:
             raise CommandError("the card's session is not one the desk tracks")
+        self.may_repeat(s)
         n = sum(f.endswith(".md") for f in folders.names(folder, "answers")) + 1
         path = folder / "answers" / f"{n}-{tag}.md"
         try:
@@ -1397,6 +1438,15 @@ class Worker:
     def sessions_at_work(self):
         return sum(s.get("lastStatus") == WORKS and self.session_is_live(s) for s in self.store.data["sessions"].values())
 
+    def covered_sessions(self):
+        """Its sessions but for the archived ones and those that wait on a question of their own with no card open. What
+        the others need shows as a card, or as the desk's own state."""
+        o, items = self.store.data["orch"], self.store.items
+        waits = lambda s: s.get("lastStatus", "Waiting" if s.get("waited") else None) == "Waiting"
+        asks = lambda s: waits(s) and (items.get(s.get("key")) or {}).get("state") != "open"
+        return [*([o["session"]] if o["session"] else []), *o["old"],
+                *(sid for sid, s in self.store.data["sessions"].items() if self.session_is_live(s) and not asks(s))]
+
     def left(self):
         """The parked items, but for those with an open card."""
         return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "park"]
@@ -1409,14 +1459,18 @@ class Worker:
                 if s.get("lastStatus") == WORKS and self.session_is_live(s)}
         labels = {s[0]: s[1] for s in self.desk.stages}
         way = self.under_way()
+
+        def said_of(it):
+            said = status_line(it, self.store.data["sessions"], labels)
+            return {"status": said["text"], "at": said.get("at")}
         yours = [(it, said) for it in [*self.needs_you(), *way] if (said := message(it))]
         yours.sort(key=lambda x: x[1]["at"], reverse=True)
         keys = {it["key"] for it, _ in yours}
         rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **said,
                  "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
-                for it, said in [*((it, {**(job_status(it, labels) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
+                for it, said in [*((it, {**(said_of({**it, "card": None}) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
                                    for it, said in yours),
-                                 *((it, job_status(it, labels)) for it in way if it["key"] not in keys)]]
+                                 *((it, said_of(it)) for it in way if it["key"] not in keys)]]
         rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}
                  for it in self.left()[:left]]
         today = now().astimezone().date()
@@ -1444,8 +1498,9 @@ class Worker:
         self.push()
 
     def watch_files(self, only=None):
-        """A result file a session wrote, new or rewritten since last told, is an event; a question
-        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at."""
+        """A result file a session wrote, new or with other content than last told (may_repeat), is an event; a question
+        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at. "files" keeps
+        [mtime, digest] of each; one that can't be read whole has no digest and goes by its mtime."""
         for sid, s in list(self.store.data["sessions"].items()):
             if only and not only(s):
                 continue
@@ -1458,10 +1513,27 @@ class Worker:
                     at = folders.stat(folder, path.name).st_mtime
                 except OSError:
                     continue
-                if s["files"].get(f.name) == at:
+                was = s["files"].get(f.name)
+                before, digest = was if isinstance(was, list) else (was, None)  # a number: from before the digests
+                if was == [at, digest]:
                     continue
-                s["files"][f.name] = at
+                try:
+                    got = hashlib.sha256(folders.read(folder, path.name, folders.JSON_MAX)).hexdigest()
+                except OSError:
+                    got = None
+                s["files"][f.name] = [at, got]
+                # written while the desk holds it as not working: it worked again, which a listing says late
+                working = s.get("lastStatus") in (None, WORKS)
+                if before == at or working and got and got == digest:
+                    continue
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
+        for it in self.store.items.values():
+            self.check_drafts(it)
+
+    @staticmethod
+    def may_repeat(s):
+        """The session goes on from what it asked: a file it writes from now is told, also with the content it had."""
+        s["files"] = {name: [was[0] if isinstance(was, list) else was, None] for name, was in (s.get("files") or {}).items()}
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
@@ -1473,12 +1545,15 @@ class Worker:
         s = self.store.data["sessions"].get(sid)
         if not s or s.get("lastStatus") == status:
             return
-        turned = WORKS in (status, s.get("lastStatus"))
-        s["lastStatus"] = status
+        turned = bool({WORKS, "Waiting"} & {status, s.get("lastStatus")})
+        if status in ("Idle", "Waiting", "Stopped", "Error"):
+            self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
+        s["lastStatus"], s["statusAt"] = status, iso(now())
         if self.refresh_session_state(sid):
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
+            self.may_repeat(s)  # the orchestrator may have answered it with no card
             it = self.store.items.get(s.get("key") or "")
             if it and (it.get("asks") or {}).get("session") == sid:
                 it.pop("asks")
@@ -1486,7 +1561,6 @@ class Worker:
             if turned:
                 self.push()
             return
-        self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
@@ -1730,6 +1804,9 @@ class Worker:
 
     def forget(self, key):
         self.store.items.pop(key, None)
+        for f in self.final_path(key, 0).parent.glob(f"{media.copies(key)}-*.json"):
+            with contextlib.suppress(OSError):
+                f.unlink()
         o = self.store.data["orch"]
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)
@@ -1935,6 +2012,13 @@ class Worker:
                 # the read at start failed, and an idle session says nothing more: try its history again
                 if st := self.acp_orch_status():
                     self.orch_status(st)
+            elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.overdue():
+                # its Idle may not have reached the desk, and an idle session says nothing more
+                if self.acp_orch_status() == "Idle" and self.orch.overdue():
+                    log("orchestrator: its history says Idle while the desk held it as Running; a message was due")
+                    # only the message: a background command may still run, so a session to replace waits for aoe's own Idle
+                    self.orch.host_status, self.orch.assumed = "Idle", False
+                    self.orch.nudge()
         self.forget_gone(sessions, listed_then)
         for sid, status, row in pending:
             self.session_status(sid, status, row)

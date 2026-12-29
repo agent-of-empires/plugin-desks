@@ -54,10 +54,11 @@ function taskBoxes() {
 /** What a link's text may hold, each once: no block, line or box of its own can push the address beside it away. */
 const IN_LINK = ["strong", "em", "del", "code", "kbd", "mark", "sub", "sup", "img"];
 /** characters that draw nothing, with those that turn the direction; not the joiners, which emoji and some scripts need */
-const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu;
+// The flags of England, Scotland and Wales are written with such characters: $1 keeps them.
+const UNSEEN = /(\u{1f3f4}\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073})\u{e007f})|(?![\u200c\u200d])\p{Cf}/gu;
 /** white space, and the letters that draw as it */
 const BLANK = /[\s\u115f\u1160\u2800\u3164\uffa0]+/g;
-const oneLine = (s: string) => s.replace(UNSEEN, "").replace(BLANK, " ");
+const oneLine = (s: string) => s.replace(UNSEEN, "$1").replace(BLANK, " ");
 
 /** A link's content as one run of inline text, with single spaces and one image at most: more are their text. */
 function inline(kids: El[]): El[] {
@@ -88,17 +89,21 @@ function inline(kids: El[]): El[] {
   return walk(kids, []);
 }
 
-/** After the sanitizer: a div that is not a callout is unwrapped, each fold is numbered, and a link holds one line
- *  of text. */
+/** A block's text as it shows, since its button copies it: any line break is one, and nothing unseen is in it. */
+const inBlock = (s: string) => s.replace(/\r\n?/g, "\n").replace(UNSEEN, "$1").replace(/(?![\t\n])\p{Cc}/gu, "");
+
+/** After the sanitizer: a div that is not a callout is unwrapped, each fold is numbered, a link holds one line of
+ *  text, and a block only what shows. */
 function settle() {
   return (tree: El) => {
     let fold = 0;
-    const walk = (n: El) => {
+    const walk = (n: El, block = false) => {
       if (!n.children) return;
       n.children = n.children.flatMap((c) => {
+        if (block && c.type === "text") return [{ ...c, value: inBlock(c.value || "") }];
         if (c.type !== "element") return [c];
         if (c.tagName === "a") return [{ ...c, children: inline(c.children || []) }];
-        walk(c);
+        walk(c, block || c.tagName === "pre");
         const cls = c.properties?.className;
         if (c.tagName === "div" && !(Array.isArray(cls) && cls.includes("callout"))) return c.children || [];
         if (c.tagName === "details") c.properties = { ...c.properties, dataFold: fold++ };

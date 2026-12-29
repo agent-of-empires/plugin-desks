@@ -64,8 +64,7 @@ it, and says which cards were read already.
 The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
 up. **Manage desks** on All has a row for each desk, with how many cards need you or else what it is doing. *⋯* there pauses the desk, opens its settings or removes it. A Build or Review desk you don't have is added there, and one of your own; a removed desk is brought back there. With one desk there are no tabs: its page is the overview.
 
-A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
-was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
+A desk's own list says of each job its stage and what goes on, and since when, where the desk knows it; the dots mean what they mean on All. On a desktop the card's buttons stay in view while you
 read, and a card with room has what led to it, the updates and the history beside the question.
 
 With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
@@ -193,8 +192,9 @@ cannot tell that it was blocked. On a phone the button is in the bar under the c
 any desk. An answer you sent counts until the orchestrator read it, so an Undo still has your words. The new version opens where its
 address says, not on the card you had open. An older aoe does not tell the page: reload it.
 
-**The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
-started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it;
+**The card list.** The cards that need you are in a frame, as on All, in the order the orchestrator gives them, each with how long it has waited. The
+other items are in groups under it, with the rows of All: In progress, then Waiting (on someone else), Queued (nobody
+started it), Parked and Done, which start folded and are not in the in-progress count. Done also says how many ended today. On a desktop, drag the list's right edge to resize it;
 each desk remembers its width. When the page is
 narrower than 720 px, as it is next to a pane, the list sits above the card.
 
@@ -221,6 +221,11 @@ is in a link, which it then follows, or an icon or badge: under 48 pixels high o
 **A card on the page** has its title first, then one line: the link of its PR, or else of its issue, with a copy button; the stage; and
 how long the card has waited. What led to it, the *Context*, is in the column beside the card, or with no room for one opens from
 that line. The bar under the card has its place among the others, *Ask about this card* and *Work session*.
+
+**Copying from a card.** A block of code or plain text in a card, a feed line or the instructions has a copy button at its right. It copies the whole
+block without a line break at the end, so that a single pasted command waits for Enter, and without the `$` before commands when the block has nothing else.
+Long lines wrap on the page and are copied as one line. A block with other markup in it, or one that was cut short, has no button. In the terminal view,
+drag over the text.
 
 **Answering on the page.** The reply box and the buttons under it stay in view while the card scrolls, in a bar at its lower
 edge. Questions are numbered, and the bar counts them: *1 of 2 answered*, which goes to the first one without an answer when
@@ -372,7 +377,7 @@ Each desk has the same 14:
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.choices` | What a session can start with: aoe's profiles and the agents installed here; with `agent`, that agent's models. The setup's questions offer these. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
-| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. |
+| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
@@ -461,10 +466,10 @@ listings, long files in parts) and to read the brief once.
   doesn't tell the desk which sessions are sandboxed, and in a sandbox there are no desk commands.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
-  changed in your projects' repositories, else every 2 hours. An answer and a
-  session's question file wake it at once. Each message makes it read its whole conversation again, so what
+  changed in your projects' repositories, else every 2 hours. An answer, a
+  session's question file and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
-  a session that went Idle without saying why, changed issues and PRs. Two failed creates or
+  a session that went Idle without saying why. Changed issues and PRs wait up to 2 hours. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
@@ -486,10 +491,12 @@ listings, long files in parts) and to read the brief once.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed. They start folded under a line that counts them, names the PR and says how many you edited or skipped.
+  What gets posted is a file the desk writes with your answer: your edits in, skipped replies out.
 - **A drafted review on one card**: a review session's text and inline comments for a PR show the
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
-  commits after the one reviewed.
+  commits after the one reviewed, and says so when the session rewrote the draft after the card. A card can ask questions
+  beside the draft: the verdict is then the first of them.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.

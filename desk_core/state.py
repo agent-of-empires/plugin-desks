@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from .card import SUMMARY_MAX, picked, summary as answer_line
 from .due import public as due_public
-from .prline import shown as pr_line
+from .prline import job as pr_job, shown as pr_line
 from .watch import quote
 
 LIMIT = 64 * 1024
@@ -21,6 +21,7 @@ SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "pa
            "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DETAILS_MAX = 6
+LINE_MAX = 140
 HISTORY_SHOWN = 12
 WORDS_SHOWN = 600  # characters of a text of the maintainer's that the page has at once; it asks for the rest
 WORDS_ID = "words"
@@ -96,20 +97,45 @@ def waits_note(it):
     return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
 
 
-def job_status(it, labels):
-    """The one status of an item in progress, and since when. What its session asks or it waits for says more than its
-    stage; an item with no stage has its note. One stored before `stageAt` was has no time until it moves."""
+def card_ask(it):
+    """What the item's open card asks, in a line."""
+    c = it.get("card") or {}
+    q = next((q.get("text") for q in c.get("questions") or []), None)
+    ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
+    return " ".join(str(ask).split())
+
+
+def status_line(it, sessions=None, labels=None):
+    """The one status of an item that has not ended, from what the desk knows of it: {of, text, at?}, the first of
+    these that says something. A wait ranks over the PR job and the sessions, with its age. Typed text (`note`, `stage`)
+    is shown only where no fact does; an idle session ranks under the note and over the stage. `of` tells the views which it is; "at" is since when."""
+    def line(of, text, at=None):
+        return {"of": of, "text": text, **({"at": at} if at else {})}
     if it.get("state") == "answered":
-        return {"status": "Answer sent", "at": (it.get("answer") or {}).get("at")}
+        return line("answer", "Answer sent", (it.get("answer") or {}).get("at"))
+    if (it.get("state") or "open") == "open" and it.get("card"):
+        return line("card", card_ask(it), it["card"].get("at"))
     if asks_note(it):
-        return {"status": asks_note(it), "at": it["asks"].get("at")}
+        return line("asks", asks_note(it), it["asks"].get("at"))
     if it.get("waits"):
-        return {"status": waits_note(it), "at": it["waits"].get("since")}
+        return line("waits", waits_note(it), it["waits"].get("since"))
+    if job := pr_job(it):
+        return line("pr", job)
+    mine = {sid: s for sid, s in (sessions or {}).items() if s.get("key") == it.get("key") and session_state(s) != "archived"}
+    if works := next((s for s in mine.values() if s.get("lastStatus") == "Running"), None):
+        return line("session", "Session working", works.get("statusAt"))
+    s = mine.get(it.get("session")) or next(iter(mine.values()), {})
+    if s.get("lastStatus") in ("Stopped", "Error"):
+        return line("session", "Session stopped" if s["lastStatus"] == "Stopped" else "Session in error", s.get("statusAt"))
+    if it.get("note"):
+        return line("note", it["note"], it.get("stageAt"))
+    if s.get("lastStatus") == "Idle":  # not Waiting: that one shows a prompt
+        return line("idle", "Session idle", s.get("statusAt"))
     stage = str(it.get("stage") or "")
     if stage:
-        label = labels.get(stage.lower(), stage)
-        return {"status": label[:1].upper() + label[1:], "at": it.get("stageAt")}
-    return {"status": it.get("note") or "In progress", "at": it.get("stageAt")}
+        label = (labels or {}).get(stage.lower(), stage)
+        return line("stage", label[:1].upper() + label[1:], it.get("stageAt"))
+    return line("none", "In progress", it.get("stageAt"))
 
 
 def message(it):
@@ -148,7 +174,7 @@ def last_answer(it):
     return {"at": a.get("at") or at, "summary": clip(line, SUMMARY_MAX)}
 
 
-def summary(it, short=SHORT, desk=None):
+def summary(it, short=SHORT, desk=None, sessions=None):
     it = {**it, "url": links(it)[0]}
     out = {"group": group_of(it, desk)}
     for k in SUMMARY:
@@ -168,6 +194,11 @@ def summary(it, short=SHORT, desk=None):
         out["card"] = {"n": it["card"].get("n")}
     if hold := hold_ms(it):
         out["holdMs"] = hold
+    if it.get("state") not in ENDED:
+        said = status_line(it, sessions, {s[0]: s[1] for s in desk.stages} if desk else None)
+        # typed text the row already has (its note, its stage) is not sent twice
+        if said["of"] not in ("note", "stage", "none") and (said["of"] != "card" or said["text"] != it.get("note")):
+            out["line"] = {**said, "text": clip(said["text"], LINE_MAX)}
     return out
 
 
@@ -189,10 +220,8 @@ def waiting(did, it):
     if (it.get("state") or "open") != "open":
         return None
     c = it.get("card") or {}
-    q = next((q.get("text") for q in c.get("questions") or []), None)
-    ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
     out = {"desk": did, "key": it["key"], "title": clip(it.get("title"), 120), "num": it.get("num"), "repo": it.get("repo"),
-           "at": c.get("at") or it.get("updatedAt"), "ask": clip(" ".join(str(ask).split()), 140)}
+           "at": c.get("at") or it.get("updatedAt"), "ask": clip(card_ask(it), LINE_MAX)}
     return {k: v for k, v in out.items() if v not in (None, "")}
 
 
@@ -305,7 +334,7 @@ def record(h):
 
 def full(it, sessions=None, desk=None):
     """The item as the card view shows it."""
-    out = summary(it, {}, desk)
+    out = summary(it, {}, desk, sessions)
     if links(it)[1]:
         out["prUrl"] = links(it)[1]
     ctx = context(it, sessions)
@@ -314,7 +343,7 @@ def full(it, sessions=None, desk=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "diff") if c.get(k)},
+                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "rewritten", "diff") if c.get(k)},
                        **({"media": len(c["media"])} if c.get("media") else {})}
         if c.get("replies"):
             out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]
@@ -351,7 +380,7 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
-               "items": [summary(it, desk=desk) for it in order], "focus": None, "omitted": 0}
+               "items": [summary(it, desk=desk, sessions=data.get("sessions")) for it in order], "focus": None, "omitted": 0}
     if ctx:
         payload["ctx"] = ctx
     payload.update(extra or {})
@@ -391,13 +420,15 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     for k in ("history", "feed"):  # the oldest first: an older answer never costs the card its own
         while f and f.get("card") and f[k] and size(payload) > limit:
             f[k] = f[k][1:]
-    if f and is_review(f.get("card") or {}) and size(payload) > limit:
-        # a drafted review is never cut (card.REVIEW_SENT): the rest of the item makes way
+    if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
+        # drafts are cut last, as a cut card can't be answered: the rest of the item makes way first
         if f.get("context"):
             f["context"] = {k: clip(v, 300) if k in ("about", "origin", "now") else v for k, v in f["context"].items()}
-    if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
-        f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
-        f["card"]["cut"] = True
+        if size(payload) > limit:
+            f.pop("context", None)
+        if size(payload) > limit:
+            f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
+            f["card"]["cut"] = True
     if f and f.get("card") and size(payload) > limit:
         f["card"]["body"] = clip(f["card"]["body"], 1500)
         f["card"]["cut"] = True
@@ -423,6 +454,8 @@ def short(rows):
     out = []
     for s in rows:
         s = {k: clip(v, 80) if k in SHORT else v for k, v in s.items()}
+        if "line" in s:
+            s["line"] = {**s["line"], "text": clip(s["line"]["text"], 80)}
         if isinstance(s.get("lastAnswer"), dict):
             s["lastAnswer"] = {**s["lastAnswer"], "summary": clip(s["lastAnswer"].get("summary", ""), 80)}
         out.append(s)
