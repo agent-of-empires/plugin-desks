@@ -319,8 +319,9 @@ answer only. The desk instructions decide who posts, pushes, or merges.
 **Final drafts file.** Reading the answer to a card with drafts writes `final/<key>-<card>.json` in the desk's data folder:
 `{desk, key, card, at, button?, answers?, text?, head?, outdated?, rewritten?, replies}`, `replies` as the maintainer left
 them (edits applied, skipped ones out). The answer's `final` is its path (`finalLost` when it could not be written), and
-whoever posts takes the texts from it only. It goes with its item. A card is `rewritten` while its session's drafts no
-longer read as the card's copy; it can still be answered, and the file has the card's copy.
+whoever posts takes the texts from it only. The card's record keeps `final` or `finalLost`, so `<prefix>.state {key}`
+still returns it. The file goes with its item. A card is `rewritten` while its session's drafts no longer read as the
+card's copy; it can still be answered, and the file has the card's copy.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
