@@ -1438,6 +1438,15 @@ class Worker:
     def sessions_at_work(self):
         return sum(s.get("lastStatus") == WORKS and self.session_is_live(s) for s in self.store.data["sessions"].values())
 
+    def covered_sessions(self):
+        """Its sessions but for the archived ones and those that wait on a question of their own with no card open. What
+        the others need shows as a card, or as the desk's own state."""
+        o, items = self.store.data["orch"], self.store.items
+        waits = lambda s: s.get("lastStatus", "Waiting" if s.get("waited") else None) == "Waiting"
+        asks = lambda s: waits(s) and (items.get(s.get("key")) or {}).get("state") != "open"
+        return [*([o["session"]] if o["session"] else []), *o["old"],
+                *(sid for sid, s in self.store.data["sessions"].items() if self.session_is_live(s) and not asks(s))]
+
     def left(self):
         """The parked items, but for those with an open card."""
         return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "park"]
@@ -1536,7 +1545,7 @@ class Worker:
         s = self.store.data["sessions"].get(sid)
         if not s or s.get("lastStatus") == status:
             return
-        turned = WORKS in (status, s.get("lastStatus"))
+        turned = bool({WORKS, "Waiting"} & {status, s.get("lastStatus")})
         if status in ("Idle", "Waiting", "Stopped", "Error"):
             self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
         s["lastStatus"], s["statusAt"] = status, iso(now())

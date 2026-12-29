@@ -547,7 +547,9 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   their last card `asked`), and what was finished today (the machine's day). `status` is the one thing to say of a job, `at` since when: for a stage the item's `stageAt`,
   which moves only when the stage or `parked` does. Every desk's first job and its count of done ones go first, then each one's next; `way` and `left` of the desk's row less the rows is what was cut. It is at most
   10 KiB, and is shortened to 6 or 3 KiB, without results and with a short status, before a desk's body is cut or left out for it.
-- `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
+- `aoe: {count, label, sessions}` is for aoe: `count` is `need` again, for the page's row in the sidebar. `sessions` has the ids of the sessions
+  that count speaks for, so that aoe does not count them as well: the desks' own, those of their items and the designer's, at most 8 KiB. A session that waits on a
+  question of its own with no card open for its item is left out, so aoe counts it. A desk that is off names none.
 - `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
   fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
   JSON (`unpack.ts`). A desk with no room even so is left out, and two pages on such desks take turns.
