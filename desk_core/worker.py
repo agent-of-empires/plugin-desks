@@ -1772,7 +1772,8 @@ class Worker:
     def forget(self, key):
         self.store.items.pop(key, None)
         for f in self.final_path(key, 0).parent.glob(f"{media.copies(key)}-*.json"):
-            f.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                f.unlink()
         o = self.store.data["orch"]
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)

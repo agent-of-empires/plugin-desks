@@ -96,3 +96,28 @@ class Rewritten(Drafts):
         (self.w.aoe_dir / "artifacts" / "S1" / "result.json").write_text("[{")
         self.w.watch_files()
         self.assertTrue(self.item()["card"]["rewritten"])
+
+
+class ReplyRound(Drafts):
+    """The same for a review round's replies.json."""
+
+    def card(self):
+        self.started()
+        self.write_file("replies", [{"pr": 12, "in_reply_to": 5, "body": "Fixed."}, {"pr": 12, "body": "Thanks."}])
+        self.assertTrue(self.run_("card.put", key="w1", body="Post these?", session="S1", replies=True, buttons=["Post all"])["ok"])
+
+    def test_post_all_writes_the_edited_reply_and_not_the_skipped_one(self):
+        self.card()
+        self.assertEqual(self.answer(button="Post all", replies=[{"i": 1, "body": "Fixed in abc1234."}, {"i": 2, "skip": True}]), "")
+        (a,) = self.run_("events")["answers"]
+        self.assertEqual(json.loads(Path(a["final"]).read_text())["replies"],
+                         [{"i": 1, "pr": 12, "inReplyTo": 5, "body": "Fixed in abc1234."}])
+
+    def test_only_a_change_to_the_replies_marks_the_card(self):
+        self.card()
+        self.write_file("replies", [{"pr": 12, "in_reply_to": 5, "body": "Fixed."}, {"pr": 12, "body": "Thanks."}])
+        self.w.watch_files()
+        self.assertFalse(self.item()["card"].get("rewritten"))
+        self.write_file("replies", [{"pr": 12, "body": "Something else."}])
+        self.w.watch_files()
+        self.assertTrue(self.item()["card"]["rewritten"])
