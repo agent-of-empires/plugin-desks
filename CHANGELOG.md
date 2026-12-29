@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.26.0...v0.27.0) (2026-12-29)
+
+
+### Features
+
+* **desks:** tell aoe which sessions the count speaks for ([#294](https://github.com/agent-of-empires/plugin-desks/issues/294)) ([eab4b14](https://github.com/agent-of-empires/plugin-desks/commit/eab4b1479b8edc222506eabcb0370363012d3b38))
+
 ## [0.26.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.25.0...v0.26.0) (2026-12-29)
 
 
