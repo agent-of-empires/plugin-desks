@@ -238,7 +238,8 @@ def grouped(w, waits):
             if s.get("lastStatus") == "Running" and w.session_is_live(s)}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
         yours = message(it) if not (asks_note(it) or it.get("waits")) else None
-        aside = " · ".join(x for x in (asks_note(it), yours and f"{yours['status']} · {age(yours['at'])}", waits_row(it), answer_note(it)) if x)
+        said = f"{yours['status']} · {age(yours['at'])}" if yours else line_row(w, it)
+        aside = " · ".join(x for x in (said, answer_note(it)) if x)
         line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
         g = state.group_of(it, w.desk)
         if g == "need":
@@ -252,6 +253,20 @@ def grouped(w, waits):
                 line["live"] = True
         out[g].append(line)
     return out
+
+
+def line_row(w, it):
+    """The item's status line (state.status_line) beside its row: not the card's question and not "Answer sent",
+    which the row has, nor a stage."""
+    if it.get("state") in state.ENDED:
+        return asks_note(it)
+    said = state.status_line(it, w.store.data["sessions"])
+    if said["of"] in ("card", "answer", "stage", "none"):
+        return ""
+    if said["of"] == "waits":
+        return waits_row(it)
+    since = age(said.get("at")) if said["of"] in ("session", "idle") else ""
+    return f"{said['text']}, {since}" if since else said["text"]
 
 
 def due_note(it):
@@ -330,6 +345,10 @@ def card(w, it, href):
         top.append({"text": f"{waits_row(it)} so far", "style": "warn" if f["waits"].get("old") else "dim"})
     if f.get("watch"):
         top.append({"text": f["watch"]["todo"], "style": "warn" if stands_out(f["watch"]) else "dim"})
+    said = f.get("line") or {}
+    if said.get("of") in ("session", "idle"):  # the other facts have their own lines above
+        since = age(said.get("at"))
+        top.append({"text": f"{said['text']}, {since}" if since else said["text"], "style": "dim"})
     top += [{"text": u, "open": {"url": u}} for u in (f.get("url"), f.get("prUrl")) if web(u)]
     if it.get("result"):
         top += text_rows(it["result"])

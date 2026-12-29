@@ -2,11 +2,10 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is the
 // card open; else the page is one column at the left.
 import clsx from "clsx";
-import { ChevronDown, ChevronUp, MessageCircle, Plus, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, allNew, arr, askListed, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, stateOf, titleOf } from "../model";
-import { quietLine } from "../quietLines";
+import { allNew, arr, askListed, askOf, DESK_WORDS, inAll, isShut, MANAGE, refOf, selOf, stateOf } from "../model";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
@@ -15,28 +14,20 @@ import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
 import { Labels } from "./Labels";
 import { MessageDesks } from "./MessageDesks";
+import { Calm, CardRow, Dot, JobRow, Need, Needs, NeedsRow, type JobsAs } from "./Needs";
 import { OrchButton, OrchSaid } from "./OrchButton";
 import { COLUMN, PageHead } from "./PageHead";
 import { State, Tile } from "./SetUp";
 import { DeskIcon, Pager, RowState } from "./Tabs";
-import { Button, DoneToday, DueChip, Note } from "./ui";
+import { Button, DoneToday } from "./ui";
 
-/** The phone's frame round what waits: an edge in the colour of what needs the maintainer. */
-const NEEDS =
-  "relative overflow-hidden rounded-xl border border-status-warning/40 bg-surface-900 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-status-warning before:content-['']";
 /** With more than this waiting, the cards take the phone's screen and the desks' boxes start folded. */
 const MANY = 4;
 /** Jobs in a desk's box on a phone; the rest are a count. */
 const PHONE_ROWS = 3;
-const ROW =
-  "block w-full cursor-pointer px-3 py-2 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 tap:py-2.5";
-/** The column's rows, as the card list draws its own. */
+/** The line of a desk on a wide frame. */
 const FLAT =
   "block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 tap:py-2.5";
-const HERE = "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(--color-session-active)]";
-/** Dots mean one thing each: teal works, amber needs the maintainer, grey is idle, and hollow is left for now. */
-const DOT = { works: "bg-accent-500", needs: "bg-status-warning", idle: "bg-surface-600", left: "border-[1.5px] border-text-muted" };
-const Dot = ({ is }: { is: keyof typeof DOT }) => <span aria-hidden data-dot={is} className={clsx("size-2 flex-none rounded-full", DOT[is])} />;
 const dotOf = (r: DeskRow) => (r.need || stateOf(r)?.waits ? "needs" : r.state === "busy" || r.step === "starting" || (!r.state && r.live) ? "works" : "idle");
 
 /** What a desk being designed needs the maintainer for. */
@@ -61,90 +52,46 @@ const STEP_ASKS: Partial<Record<NonNullable<DeskRow["step"]>, [(title: string) =
 };
 const asksOf = (r: DeskRow) => (r.step === "starting" ? undefined : (r.step && STEP_ASKS[r.step]) || (r.state && ASKS[r.state]));
 
-// the card last scrolled into view: the one that opens by itself after an answer may be further down the column
-let scrolled = "";
-
-function Line({ first, second, end, onClick, disabled, flat, here, tabIndex, ...rest }: {
-  first: ReactNode; second: ReactNode; end?: ReactNode; onClick: () => void; disabled?: boolean; "data-key"?: string; "data-asks"?: string;
-  /** in the column of a wide frame */
-  flat?: boolean;
-  /** its card is the one beside it */
-  here?: boolean;
-  /** 0 for the tab stop of the column's rows */
-  tabIndex?: number;
-}) {
-  return (
-    <li>
-      <button
-        type="button"
-        disabled={disabled}
-        tabIndex={tabIndex}
-        onClick={onClick}
-        ref={(el) => {
-          const key = here && rest["data-key"];
-          if (el && key && scrolled !== key) {
-            scrolled = key;
-            el.scrollIntoView?.({ block: "nearest" });
-          }
-        }}
-        aria-current={here || undefined}
-        className={flat ? clsx(FLAT, here ? HERE : "text-text-primary hover:bg-surface-900") : ROW}
-        {...rest}
-      >
-        <span className={clsx("flex items-center gap-2 text-note", !here && "text-text-primary")}>
-          {first}
-          {end}
-        </span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-text-secondary">{second}</span>
-      </button>
-    </li>
-  );
-}
-
 /** What waits for the maintainer: the desks that ask for something themselves, the designs, then the cards. */
-function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: string }) {
-  const { desks, waiting } = d.s;
+function Waits({ d }: { d: Desk }) {
+  const { desks, waiting, wide } = d.s;
   const rows = arr(desks?.rows);
   const of = new Map(rows.map((r) => [r.id, r]));
   const asking = rows.filter(asksOf);
   const designs = arr(desks?.designs).filter((x) => DESIGN[x.state]);
   // the rest: cards past what fits the page's entry, and desks on another part of the list
   const rest = (desks?.need || 0) - waiting.length - asking.length - designs.length;
-  const open = flat && inAll(d.s) ? selOf(d.s).key : "";
+  const open = inAll(d.s) ? selOf(d.s).key : "";
   // whether the open card is one of the rendered rows; if not, the first row keeps a tab stop
   const openRendered = !!open && waiting.some((c) => c.desk === d.s.desk && c.key === open);
   const name = (id: string) => of.get(id)?.title || id;
-  const card = (c: WaitingCard, i: number) => (
-    <Line
-      key={`${c.desk}:${c.key}`}
-      flat={flat}
-      here={!!open && c.desk === d.s.desk && c.key === open}
-      tabIndex={!flat || !open || (c.desk === d.s.desk && c.key === open) || (!openRendered && i === 0) ? 0 : -1}
-      data-key={`${c.desk}:${c.key}`}
-      disabled={isShut(d.s, c.desk)}
-      onClick={() => d.dispatch({ type: "card", desk: c.desk, key: c.key, fromAll: true })}
-      first={
-        <>
-          <b className="max-w-[7rem] flex-none truncate font-mono text-xs font-medium text-text-secondary tabular-nums">{refOf(c)}</b>
-          <span title={flat ? titleOf(c) : undefined} className="min-w-0 flex-1 truncate font-medium">{titleOf(c)}</span>
-        </>
-      }
-      end={c.at && <span title="How long it waits" className="flex-none text-xs text-text-muted tabular-nums">{age(c.at)}</span>}
-      second={
-        <>
-          <DeskIcon name={of.get(c.desk)?.icon} size={13} />
-          <span className="max-w-[45%] flex-none truncate">{name(c.desk)}</span>
-          {c.ask && <span className="min-w-0 truncate">· {c.ask}</span>}
-        </>
-      }
-    />
-  );
+  const card = (c: WaitingCard, i: number) => {
+    const here = !!open && c.desk === d.s.desk && c.key === open;
+    return (
+      <CardRow
+        key={`${c.desk}:${c.key}`}
+        data-key={`${c.desk}:${c.key}`}
+        c={c}
+        num={refOf(c)}
+        tip={wide}
+        here={here}
+        tabIndex={!open || here || (!openRendered && i === 0) ? 0 : -1}
+        disabled={isShut(d.s, c.desk)}
+        onClick={() => d.dispatch({ type: "card", desk: c.desk, key: c.key, fromAll: true })}
+        from={
+          <>
+            <DeskIcon name={of.get(c.desk)?.icon} size={13} />
+            <span className="max-w-[45%] flex-none truncate">{name(c.desk)}</span>
+          </>
+        }
+      />
+    );
+  };
   return (
-    <ul aria-label="Needs you" className={className}>
+    <Needs>
       {asking.map((r) => (
-        <Line
+        <NeedsRow
           key={r.id}
-          flat={flat}
           data-asks={r.id}
           tabIndex={0}
           disabled={isShut(d.s, r.id)}
@@ -164,9 +111,8 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
         />
       ))}
       {designs.map((x, i) => (
-        <Line
+        <NeedsRow
           key={i}
-          flat={flat}
           data-asks="design"
           tabIndex={0}
           disabled={d.ro}
@@ -186,8 +132,8 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
         />
       ))}
       {waiting.map(card)}
-      {rest > 0 && <li data-rest className={clsx("py-2 text-xs text-text-secondary", flat ? "px-2" : "px-3")}>+{rest} more on the desks</li>}
-    </ul>
+      {rest > 0 && <li data-rest className="px-3 py-2 text-xs text-text-secondary">+{rest} more on the desks</li>}
+    </Needs>
   );
 }
 
@@ -274,9 +220,9 @@ function Head({ d, phone }: { d: Desk; phone: boolean }) {
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
         <PageHead title="Desks">
-          <span data-need className={need ? "font-medium text-status-warning" : undefined}>{needText(need)}</span>
+          <Need n={need} />
         </PageHead>
-        {!need && <Note className="pt-0.5">{quietLine(d.s.quiet)}</Note>}
+        {!need && <Calm d={d} />}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button small disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
@@ -309,14 +255,7 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
       <div className={clsx("grid grid-cols-[minmax(0,1fr)] content-start", beside ? "gap-4" : ["gap-5 px-4 py-6 max-sm:px-3 max-sm:py-4", boxes ? "max-w-[47rem]" : "max-w-[66rem]"])}>
         <Head d={d} phone={boxes} />
         <Labels d={d} />
-        {need > 0 &&
-          (boxes ? (
-            <div data-needs className={NEEDS}>
-              <Waits d={d} className="m-0 list-none divide-y divide-surface-700 p-0 pl-[3px]" />
-            </div>
-          ) : (
-            <Waits d={d} flat className="-mx-2 my-0 list-none space-y-px p-0" />
-          ))}
+        {need > 0 && <Waits d={d} />}
         <ul aria-label="Desks" className={clsx("my-0 flex list-none flex-col p-0", boxes ? "gap-3" : beside && "-mx-2 gap-4 border-t border-surface-700 pt-4")}>
           {arr(desks?.rows).map((r, at) => (
             <li key={r.id} className={boxes || beside ? undefined : "border-t border-surface-700 py-2.5 *:-mx-2"}>
@@ -398,7 +337,7 @@ export const AllDesks = ({ d, children }: { d: Desk; children?: ReactNode }) =>
 
 /** A desk's jobs, each of which opens its item, with one status and for how long: under the title, or as a `row` in a column of
  *  its own. `wraps`: a long title takes a second line. `line`: how a job looks. */
-function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgress; max?: number; line: string; as?: "row" | "wraps" }) {
+function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgress; max?: number; line: string; as?: JobsAs }) {
   const rows = arr(p?.rows).slice(0, max);
   const left = rows.filter((x) => x.left).length;
   const way = rows.filter((x) => !x.left && !x.open).length;
@@ -409,54 +348,9 @@ function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgres
   if (!rows.length && !rest.length) return null;
   return (
     <ul aria-label="Jobs" className="m-0 list-none p-0">
-      {rows.map((x) => {
-        const since = x.asked ? `asked ${day(x.asked)}` : x.at ? age(x.at) : "";
-        const num = (!!x.num || as === "row") && (
-          <span className={clsx("flex-none font-mono text-xs font-normal text-text-secondary tabular-nums", as === "row" && "min-w-11 leading-5", as === "wraps" && "mr-2")}>
-            {x.num ? `#${x.num}` : ""}
-          </span>
-        );
-        const status = (x.status || since) && (
-          <span data-job-status className={clsx("flex min-w-0 text-xs text-text-secondary", as === "row" && "leading-5")}>
-            <span title={x.status} className="min-w-0 truncate">{x.status}</span>
-            {since && <span className="flex-none whitespace-pre">{` · ${since}`}</span>}
-          </span>
-        );
-        return (
-          <li key={x.key} data-way={x.key}>
-            <button
-              type="button"
-              disabled={isShut(d.s, r.id)}
-              aria-current={x.key === here || undefined}
-              onClick={() => openJob(d, r)(x.key)}
-              className={clsx(
-                "block w-full cursor-pointer text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11",
-                x.key === here ? HERE : "hover:bg-surface-850",
-                line,
-              )}
-            >
-              <span className={clsx("flex gap-2 text-note", as ? "items-start" : "items-center")}>
-                <span className={clsx("flex flex-none items-center", as && "h-5")}>
-                  {x.you ? (
-                    <MessageCircle size={14} aria-hidden data-you className={clsx("-mx-[3px] flex-none", x.open ? "text-status-warning" : x.live ? "text-accent-500" : "text-text-secondary")} />
-                  ) : (
-                    <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
-                  )}
-                </span>
-                {x.live && <span className="sr-only">Its session works: </span>}
-                {as !== "wraps" && num}
-                <span title={x.title} className={clsx("min-w-0 flex-1 font-medium text-text-primary", as ? "line-clamp-2 leading-5" : "truncate")}>
-                  {as === "wraps" && num}
-                  {x.title}
-                </span>
-                {x.late && <DueChip at={x.late} late />}
-                {as === "row" && <span className="flex w-64 min-w-0 flex-none pl-2 max-lg:w-48">{status}</span>}
-              </span>
-              {as !== "row" && status && <span className="mt-0.5 flex min-w-0 pl-4">{status}</span>}
-            </button>
-          </li>
-        );
-      })}
+      {rows.map((x) => (
+        <JobRow key={x.key} x={x} due={x.late ? { at: x.late, late: true } : undefined} as={as} line={line} here={x.key === here} disabled={isShut(d.s, r.id)} onClick={() => openJob(d, r)(x.key)} />
+      ))}
       {rest.length > 0 && (
         <li data-more-way>
           <button

@@ -18,6 +18,6 @@ for (const [name, width, height] of [["desktop", 1440, 844], ["phone", 390, 844]
     if (name === "phone") expect(b.height).toBeGreaterThanOrEqual(44);
     await only.click();
     await expect.poll(() => actions(page, "answer")).toEqual([{ key: "w2", card: 1, text: "Do step 3 first, then show me again." }]);
-    await expect(frame.locator('[data-key="w2"] [data-chip="answered"]')).toHaveCount(1);
+    await expect(frame.locator('[data-key="w2"] [data-job-status]')).toHaveText(/^Sent/);
     expect(errors).toEqual([]);
   });

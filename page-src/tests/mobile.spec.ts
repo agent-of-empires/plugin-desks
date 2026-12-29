@@ -10,7 +10,7 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
   const nav = frame.getByRole("navigation", { name: "Cards" });
   await expect(nav).toBeVisible();
   await expect(frame.getByRole("main", { name: "Desk home" })).toBeHidden();
-  await expect(nav.getByRole("region", { name: "Needs you" })).toBeInViewport();
+  await expect(nav.getByRole("list", { name: "Needs you" })).toBeInViewport();
   await expect(nav.getByRole("region", { name: "Desk conversation" })).toHaveCount(0);
   await nav.locator('[data-key="w3"]').click();
   const main = await loaded(frame);

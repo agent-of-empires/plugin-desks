@@ -2,7 +2,7 @@
 (docs/framework.md); the core loads the ones that are on by name."""
 import importlib
 
-__version__ = "0.25.0"  # x-release-please-version
+__version__ = "0.27.0"  # x-release-please-version
 NAMES = ("build", "review")  # in the order the page lists them
 
 

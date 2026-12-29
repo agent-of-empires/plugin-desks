@@ -64,8 +64,7 @@ it, and says which cards were read already.
 The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
 up. **Manage desks** on All has a row for each desk, with how many cards need you or else what it is doing. *⋯* there pauses the desk, opens its settings or removes it. A Build or Review desk you don't have is added there, and one of your own; a removed desk is brought back there. With one desk there are no tabs: its page is the overview.
 
-A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
-was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
+A desk's own list says of each job its stage and what goes on, and since when, where the desk knows it; the dots mean what they mean on All. On a desktop the card's buttons stay in view while you
 read, and a card with room has what led to it, the updates and the history beside the question.
 
 With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
@@ -193,8 +192,9 @@ cannot tell that it was blocked. On a phone the button is in the bar under the c
 any desk. An answer you sent counts until the orchestrator read it, so an Undo still has your words. The new version opens where its
 address says, not on the card you had open. An older aoe does not tell the page: reload it.
 
-**The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
-started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it;
+**The card list.** The cards that need you are in a frame, as on All, in the order the orchestrator gives them, each with how long it has waited. The
+other items are in groups under it, with the rows of All: In progress, then Waiting (on someone else), Queued (nobody
+started it), Parked and Done, which start folded and are not in the in-progress count. Done also says how many ended today. On a desktop, drag the list's right edge to resize it;
 each desk remembers its width. When the page is
 narrower than 720 px, as it is next to a pane, the list sits above the card.
 
@@ -469,7 +469,7 @@ listings, long files in parts) and to read the brief once.
   changed in your projects' repositories, else every 2 hours. An answer, a
   session's question file and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
-  a session that went Idle without saying why, changed issues and PRs. Two failed creates or
+  a session that went Idle without saying why. Changed issues and PRs wait up to 2 hours. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The

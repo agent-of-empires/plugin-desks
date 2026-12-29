@@ -2,14 +2,11 @@
 // needs you. What happened last, what ended lately and what is set aside; what is in progress is in the
 // list. Warnings are the page's banner, above it. A phone has none: its list is the home.
 import clsx from "clsx";
-import { CircleCheck, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
-import { age, arr, homeOf, noteOf, oneRepo, refOf, titleOf } from "../model";
-import { quietLine } from "../quietLines";
+import { age, arr, noteOf, oneRepo, refOf, titleOf } from "../model";
 import type { Item, Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { SetUp } from "./SetUp";
-import { Button } from "./ui";
 
 const ROW =
   "block w-full cursor-pointer border-t border-surface-700 px-3 py-2 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500";
@@ -17,10 +14,10 @@ const ROW =
 function Box({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
     <section aria-label={title} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
-      <h3 className="m-0 px-3 py-2.5 text-note font-semibold text-text-primary">
+      <h2 className="m-0 px-3 py-2.5 text-note font-semibold text-text-primary">
         {title}
         {count !== undefined && <span className="ml-1.5 font-mono font-normal text-text-muted">{count}</span>}
-      </h3>
+      </h2>
       <ul className="m-0 list-none p-0">{children}</ul>
     </section>
   );
@@ -79,40 +76,21 @@ function Latest({ d, p }: { d: Desk; p: Payload }) {
 
 export function HomeView({ d }: { d: Desk }) {
   const p = d.s.payload!;
-  const h = homeOf(p);
-  const calm = !h.need.length;
-  const aside = ([["Waiting", h.waiting], ["Queued", h.queued], ["Parked", h.parked]] as const).flatMap(([end, items]) => items.map((it) => ({ it, end })));
-  const way = [...h.late, ...h.sent, ...h.stages.flatMap((sg) => sg.items)];
-  const nothing = calm && !p.ctx?.setup && !way.length && !aside.length && !h.done.length;
+  const { done, waiting, queued, park } = d.g;
+  const aside = ([["Waiting", waiting], ["Queued", queued], ["Parked", park]] as const).flatMap(([end, items]) => items.map((it) => ({ it, end })));
+  const nothing = !arr(p.items).length && !p.ctx?.setup;
   return (
     <main aria-label="Desk home" className="scroll-box @container min-h-0 min-w-0 flex-1 space-y-3 px-0.5 pb-4">
-      {!p.ctx?.setup && <header data-home={calm ? "clear" : "need"} className="flex items-center gap-3 rounded-xl border border-surface-700 bg-surface-900 px-4 py-3">
-        {calm ? <CircleCheck size={20} aria-hidden className="flex-none text-status-running" /> : <Inbox size={20} aria-hidden className="flex-none text-status-warning" />}
-        <div className="min-w-0 flex-1">
-          <h2 className="m-0 text-title font-semibold text-text-primary">{h.title}</h2>
-          {nothing ? (
-            <p data-empty className="m-0 pt-0.5 text-note text-text-secondary">
-              Nothing here yet. Ask the orchestrator for new work.
-            </p>
-          ) : (
-            <p className="m-0 pt-0.5 text-note text-text-secondary">{calm ? quietLine(d.s.quiet) : h.line}</p>
-          )}
-        </div>
-        {!calm && (
-          <Button main onClick={() => d.dispatch({ type: "select", key: h.need[0].key, view: true })} className="flex-none">
-            Open the first
-          </Button>
-        )}
-      </header>}
+      {nothing && <p data-empty className="m-0 p-2 text-note text-text-secondary">Nothing here yet. Ask the orchestrator for new work.</p>}
       {p.ctx?.setup && <SetUp key={d.s.desk} d={d} />}
       <div className="grid items-start gap-3 @[46rem]:grid-cols-[3fr_2fr]">
         <div className="grid gap-3 empty:hidden">
           <Latest d={d} p={p} />
         </div>
         <div className="grid gap-3 empty:hidden">
-          {h.done.length > 0 && (
-            <Box title="Ended lately" count={arr(d.g.done).length}>
-              {h.done.map((it) => (
+          {done.length > 0 && (
+            <Box title="Ended lately" count={done.length}>
+              {done.slice(0, 5).map((it) => (
                 <BoxRow key={it.key} d={d} it={it} note={it.result || (it.state === "dropped" ? "Dropped" : "Done")} />
               ))}
             </Box>
