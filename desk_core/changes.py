@@ -88,6 +88,8 @@ CHANGES = [
     (57, """\
 - Fewer wake-ups: changed issues and PRs come with the next message, or after 2 hours (not 20 minutes). A result file written again with the same content is no event, unless the session was answered or began to work again since.
 - The line the desk types has an events command to run as it is. When it names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, leave "ack" out: what you were given once comes again with "again": true.""", None),
+    (58, """\
+- A row now shows one status line the desk works out: a card, an answer, a session's question, a wait, what a PR needs, a session working or stopped, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

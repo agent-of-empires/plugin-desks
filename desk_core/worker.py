@@ -35,7 +35,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import ADDRESS, Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, message, ordered, own_words, words_id
+from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, latest, left_status, message, ordered, own_words, status_line, words_id
 from .store import HISTORY_MAX, Store, write_json, write_text
 from .times import iso, ts
 
@@ -1450,14 +1450,18 @@ class Worker:
                 if s.get("lastStatus") == WORKS and self.session_is_live(s)}
         labels = {s[0]: s[1] for s in self.desk.stages}
         way = self.under_way()
+
+        def said_of(it):
+            said = status_line(it, self.store.data["sessions"], labels)
+            return {"status": said["text"], "at": said.get("at")}
         yours = [(it, said) for it in [*self.needs_you(), *way] if (said := message(it))]
         yours.sort(key=lambda x: x[1]["at"], reverse=True)
         keys = {it["key"] for it, _ in yours}
         rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **said,
                  "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
-                for it, said in [*((it, {**(job_status(it, labels) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
+                for it, said in [*((it, {**(said_of({**it, "card": None}) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
                                    for it, said in yours),
-                                 *((it, job_status(it, labels)) for it in way if it["key"] not in keys)]]
+                                 *((it, said_of(it)) for it in way if it["key"] not in keys)]]
         rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}
                  for it in self.left()[:left]]
         today = now().astimezone().date()
@@ -1535,7 +1539,7 @@ class Worker:
         turned = WORKS in (status, s.get("lastStatus"))
         if status in ("Idle", "Waiting", "Stopped", "Error"):
             self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
-        s["lastStatus"] = status
+        s["lastStatus"], s["statusAt"] = status, iso(now())
         if self.refresh_session_state(sid):
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):

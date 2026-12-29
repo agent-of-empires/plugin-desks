@@ -392,7 +392,7 @@ export const ORDER = ["w1", "w2", "w3", "w6", "w7", "w4", "w5", "w8", "w9", "w10
 /** The desk with an HTML body and its context (w17) and a hostile one (w18). */
 export const HTML_ORDER = ["w17", "w18", ...ORDER];
 const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "group", "parked", "note", "asks", "result", "updatedAt", "session",
-  "closedAt", "sessionGone", "lastFeed"] as const;
+  "closedAt", "sessionGone", "lastFeed", "line"] as const;
 
 /** An answer in a line, as card.summary in desk_core/card.py makes it. */
 function answerLine(a: {
