@@ -1,0 +1,69 @@
+{
+  "FF-01 escape": {
+    "known": []
+  },
+  "FF-02 hints-complete": {
+    "known": []
+  },
+  "FF-03 hints-true": {
+    "known": []
+  },
+  "FF-04 help": {
+    "known": []
+  },
+  "FF-05 confirm": {
+    "known": [
+      "ask: confirm title 'Send this? Ask' does not name the desk",
+      "do: confirm title 'Do it?' does not name the desk",
+      "undo: confirm title '' does not name the desk",
+      "undo: u takes back with no confirm while the Undo row opens a Confirm"
+    ]
+  },
+  "FF-06 focus": {
+    "known": [
+      "the selected row disappeared and the selection moved with no note",
+      "walk: the selection is not on a visible line"
+    ]
+  },
+  "FF-07 preview": {
+    "known": [
+      "list row '\u25b8 Parked                                     1' leaves a stale card under the Card title"
+    ]
+  },
+  "FF-08 breadcrumb": {
+    "known": [
+      "n/p jump discards the back stack without saying so"
+    ]
+  },
+  "FF-09 reachable": {
+    "known": []
+  },
+  "FF-10 resize": {
+    "known": []
+  },
+  "FF-11 truncation": {
+    "known": [
+      "row with a long note keeps 0 cells of its own text at 40 cols",
+      "row with a long note keeps 0 cells of its own text at 60 cols"
+    ]
+  },
+  "FF-12 ui-latency": {
+    "known": [
+      "the browser key blocks the screen until its action returns"
+    ]
+  },
+  "FF-13 parity": {
+    "known": []
+  },
+  "FF-14 colour": {
+    "known": [
+      "NO_COLOR=1 still emits SGR"
+    ]
+  },
+  "FF-16 tabs-visible": {
+    "known": []
+  },
+  "FF-18 palette": {
+    "known": []
+  }
+}
