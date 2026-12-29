@@ -142,7 +142,8 @@ for (const size of [{ name: "wide", width: 1280, height: 800 }, { name: "phone",
 
 test("the desk's page says to retry once after a hint that ends so itself", async ({ page }) => {
   const payload = deskPayload(null, 1, "blocked", []);
-  payload.orch!.failure = { code: "agent_auth", reason: "The orchestrator's agent is signed out.", hint: "sign in to the agent, then Retry" };
+  // a new object: the fixture's orch is shared by every test of this worker
+  payload.orch = { ...payload.orch!, failure: { code: "agent_auth", reason: "The orchestrator's agent is signed out.", hint: "sign in to the agent, then Retry" } };
   const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
   const main = await deskPage(frame);
   await expect(main.locator("[data-reason]")).toHaveText("agent_auth: The orchestrator's agent is signed out. Sign in to the agent, then retry.");
