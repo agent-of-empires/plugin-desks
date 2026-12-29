@@ -111,6 +111,7 @@ describe("the body sanitizer", () => {
       // an apostrophe in a comment opens no quote; a `#` inside a word starts no comment
       ["```\n$ ls # don't\n$ rm x # can't\n```", "ls # don't\nrm x # can't"],
       ["```\n$ # it's slow\n$ make\t# it's slow\n```", "# it's slow\nmake\t# it's slow"],
+      ["```\n$ echo hi;# don't\n$ echo next\n```", "echo hi;# don't\necho next"],
       ["```\n$ echo a#'b\n$ c'\n```", "echo a#'b\n$ c'"],
       // blank lines before (the block shows one fewer) and spaces after are text; line breaks at the end would run a command
       ["```\n\n\n  Hello  \n```", "\n  Hello  "],
