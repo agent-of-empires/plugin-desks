@@ -522,7 +522,7 @@ listings, long files in parts) and to read the brief once.
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
   wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
-  it on the item. On the item's own PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
+  it on the item. On the item's own open PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
   a short notice with the link (never the comment's text) for a change request, a commented review or a review comment
   from a bot or someone with a role in the repository (owner, member or collaborator), a comment from a person with such
   a role, failed CI or a conflict. It sends nothing on a parked item, or to a session that is Stopped, in Error, snoozed,
