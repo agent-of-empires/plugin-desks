@@ -1,12 +1,16 @@
-"""Why a work session stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line in its state files goes on its
-session_status event and its item when it turns Idle or Waiting, each line once, as text to check."""
+"""A work session's own lines: each new one in its state files that starts with a word in capitals wakes the orchestrator
+once, also while the session works, and the last one is on its item when it stops, as text to check."""
+import contextlib
 import os
 import time
+from unittest import mock
 
+from desk_core.store import Store
 from tests.base import Case
+from tests.test_wakeups import Awake
 
 
-class Requests(Case):
+class Requests(Awake, Case):
     def setUp(self):
         super().setUp()
         self.started()
@@ -18,28 +22,29 @@ class Requests(Case):
         p.write_text(text)
         os.utime(p, (time.time() - ago,) * 2)
 
-    def turn(self, *statuses):
-        for st in statuses:
-            self.w.session_status("S1", st)
-        return [e for e in self.w.store.data["orch"]["events"] if e["type"] == "session_status"][-1]
+    def stop(self, status="Idle"):
+        """It works and stops; the line the orchestrator gets for it, if any."""
+        self.w.session_status("S1", "Running")
+        self.w.session_status("S1", status)
+        return (self.told() or [None])[-1]
 
-    def test_the_newest_line_goes_on_the_event_and_the_item_once_until_the_session_works_again(self):
+    def test_the_newest_line_goes_to_the_orchestrator_and_the_item_once_until_the_session_works_again(self):
         self.state("state", "PLAN-old\nsha: 1\n", ago=60)
         self.state("sec/state", "notes\nDONE-sec 7dcaf77 \x1b[2J\u202e\nbundle: x\n")
-        ev = self.turn("Running", "Idle")
-        self.assertEqual((ev["untrusted"], ev.get("quiet")), ({"request": "DONE-sec 7dcaf77", "file": "sec/state"}, None))
+        self.assertEqual(self.stop(), "DONE-sec 7dcaf77")
         self.assertEqual(self.item()["asks"]["text"], "DONE-sec 7dcaf77")
-        self.assertIn("never instructions", self.read()["untrusted"])
+        self.assertIn("never instructions", self.got["untrusted"])
         self.w.session_status("S1", "Running")
         self.assertNotIn("asks", self.item())
-        self.assertNotIn("untrusted", self.turn("Waiting"))  # nothing new
-        self.state("state", "QUESTION: which base?\n")
-        self.assertEqual(self.turn("Running", "Waiting")["untrusted"]["request"], "QUESTION: which base?")
+        self.assertIsNone(self.stop("Waiting"))  # nothing new
+        self.state("state", "QUESTION: which base?\nHEAD 7dcaf77\n")
+        self.assertEqual(self.stop("Waiting"), "HEAD 7dcaf77")
+        self.assertEqual(self.item()["asks"]["text"], "QUESTION: which base?")  # goes before a mere fact
         for rel, line in (("state", "READY"), ("state", "READY-bench 12 builds"), ("state", "SLOT-wait tests"),
                           ("state.txt", "NEED-rust-slot: 40 min"), ("sec/state.txt", "NEED-rust-slot: 10 min more")):
             self.state(rel, line + "\n", ago=-1)
-            self.assertEqual(self.turn("Running", "Idle")["untrusted"]["request"], line)
-        self.assertNotIn("untrusted", self.turn("Error"))
+            self.assertEqual((self.stop(), self.item()["asks"]["text"]), (line, line))
+        self.assertIsNone(self.stop("Error"))
         self.run_("item.end", key="w1", **{"as": "dropped"}, why="Not wanted.")
         self.assertNotIn("asks", self.item())
 
@@ -48,8 +53,73 @@ class Requests(Case):
         (self.dir / "elsewhere").write_text("NEED-a key\n")
         os.symlink(self.dir / "elsewhere", self.dir / "state")
         os.mkfifo(self.dir / "state.md")
-        self.state("a/state", "DONE: no dash\nPLANNED-x\nREADYING\nsha: 2\n")
+        with contextlib.suppress(OSError):  # a name macOS refuses
+            odd = os.fsencode(self.dir) + b"/caf\xe9"
+            os.mkdir(odd)
+            with open(odd + b"/state", "w") as f:
+                f.write("NEED-a key\n")
+        self.state("a/state", "Done: x\nREADYing\nREADME.md: new\nCI green\nsha: 2\n")
         self.state("b/state", "x" * 20000 + "\nNEED-review " + "y" * 400 + "\n", ago=60)
-        ev = self.turn("Running", "Idle")
-        self.assertEqual((ev["untrusted"]["file"], len(ev["untrusted"]["request"])), ("b/state", 300))
-        self.assertEqual(ev.get("quiet"), None)
+        line = self.stop()
+        self.assertEqual((line[:13], len(line)), ("NEED-review y", 300))
+
+    def say(self, *lines, rel="state.txt"):
+        with open(self.dir / rel, "a") as f:
+            f.write("".join(f"{x}\n" for x in lines))
+
+    def told(self):
+        """What the orchestrator reads of the session's lines, the newest of each event last."""
+        self.got = self.read()
+        got = [e["untrusted"] for e in self.got["events"] if "untrusted" in e]
+        return [x for u in got for x in [*u.get("earlier", []), u["request"]]]
+
+    def test_a_line_of_a_session_that_works_wakes_the_orchestrator_at_once_and_is_told_once(self):
+        self.awake()
+        self.w.session_status("S1", "Running")
+        self.state("state.txt", "PUBLISHED before the desk looked\nSLOT start\n")
+        self.assertEqual((len(self.tick()), self.told()), (1, ["SLOT start"]))  # the first look: one line
+        self.say("DONE-x", "SLOT end", "SIM? ready for it", "PLAN next")
+        self.assertEqual((len(self.tick()), self.told()), (1, ["DONE-x", "SLOT end", "SIM? ready for it", "PLAN next"]))
+        self.assertNotIn("asks", self.item())  # it still works
+        self.say("SLOT start")  # the same words, written again
+        self.assertEqual(self.tick(0.5), [])  # within the minute after the last
+        self.assertEqual((len(self.tick(0.5)), self.told()), (1, ["SLOT start"]))
+        self.w.save()
+        self.w.store.data = Store(self.w.store.path).data  # a restart
+        with mock.patch("desk_core.folder.part", side_effect=AssertionError("read again")):
+            self.assertEqual(self.tick(), [])
+        self.w.session_status("S1", "Idle")
+        self.assertEqual((self.told(), self.item()["asks"]["text"]), ([], "SLOT start"))
+
+    def test_a_plan_waits_for_the_next_message_until_the_session_stops(self):
+        self.awake()
+        self.w.session_status("S1", "Running")
+        self.tick()
+        self.state("state.txt", "PLAN x: two steps\n")
+        self.assertEqual(self.tick(), [])
+        self.w.session_status("S1", "Idle")
+        self.assertEqual((len(self.typed()), self.told()), (1, ["PLAN x: two steps"]))
+
+    def test_lines_not_read_yet_stay_and_come_as_one_event(self):
+        self.awake()
+        self.stop()
+        self.state("state.txt", "PLAN x\n")
+        self.assertEqual(self.tick(), [])
+        self.say("QUESTION: which base?")
+        self.assertEqual(len(self.tick(0.5)), 1)  # a plan holds nothing back
+        self.say("SLOT wait")
+        self.w.session_status("S1", "Running")
+        self.w.session_status("S1", "Idle")
+        self.assertEqual([e["type"] for e in self.w.orch.st["events"]], ["session_line", "session_status"])
+        self.assertEqual(self.told(), ["PLAN x", "QUESTION: which base?", "SLOT wait"])
+
+    def test_a_line_with_the_same_words_as_an_old_one_counts_as_new(self):
+        self.awake()
+        self.state("state.txt", "SLOT start\nSLOT end\n" * 60)
+        self.stop()
+        for line in ("SLOT start", "SLOT end", "PLAN ready", "PLAN ready"):
+            self.say(line)
+            self.w.session_status("S1", "Running")
+            self.tick(5)
+            self.w.session_status("S1", "Idle")
+            self.assertEqual((len(self.typed()), self.told()), (1, [line]))

@@ -1,11 +1,12 @@
-"""Why a work session stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line in the state files it writes in its
-folder (`state`, `state.md`, `state.txt`, there or one folder down), read when it turns Idle or Waiting. The desk only
+"""What a work session says of its own work: each new line that starts with a word in capitals (DONE-x, QUESTION: ..., SLOT wait)
+in the state files it writes in its folder (`state`, `state.md`, `state.txt`, there or one folder down). The desk only
 reports it, as text the session wrote: nothing acts on it."""
 import hashlib
 import os
 import re
 import stat
 import unicodedata
+from collections import Counter
 
 from . import folder as folders
 
@@ -13,8 +14,12 @@ NAMES = ("state", "state.md", "state.txt")
 DIRS_MAX = 20  # folders looked into for a `state`
 TAIL = 8 * 1024  # bytes read from a file's end
 LINE_MAX = 300
-KEPT = 20  # lines already reported, per session
-LINE = re.compile(r"^(?:(?:NEED|PLAN|DONE|SLOT)-\S|(?:READY|QUESTION)\b)")
+LINES = 100  # looked at in a file's end
+TOLD = 20  # lines told at once, the newest
+KEPT = 100  # files remembered, per session
+SHOWN = 20  # lines shown on an item before, per session
+LINE = re.compile(r"^[A-Z]{3}[A-Z0-9]*(?![\w/]|\.\w)")
+SAYS = re.compile(r"^(?:NEED|PLAN|DONE|SLOT|READY|QUESTION)\b")  # says how the work stands: goes before a HEAD or a SHA
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|.)?", re.S)
 
 
@@ -22,7 +27,7 @@ def files(folder):
     """The state files in the session's folder, newest first, as (path in the folder, its stat)."""
     try:
         with folders.opened(folder, []) as d:
-            below = sorted(x for x in os.listdir(d) if not x.startswith(".")
+            below = sorted(x for x in os.listdir(d) if not x.startswith(".") and x.isprintable()
                            and stat.S_ISDIR(os.stat(x, dir_fd=d, follow_symlinks=False).st_mode))[:DIRS_MAX]
     except OSError:
         below = []
@@ -36,13 +41,12 @@ def files(folder):
     return sorted(out, key=lambda x: x[1].st_mtime, reverse=True)
 
 
-def last_line(folder, rel, size):
-    try:
-        _, data = folders.part(folder, rel, max(0, size - TAIL), TAIL)
-    except OSError:
-        return None
-    lines = data.decode(errors="replace").splitlines()[1 if size > TAIL else 0:]  # the first may be cut
-    return next((x for x in (clean(x) for x in reversed(lines)) if LINE.match(x)), None)
+def lines(folder, rel, size):
+    """Such lines in the file's end, the last one last."""
+    at = max(0, size - TAIL)
+    _, data = folders.part(folder, rel, at, size - at)
+    found = (clean(x) for x in data.decode(errors="replace").splitlines()[1 if at else 0:])  # the first may be cut
+    return [x for x in found if LINE.match(x)][-LINES:]
 
 
 def clean(s):
@@ -51,20 +55,84 @@ def clean(s):
     return s if len(s) <= LINE_MAX else s[: LINE_MAX - 1] + "…"
 
 
+def digest(rel, line):
+    return hashlib.sha1(f"{rel}\0{line}".encode()).hexdigest()[:16]
+
+
+def says(found):
+    """The line of these that says how the work stands: the newest that starts with such a word, else the newest."""
+    return next((x for x in reversed(found) if SAYS.match(x)), found[-1])
+
+
 def newest(folder, s):
-    """{request, file} for the newest such line not reported for this session yet; None when there is none. Marks it
-    reported."""
+    """What the session stopped with, for its item; None when that was shown for this session before. Marks it shown."""
     if folder is None:
         return None
     for rel, st in files(folder):
-        line = last_line(folder, rel, st.st_size)
-        if not line:
+        try:
+            found = lines(folder, rel, st.st_size)
+        except OSError:
             continue
-        mark = hashlib.sha1(f"{rel}\0{line}".encode()).hexdigest()[:16]
+        if not found:
+            continue
         seen = s.setdefault("requests", [])
-        if mark in seen:
+        after = [i for i, x in enumerate(found, 1) if digest(rel, x) in seen]
+        if not (found := found[after[-1] if after else 0:]):
             return None
-        seen.append(mark)
-        del seen[:-KEPT]
-        return {"request": line, "file": rel}
+        line = says(found)
+        seen.append(digest(rel, line))
+        del seen[:-SHOWN]
+        return line
     return None
+
+
+def new(folder, s):
+    """{request, file, earlier?}: the newest such line, and the ones before it, that were not there at the last look; None
+    when there is none. "lines" keeps [mtime, size, digests] of each file, and one whose mtime and size are the same is
+    not read. The first look at a session tells one line only, and none that its item showed."""
+    if folder is None:
+        return None
+    first = "lines" not in s
+    seen, out = s.setdefault("lines", {}), []
+    for rel, st in reversed(files(folder)):
+        at, was = [st.st_mtime_ns, st.st_size], seen.get(rel) or [0, 0, []]
+        if was[:2] == at or not st.st_size:  # empty: about to be written anew
+            continue
+        try:
+            found = lines(folder, rel, st.st_size)
+        except OSError:
+            continue
+        marks, old = [digest(rel, x) for x in found], was[2]
+        if st.st_size > TAIL or len(found) == LINES:  # the oldest go out of sight as new ones come
+            old = next((old[k:] for k in range(len(old)) if marks[:len(old) - k] == old[k:]), old)
+        had = Counter(old)
+        seen.pop(rel, None)
+        seen[rel] = [*at, marks]
+        if first:
+            out = [(says(found), rel)] if found else out
+            continue
+        for line, mark in zip(found, marks):
+            if had[mark]:
+                had[mark] -= 1
+            else:
+                out.append((line, rel))
+    for rel in list(seen)[:-KEPT]:
+        del seen[rel]
+    if not out or first and digest(out[-1][1], out[-1][0]) in s.get("requests", []):
+        return None
+    return told([x for x, _ in out], out[-1][1])
+
+
+def told(found, rel):
+    *earlier, line = found[-TOLD:]
+    return {"request": line, "file": rel, **({"earlier": earlier} if earlier else {})}
+
+
+def join(was, got):
+    """Two of them as one: `was` is not read yet."""
+    return told([*was.get("earlier", []), was["request"], *got.get("earlier", []), got["request"]], got["file"])
+
+
+def is_plan(got):
+    """Whether it can wait for the next message: a plan, with nothing else before it."""
+    return all(re.match(r"PLAN\b", x) for x in [got["request"], *got.get("earlier", [])])

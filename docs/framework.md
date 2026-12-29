@@ -82,10 +82,10 @@ picks work: it says what changed.
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line on why (it counts from the first one not told),
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, a session's `PLAN` line, an Idle with no line on why (it counts from the first one not told),
 and a closed session with nothing left to purge. `changed` waits 2 hours (`HOLD`). When a message is due and only a Running status holds it back,
 the desk reads a structured orchestrator's history at its next listing: an Idle that did not reach it would hold messages without end. An answer and an urgent
-event (a session's question file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
+event (a session's question file, a new line in capitals in its state file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
@@ -123,11 +123,15 @@ only for the orchestrator's own session, a session another item holds, and one a
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new, or with other content) is a `session_file` event (the same content counts
 again once an answer went to the session or it began to work again), and aoe's
-status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
-the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
-`NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
-the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
-session works again or the item ends (`desk_core.requests`). The page and the terminal show it on its card, and in place of the item's
+status changes are `session_status` events. At each tick (30 seconds), also while the session works, and on a change to Idle or
+Waiting the worker looks at the time and size of the session's state files, `state`, `state.md` and `state.txt`, there and one
+folder down (20 folders at most), and reads the end (8 KB) of one that changed (`desk_core.requests`). A line counts when it
+starts with a word of three or more capitals (`DONE-x`, `QUESTION: ...`, `SLOT wait`), and is new when it was not there at the last look
+(`lines` on the session's record). New lines are a `session_line` event with `untrusted: {request, file, earlier?}`: the newest, and up
+to 19 before it, those of an event not read yet with them. They wake the orchestrator at once, a `PLAN` line with the next message, or when
+the session stops after it. After a wake the session's next ones wait a minute and come together. The first look at a session tells one line.
+When the session stops, its newest line that starts with `NEED`, `PLAN`, `DONE`, `SLOT`, `READY` or `QUESTION`, or else its newest, goes on the
+item as `asks: {text, session, at}` until it works again or the item ends, once (`requests` keeps the last 20). The page and the terminal show it on its card, and in place of the item's
 note when it is a question (`NEED-`, `PLAN-`, `QUESTION`); nothing acts on it. The worker reads and writes in that folder only through
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
