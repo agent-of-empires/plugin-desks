@@ -29,6 +29,11 @@ class SessionState(Case):
         key2 = self.work_item(title="Another thing")
         self.attach("S2", "Idle", key=key2)
         self.assertEqual(self.w.store.data["sessions"]["S2"]["state"], "idle")
+        self.attach("S3", "Waiting", key=self.work_item(title="It asks something"))
+        named = lambda: [sid for sid in self.w.covered_sessions() if sid in ("S1", "S2", "S3")]
+        self.assertEqual(named(), ["S1", "S2"])  # its own question, with no card: aoe counts it at once
+        self.w.session_status("S3", "Idle")
+        self.assertEqual(named(), ["S1", "S2", "S3"])
 
     def test_an_adopted_idle_session_still_reports_its_first_status(self):
         key = self.work_item()
