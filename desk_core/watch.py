@@ -255,7 +255,8 @@ def owner(w, it, repo, n, st):
     for the item's own PR when the maintainer opened it and the item is not parked; else None."""
     s = w.store.data["sessions"].get(it.get("news")) or {}
     own = (it.get("repo"), it.get("pr")) == (repo, n)  # not one of otherPrs, also while the item has no "pr"
-    if it.get("parked") or not st.get("mine") or st.get("state") != "open" or not own:
+    parked = it.get("parked") or str(it.get("stage") or "").lower() == "parked"  # as state.group_of reads it
+    if parked or not st.get("mine") or st.get("state") != "open" or not own:
         return None
     return s["session"] if s.get("key") == it["key"] and w.session_is_live(s) else None
 

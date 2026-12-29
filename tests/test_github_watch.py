@@ -228,6 +228,7 @@ class OwningSession(Watched):
                 ("an approval", None, {"review": member(review(2, "carol", "APPROVED"))}, False),
                 ("none named", lambda: self.run_("item.put", key="w1", news=""), failed, False),
                 ("parked", lambda: self.item().update(parked=True), failed, False),
+                ("parked by its stage", lambda: self.item().update(stage="Parked"), failed, False),
                 ("of another item", session(key="w9"), failed, False),
                 ("archived", session(archived=True), failed, False),
                 ("Stopped as last seen", session(lastStatus="Stopped"), failed, False),
