@@ -607,8 +607,8 @@ class Worker:
                *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
-               # never -y: in the terminal view every session runs in a mode that judges each action
-               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") and not acp else []),
+               # never -y; only a named claude gets its mode flag, which another agent refuses
+               *(["--extra-args", "--permission-mode auto"] if tool == "claude" and not acp else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "

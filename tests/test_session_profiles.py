@@ -14,7 +14,7 @@ PLAN_Q = ask("Plan", "Approve the plan?", "Approve plan", "Send back", rec="Appr
 class Starts(Case):
     def test_a_suggested_start_never_skips_permissions_and_claude_runs_in_auto(self):
         key = self.work_item()
-        for tool, auto in ((None, True), ("claude", True), ("codex", False)):
+        for tool, auto in ((None, False), ("claude", True), ("codex", False)):
             plan = self.run_("session.plan", key=key, role="work", slug="add-a-thing", **({"tool": tool} if tool else {}))
             line = plan["plan"]["suggestion"]["aoe add"]
             self.assertNotIn("-y", line.split())
