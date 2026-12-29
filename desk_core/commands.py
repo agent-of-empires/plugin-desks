@@ -124,7 +124,7 @@ def item_line(w, it, full=False):
          **due.public(it), "session": it.get("session"), "note": it.get("note"),
          **({"sessions": live_ids} if len(all_sessions) > 1 else {}),
          **({"archivedSessions": archived_ids} if archived_ids else {}),
-         "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
+         "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"rewritten": True} if c.get("rewritten") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {}),
                   **({"labels": c["labels"]} if c.get("labels") else {})} if c else None,
          "answered": cards.summary(it["answer"]) if it.get("answer") else None,
@@ -569,8 +569,8 @@ def update_item(w, p):
 
 # ---- cards -----------------------------------------------------------------------------------
 
-# what a session drafted that a card shows to edit or skip: card.put's field, its file, buttons that go with it
-DRAFTS = {"replies": ("replies.json", '["Post all", "Hold"]'), "review": ("result.json", '["Request changes", "Hold"]')}
+# what a session drafted that a card shows to edit or skip: card.put's field and its file
+DRAFTS = {"replies": "replies.json", "review": "result.json"}
 
 
 def media_from(w, item, picks):
@@ -604,11 +604,8 @@ def put_card(w, p):
     if len(drafts) > 1:
         raise CommandError("send replies or review, not both")
     for k in drafts:
-        file, such = DRAFTS[k]
         if not c.get("session"):
-            raise CommandError(f'{k}: name the "session" whose {file} the card shows')
-        if c.get("questions"):
-            raise CommandError(f"{k}: send buttons with them (such as {such}) or none, not questions")
+            raise CommandError(f'{k}: name the "session" whose {DRAFTS[k]} the card shows')
     if "replies" in drafts:
         c["replies"] = cards.replies(w.session_dir(c["session"]))
     if "review" in drafts:

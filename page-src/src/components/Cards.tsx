@@ -659,6 +659,11 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
             Outdated: the PR got new commits since. You can still answer; the orchestrator checks it first.
           </p>
         )}
+        {c.card?.rewritten && (
+          <p data-rewritten className={clsx("m-0 text-note text-status-warning short:truncate", line)}>
+            The session rewrote its drafts after this card. These are the old ones.
+          </p>
+        )}
         <SpokenField
           // another card in its place has a box of its own: what was said for this one never answers that one
           key={field}

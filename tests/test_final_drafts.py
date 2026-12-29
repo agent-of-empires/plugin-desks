@@ -1,0 +1,74 @@
+"""The final drafts file an answered card leaves for whoever posts, and the mark on a card whose session wrote
+its drafts again."""
+import json
+from pathlib import Path
+
+from desk_core import watch
+from desk_core.state import build
+from desk_core.view import ask
+from tests.helpers import REPO
+from tests.test_review_card import RESULT, Drafts
+
+REWRITTEN = "The session rewrote its drafts after this card. These are the old ones."
+
+
+class Final(Drafts):
+    def final(self):
+        (a,) = self.run_("events")["answers"]
+        return a, json.loads(Path(a["final"]).read_text())
+
+    def test_it_holds_the_edited_text_and_not_the_skipped_one(self):
+        self.card()
+        self.assertEqual(self.answer(button="Comment", replies=[{"i": 0, "body": "Please add a test."}, {"i": 2, "skip": True}]), "")
+        _, got = self.final()
+        self.assertEqual([(r["i"], r["body"]) for r in got["replies"]],
+                         [(0, "Please add a test."), (1, "This key has no profile in it.")])
+        self.assertEqual((got["key"], got["card"], got["button"], got["head"]), ("w1", 1, "Comment", RESULT["head"]))
+        self.assertEqual((got["replies"][1]["path"], got["replies"][1]["line"]), ("src/cache.py", 10))
+
+    def test_undo_while_the_answer_is_held_writes_no_file(self):
+        self.card()
+        self.answer(held=True, button="Comment")
+        self.assertEqual(self.run_("events")["answers"], [])
+        self.w.undo({"key": "w1", "origin": "dashboard"})
+        self.assertIsNone(self.item().get("answer"))
+        self.assertFalse(self.w.final_path("w1", 1).parent.exists())
+
+    def test_a_removed_item_takes_its_files(self):
+        self.card()
+        self.answer(button="Comment")
+        a, _ = self.final()
+        self.w.forget("w1")
+        self.assertFalse(Path(a["final"]).exists())
+
+
+class Rewritten(Drafts):
+    def rewrite(self, **result):
+        self.write_file("result", {**RESULT, **result})
+        self.w.watch_files()
+
+    def test_the_mark_stays_through_a_pr_read_and_the_file_has_the_cards_text(self):
+        self.card()
+        self.rewrite(draft="Something else.")
+        self.assertTrue(self.item()["card"]["rewritten"])
+        self.item()["watch"] = {"pr": f"{REPO}#12"}
+        watch.mark_card(self.w, self.item(), f"{REPO}#12", "b" * 40)
+        card = build(self.w.store.data, "w1")["focus"]["card"]
+        self.assertEqual((card["outdated"], card["rewritten"]), (True, True))
+        rows = [r.get("text") for s in ask(self.w, self.item(), self.item()["card"], None) for r in s["rows"]]
+        self.assertIn(REWRITTEN, rows)
+        self.answer(button="Comment")
+        (a,) = self.run_("events")["answers"]
+        got = json.loads(Path(a["final"]).read_text())
+        self.assertEqual((a["rewritten"], got["rewritten"], got["replies"][0]["body"]), (True, True, RESULT["draft"]))
+
+    def test_the_same_drafts_written_again_mark_nothing(self):
+        self.card()
+        self.rewrite(summary="Reworded.")
+        self.assertFalse(self.item()["card"].get("rewritten"))
+
+    def test_drafts_that_no_longer_parse_mark_the_card(self):
+        self.card()
+        (self.w.aoe_dir / "artifacts" / "S1" / "result.json").write_text("[{")
+        self.w.watch_files()
+        self.assertTrue(self.item()["card"]["rewritten"])

@@ -3,7 +3,7 @@ comments, each editable or skippable, and the answer says what became of each pa
 import json
 
 from desk_core.state import LIMIT, MARGIN, build
-from tests.base import Case
+from tests.base import Case, answers, ask
 from tests.test_github_watch import P, Watched, pr
 
 HEAD = "a1b2c3d4" * 5
@@ -86,10 +86,21 @@ class ReviewCard(Drafts):
         self.assertTrue(self.card({"draft": "x" * 8000, "inline": inline(29, "x" * 551)})["ok"])
         self.assertEqual(len(self.parts()), 30)
 
+    def test_questions_go_on_the_card_and_one_answer_returns_both(self):
+        q = [ask("Verdict", "Which review?", "Request changes", "Hold"), ask("Follow-up", "File an issue?", "Yes", "No")]
+        self.assertTrue(self.card(buttons=None, rec=None, questions=q)["ok"])
+        self.assertEqual(self.answer(**answers("Request changes", "Yes")), "")
+        (a,) = self.run_("events")["answers"]
+        self.assertEqual([x["picks"] for x in a["answers"]], [["Request changes"], ["Yes"]])
+        self.assertEqual(a["review"], "review text and comments 1, 2 as drafted")
+
+    def test_a_written_result_wakes_the_orchestrator_at_once(self):
+        from desks.review import REVIEW
+        self.assertTrue(next(f for f in REVIEW.watched if f.name == "result").urgent)
+
     def test_what_goes_with_it(self):
         q = [{"header": "H", "question": "q", "options": ["a", "b"]}]
         self.assertIn('name the "session"', self.card(session=None)["error"])
-        self.assertIn("not questions", self.card(buttons=None, rec=None, questions=q)["error"])
         self.assertIn("replies or review, not both", self.card(replies=True)["error"])
         self.assertIn('"review" is true or false', self.card(review="yes")["error"])
         self.item().pop("pr")

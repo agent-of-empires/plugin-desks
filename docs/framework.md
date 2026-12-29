@@ -259,11 +259,11 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons, questions or none) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. `review: true` (with `session`, on an item with a
-`pr`, buttons or none) puts that session's `result.json` review in the same list: its `draft` as
+`pr`, buttons, questions or none) puts that session's `result.json` review in the same list: its `draft` as
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
 24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
@@ -271,7 +271,7 @@ page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `
 others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
 and edits one after Edit. The
-verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
+verdict is only a button's label, or the pick of a question when the card asks more than that. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). `labels` are up to 5 free labels of at most 40 characters, kept in lower case, with single spaces and once each
 (`desk_core.labels`); code attaches no meaning to them. A card is refused while an answer waits to be read. Cards are numbered per
 item.
@@ -291,6 +291,12 @@ arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item e
 the desk no longer tracks the session nothing is sent, and the answer's `relay` says so). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges.
+
+**Final drafts file.** Reading the answer to a card with drafts writes `final/<key>-<card>.json` in the desk's data folder:
+`{desk, key, card, at, button?, answers?, text?, head?, outdated?, rewritten?, replies}`, `replies` as the maintainer left
+them (edits applied, skipped ones out). The answer's `final` is its path (`finalLost` when it could not be written), and
+whoever posts takes the texts from it only. It goes with its item. A card is `rewritten` while its session's drafts no
+longer read as the card's copy; it can still be answered, and the file has the card's copy.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
