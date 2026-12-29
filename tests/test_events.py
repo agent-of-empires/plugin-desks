@@ -149,7 +149,7 @@ class Batches(Case):
         self.assertNotIn("ack", self.line())
         self.ask("Go")
         batch, _ = self.got()
-        self.assertTrue(self.line().endswith(f'If you read events reply {batch}, add "ack": {batch} to its params.'), self.line())
+        self.assertTrue(self.line().endswith(f'If you read events reply {batch}, add "ack": {batch} to the params of the events command.'), self.line())
         self.got(ack=batch)
         self.assertNotIn("ack", self.line())
 

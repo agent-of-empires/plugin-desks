@@ -80,7 +80,7 @@ CHANGES = [
 - {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
     (55, """\
 - Fewer wake-ups: a session that went Idle and wrote no line on why, and changed issues and PRs, come with the next message, or after 2 hours (not 20 minutes). A result file written again with the same content is no event: a session that asks the same again must change its text.
-- The line the desk types has an events command to run as it is. When it names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, run the command as it is: what you were given once comes again with "again": true.""", None),
+- The line the desk types has an events command to run as it is. When it names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, leave "ack" out: what you were given once comes again with "again": true.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

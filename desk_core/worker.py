@@ -1948,7 +1948,7 @@ class Worker:
             elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.overdue():
                 # its Idle may not have reached the desk, and an idle session says nothing more
                 if self.acp_orch_status() == "Idle" and self.orch.overdue():
-                    log("orchestrator: its history says Idle, which the desk was not told; a message was due")
+                    log("orchestrator: its history says Idle while the desk held it as Running; a message was due")
                     self.orch_status("Idle")
         self.forget_gone(sessions, listed_then)
         for sid, status, row in pending:

@@ -825,7 +825,7 @@ def attach(w, p):
         return {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),
                 "results": results, **warned}
     say = (f"The {w.desk.title} follows this session for {item['key']}. Write your result files as JSON in "
-           f"{inside}: {files}. Each one you write (or write again) reaches the desk.{attached}")
+           f"{inside}: {files}. Each one you write (or write again with other content) reaches the desk.{attached}")
     return {"ok": True, "session": sid, "key": item["key"], "tool": tool, "role": role.name, "folder": inside,
             "results": results, **session_lines(w, sid, say), **warned,
             "note": (f"tell it its job on {item['key']} and where its result files go ({files} in {inside}); the "
