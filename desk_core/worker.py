@@ -418,7 +418,9 @@ class Worker:
             if "finalLost" in out:
                 about.append("Post nothing from this card: the desk could not save its final texts.")
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
-        self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
+        rec = self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
+        # for an orchestrator that no longer has this reply: state {key} shows the record
+        rec.update({k: out[k] for k in ("final", "finalLost") if k in out})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
         add_feed(it, {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
