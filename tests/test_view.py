@@ -229,7 +229,7 @@ class View(Shown):
         self.assertEqual(row["aside"], "Asks: QUESTION: which base?")
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
         drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
-        self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
+        self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][-1], ("    Asks: QUESTION: which base?", "code", False))
         for text in ("NEED-rust-slot: 40 min", "DONE-APPROVE2 d7b4418b"):  # for the orchestrator
             self.w.store.items[self.key]["asks"]["text"] = text
             (row,) = [r for g in view.grouped(self.w, {}).values() for r in g if r["open"]["key"] == self.key]
