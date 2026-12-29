@@ -1,121 +1,43 @@
-// The left pane: the items by group, one compact row each; on a phone In progress is split by stage. The
-// selected row is a soft filled pill, as in aoe's sidebar.
+// The left pane: what needs the maintainer in its frame, then the other items by group, with the rows of All.
 import clsx from "clsx";
 import { ChevronRight, House, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
-import { age, arr, asksOf, factOf, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
+import { arr, asksOf, factOf, GROUPS, HOME, lastAnswerNote, manyDesks, needText, noteOf, oneRepo, refOf, stageLabel, titleOf, type Entry } from "../model";
+import type { Item, Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { Labels } from "./Labels";
+import { Calm, CardRow, JobRow, Need, Needs, type Job } from "./Needs";
 import { SetUp } from "./SetUp";
 import { HeadRow } from "./Status";
-import { DoneToday, DueChip, Note, ShortLink } from "./ui";
+import { Note, ShortLink } from "./ui";
 
-/** The row's chip: Sending while an answer is held, Sent for one the orchestrator has not read, and Dropped. */
-function StateChip({ e }: { e: Entry }) {
-  const st = e.item.state || "open";
-  if (st !== "answered" && st !== "dropped") return null;
-  return (
-    <span
-      data-chip={st}
-      className={clsx(
-        "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-2xs leading-none",
-        st === "answered" ? "border-status-warning/45 text-status-warning" : "border-surface-600 text-text-muted",
-      )}
-    >
-      {st === "answered" ? (e.item.holdMs ? "Sending" : "Sent") : "Dropped"}
-    </span>
-  );
-}
-
-// the row last scrolled into view: each selection scrolls its row in once, then the list is the user's
-let scrolled = "";
-
-/** `at`: since when it waits for the maintainer. `live`: whether a session of it works, for a row in progress beside
- *  the card, which has its stage on the right. `bare`: its number alone, where every row is of one repository. */
-function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boolean; tab: boolean; at?: string; live?: boolean; bare?: boolean }) {
-  const phone = usePhone();
+/** An item as a job: its status line, or its stage and note, or how its answer went. Since when is the line's, or that of its row on All. */
+function jobOf(d: Desk, e: Entry, live: boolean, bare: boolean): Job {
+  const { payload: p, progress, desk } = d.s;
   const it = e.item;
-  const way = live !== undefined;
-  const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
-  const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
+  const base = { key: e.key, title: titleOf(it), name: it.message && !it.num ? "" : nameOf(it, bare), live, left: e.group === "park", you: !!it.message };
+  const said = lastAnswerNote(it);
+  if (it.state === "answered") return { ...base, status: said || (it.holdMs ? "Sending" : "Sent") };
+  const dropped = it.state === "dropped" && !/^dropped\b/i.test(it.result || "");
+  if (e.group === "done") return { ...base, status: [dropped && "Dropped", it.result].filter(Boolean).join(" · "), at: it.closedAt };
   const yours = asksOf(it) || it.waits ? undefined : it.message;
-  const stage = yours || factOf(it) ? "" : stageLabel(d.s.payload, it.stage);
-  // an ended row says how it ended, when the desk wrote no note
-  const said = yours ? "" : lastAnswerNote(it);
-  const note = yours
-    ? [`${yours.status} · ${age(yours.at)}`, lastAnswerNote(it)].filter(Boolean).join(" · ")
-    : noteOf(it) || (e.group === "done" ? it.result || "" : "");
-  return (
-    <li>
-      <button
-        type="button"
-        ref={(el) => {
-          if (sel && el && scrolled !== e.key) {
-            scrolled = e.key;
-            el.scrollIntoView?.({ block: "nearest" });
-          }
-        }}
-        aria-current={sel || undefined}
-        data-key={e.key}
-        tabIndex={tab ? 0 : -1}
-        onClick={() => d.dispatch({ type: "select", key: e.key, view: true })}
-        className={clsx(
-          "block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11 tap:py-2.5",
-          sel ? "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(--color-session-active)]" : "text-text-primary hover:bg-surface-900",
-        )}
-      >
-        <span className="flex items-center gap-2">
-          {way && (
-            <span
-              data-live={live}
-              title={live ? "Its session works" : "No session works on it now"}
-              className={clsx("size-2 flex-none rounded-full", live ? "bg-status-running" : "bg-surface-600")}
-            >
-              {live && <span className="sr-only">Its session works: </span>}
-            </span>
-          )}
-          <b
-            data-ref
-            className={clsx(
-              "max-w-[7rem] flex-none truncate font-mono text-xs font-medium tabular-nums",
-              sel ? "text-text-primary" : "text-text-secondary",
-            )}
-          >
-            {it.message && !it.num ? <MessageCircle size={14} role="img" aria-label="Your message" data-you /> : bare && it.num ? `#${it.num}` : refOf(it)}
-          </b>
-          <span title={phone ? undefined : titleOf(it)} className="min-w-0 flex-1 truncate text-note">{titleOf(it)}</span>
-          <StateChip e={e} />
-          {at && <span title="How long it waits" className="flex-none text-xs text-text-muted tabular-nums">{age(at)}</span>}
-          {way && stage && it.state !== "answered" && <span data-stage className="max-w-[35%] flex-none truncate text-xs text-text-secondary">{stage}</span>}
-          {it.due && <DueChip at={it.due.at} late={it.due.late} />}
-        </span>
-        <span className={clsx("mt-0.5 block truncate text-xs", sel || !phone ? "text-text-secondary" : "text-text-muted", way && "pl-4")}>
-          {!way && stage && <span data-stage>{stage}</span>}
-          {by && (
-            <>
-              {!way && stage && " · "}
-              <span data-author>{by}</span>
-            </>
-          )}
-          {note && (
-            <>
-              {((!way && stage) || by) && " · "}
-              <span data-row-note className={clsx(it.line?.of === "waits" && it.waits?.old && "text-status-warning")}>{note}</span>
-            </>
-          )}
-          {said && (
-            <>
-              {((!way && stage) || by || note) && " · "}
-              <span data-last-answer title={it.lastAnswer?.at ? when(it.lastAnswer.at) : undefined}>{said}</span>
-            </>
-          )}
-        </span>
-      </button>
-    </li>
-  );
+  if (yours) return { ...base, status: yours.status, at: yours.at, said };
+  const fact = factOf(it) ? it.line : undefined;
+  const stage = typedStage(p, it);
+  const at = fact ? fact.at : arr(progress[desk]?.rows).find((x) => x.key === e.key)?.at;
+  return { ...base, status: [stage === GROUPS.find((g) => g.name === e.group)!.label ? "" : stage, byOf(d, it), fact?.text ?? noteOf(it)].filter(Boolean).join(" · "), at, said };
 }
+
+/** `bare`: its number alone, where every row is of one repository. */
+const nameOf = (it: Item, bare: boolean) => (bare && it.num ? `#${it.num}` : refOf(it));
+
+/** Its stage, unless its line says what the desk knows: that may be another by now. */
+const typedStage = (p: Payload | null, it: Item) => (factOf(it) ? "" : stageLabel(p, it.stage));
+
+/** Who opened it, unless that is the maintainer. */
+const byOf = (d: Desk, it: Item) => (it.author && it.author.toLowerCase() !== (d.s.payload?.ctx?.maintainer || "").toLowerCase() ? it.author : "");
 
 function Loose({ n, rows }: { n: number; rows: { repo: string; num: number; title: string }[] }) {
   return (
@@ -143,14 +65,20 @@ function Items({ d }: { d: Desk }) {
   if (!p) return <Note className="px-2 py-2">Loading…</Note>;
   const about = s.page === "about";
   const home = sel.key === HOME && !about;
-  const h = homeOf(p);
-  const subs = subgroups(p);
-  const waits = new Map(s.waiting.filter((c) => c.desk === s.desk).map((c) => [c.key, c.at]));
+  const { wide } = s;
+  const need = d.all.filter((e) => e.group === "need");
+  const cards = new Map(s.waiting.filter((c) => c.desk === s.desk).map((c) => [c.key, c]));
   const works = new Set(arr(p.sessions).filter((x) => x.live).map((x) => x.key));
-  const bare = !phone && oneRepo(p);
-  const done = s.progress[s.desk]?.done;
+  const bare = oneRepo(p);
+  const today = s.progress[s.desk]?.done?.n;
   const hasSel = d.list.some((e) => e.key === sel.key);
   const firstKey = d.list[0]?.key;
+  const row = (e: Entry) => ({
+    "data-key": e.key,
+    here: !phone && !about && e.key === sel.key,
+    tabIndex: e.key === sel.key || (!home && !hasSel && e.key === firstKey) ? 0 : -1,
+    onClick: () => d.dispatch({ type: "select", key: e.key, view: true }),
+  });
   return (
     <>
       <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page" />
@@ -170,79 +98,78 @@ function Items({ d }: { d: Desk }) {
           <House size={14} aria-hidden className="flex-none text-text-secondary" />
           <span className="text-note font-medium">Home</span>
           <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
-            {p.ctx?.setup ? "Set up" : h.need.length ? h.title : "All clear"}
+            {p.ctx?.setup ? "Set up" : need.length ? needText(need.length) : "All clear"}
           </span>
         </button>
       )}
       {!manyDesks(s) && <Labels d={d} className="mx-1 mb-3" />}
       {phone && p.ctx?.setup && <SetUp key={s.desk} d={d} className="mx-1 mb-3" />}
-      {GROUPS.map(({ name, label }) => {
-        const n = d.all.filter((e) => e.group === name).length;
-        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} open={(key) => d.dispatch({ type: "select", key, view: true })} className="px-2 pt-1.5" /> : null;
-        // what was done today stays when the last work ends
-        if (!n && (name !== "need" || p.ctx?.setup)) return today;
-        const folded = !!s.folded[name];
-        const rows = d.list.filter((e) => e.group === name);
-        const list = (l: Entry[]) => (
-          <ul className="m-0 list-none space-y-px p-0">
-            {l.map((e) => (
-              <Row
+      {(need.length > 0 || !p.ctx?.setup) && (
+        <div className="px-2 pb-3">
+          <p className="m-0"><Need n={need.length} /></p>
+          {!need.length && <Calm d={d} />}
+        </div>
+      )}
+      {need.length > 0 && (
+        <Needs className="mx-1 mb-4">
+          {need.map((e) => {
+            const it = e.item;
+            const card = cards.get(e.key);
+            const from = [typedStage(p, it), byOf(d, it)].filter(Boolean).join(" · ");
+            return (
+              <CardRow
                 key={e.key}
-                d={d}
-                e={e}
-                sel={!phone && !about && e.key === sel.key}
-                tab={e.key === sel.key || (!home && !hasSel && e.key === firstKey)}
-                at={!phone && name === "need" ? waits.get(e.key) : undefined}
-                live={!phone && name === "wait" ? works.has(e.key) : undefined}
-                bare={bare}
+                {...row(e)}
+                c={{ desk: s.desk, key: e.key, title: it.title, at: card?.at, ask: (factOf(it) && noteOf(it)) || card?.ask || noteOf(it) }}
+                num={it.message && !it.num ? <MessageCircle size={14} role="img" aria-label="Your message" data-you /> : nameOf(it, bare)}
+                due={it.due}
+                from={from && <span className="max-w-[45%] flex-none truncate">{from}</span>}
+                tip={!phone}
               />
-            ))}
-          </ul>
-        );
-        return (
-          <section key={name} id={`s-${name}`} aria-label={label} className="mb-2">
-            <h2 className="m-0">
-              <button
-                type="button"
-                aria-expanded={!folded}
-                onClick={() => d.setFold(name, !folded)}
-                className="flex h-7 w-full cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
-              >
-                <ChevronRight size={13} aria-hidden className={clsx("transition-transform", !folded && "rotate-90")} />
-                {label}
-                <span className="ml-0.5 font-mono text-text-muted">{n}</span>
-              </button>
-            </h2>
-            {!folded &&
-              (!rows.length ? (
-                <Note className="px-2 pb-1 text-xs">Nothing needs you.</Note>
-              ) : phone && name === "wait" ? (
-                subs.map((sg) => {
-                  const l = rows.filter((e) => e.sub === sg.id);
-                  if (!l.length) return null;
-                  // rows of no stage go unheaded
-                  if (!sg.label) return <div key={sg.id || "-"} data-sub="">{list(l)}</div>;
-                  return (
-                    <div key={sg.id} data-sub={sg.id} role="group" aria-label={sg.label} className="mb-1">
-                      <h3 className="m-0 px-2 pt-1 pb-0.5 text-2xs font-medium text-text-muted">
-                        {sg.label} <span className="font-mono">{l.length}</span>
-                      </h3>
-                      {list(l)}
-                    </div>
-                  );
-                })
-              ) : (
-                list(rows)
-              ))}
-            {!folded && today}
-            {!folded && name === "done" && (p.omitted || 0) > 0 && (
-              <p data-omitted className="m-0 px-2 pt-1 text-xs text-text-muted">
-                showing the latest {n}
-              </p>
-            )}
-          </section>
-        );
-      })}
+            );
+          })}
+        </Needs>
+      )}
+      <div className={wide ? undefined : "mx-1 mb-3 divide-y divide-surface-700 overflow-hidden rounded-xl border border-surface-700 bg-surface-900 empty:hidden"}>
+        {GROUPS.map(({ name, label }) => {
+          const n = d.all.filter((e) => e.group === name).length;
+          // the worker may have no room for the ended ones, but still counts today's
+          if (name === "need" || (!n && !(name === "done" && today))) return null;
+          const folded = !!s.folded[name];
+          return (
+            <section key={name} id={`s-${name}`} aria-label={label} className={wide ? "mb-2" : undefined}>
+              <h2 className="m-0">
+                <button
+                  type="button"
+                  aria-expanded={!folded}
+                  onClick={() => d.setFold(name, !folded)}
+                  className={clsx(
+                    "flex w-full cursor-pointer items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:h-11",
+                    wide ? "h-7 rounded-md px-1" : "h-9 px-2.5",
+                  )}
+                >
+                  <ChevronRight size={13} aria-hidden className={clsx("transition-transform", !folded && "rotate-90")} />
+                  {label}
+                  {n > 0 && <span className="ml-0.5 font-mono text-text-muted">{n}</span>}
+                  {name === "done" && !!today && <span className="font-normal text-text-muted">· {today} today</span>}
+                </button>
+              </h2>
+              {!folded && (
+                <ul className="m-0 list-none p-0">
+                  {d.list.filter((e) => e.group === name).map((e) => (
+                    <JobRow key={e.key} {...row(e)} x={jobOf(d, e, works.has(e.key), bare)} due={e.item.due} old={e.item.line?.of === "waits" && e.item.waits?.old} line={wide ? "rounded-lg px-2 py-1.5" : "border-t border-surface-700 px-3 py-2"} />
+                  ))}
+                </ul>
+              )}
+              {!folded && name === "done" && (p.omitted || 0) > 0 && (
+                <p data-omitted className="m-0 px-3 py-1 text-xs text-text-muted">
+                  {n ? `showing the latest ${n}` : "no room to list them here"}
+                </p>
+              )}
+            </section>
+          );
+        })}
+      </div>
       {p.ctx?.loose && <Loose {...p.ctx.loose} />}
     </>
   );
