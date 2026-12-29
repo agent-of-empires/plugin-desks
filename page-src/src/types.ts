@@ -77,6 +77,8 @@ export interface Card {
   diff?: string;
   /** the PR got new commits after the card was written */
   outdated?: boolean;
+  /** the session wrote its drafts again after the card was written */
+  rewritten?: boolean;
   /** how many pictures and videos it shows */
   media?: number;
   /** cut to fit the page: no answer can be sent from it */

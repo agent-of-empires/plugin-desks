@@ -314,7 +314,7 @@ def full(it, sessions=None, desk=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "diff") if c.get(k)},
+                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "rewritten", "diff") if c.get(k)},
                        **({"media": len(c["media"])} if c.get("media") else {})}
         if c.get("replies"):
             out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]
@@ -391,13 +391,15 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     for k in ("history", "feed"):  # the oldest first: an older answer never costs the card its own
         while f and f.get("card") and f[k] and size(payload) > limit:
             f[k] = f[k][1:]
-    if f and is_review(f.get("card") or {}) and size(payload) > limit:
-        # a drafted review is never cut (card.REVIEW_SENT): the rest of the item makes way
+    if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
+        # drafts are cut last, as a cut card can't be answered: the rest of the item makes way first
         if f.get("context"):
             f["context"] = {k: clip(v, 300) if k in ("about", "origin", "now") else v for k, v in f["context"].items()}
-    if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
-        f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
-        f["card"]["cut"] = True
+        if size(payload) > limit:
+            f.pop("context", None)
+        if size(payload) > limit:
+            f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
+            f["card"]["cut"] = True
     if f and f.get("card") and size(payload) > limit:
         f["card"]["body"] = clip(f["card"]["body"], 1500)
         f["card"]["cut"] = True

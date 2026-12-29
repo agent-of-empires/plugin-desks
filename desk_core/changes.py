@@ -79,6 +79,11 @@ CHANGES = [
     (54, """\
 - {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
     (55, """\
+- A card with "replies" or "review" can carry "questions" in place of buttons: on a review, the verdict first, then up to 3 more.
+- An answer to such a card gets "final": a file with the drafts as the maintainer left them (skipped ones out), with the button and the answers. Post from that file only, never from a session's replies.json or result.json (a session that posts takes the texts of its relayed answer); with "finalLost" post nothing and ask again. "rewritten": true: the session wrote its drafts again after the card, and the file has the card's.""", None),
+    (55, """\
+- A review session's result.json wakes you at once now, unless your desk's own definition of the role says otherwise.""", ("review",)),
+    (56, """\
 - The desk can tell a session about its PR itself (a link, no GitHub text): name it on the item with {P}.item.put {"key", "news": its session id} ("" takes it off), when the desk instructions let it act on PR news without an OK for each round. It then hears of a change request, a commented review or review comment, a member's comment, failed CI and a conflict on the maintainer's own open PR. A github event with "sentTo" is that: do not pass it on. With none named, on a parked item, or when that session is Stopped or Error, the event is as before and yours to pass on.""", None),
 ]
 

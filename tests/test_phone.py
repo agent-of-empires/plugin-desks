@@ -54,6 +54,8 @@ class Notifications(unittest.TestCase):
     def told(self):
         out = [p for m, p in self.calls if m == "ui.notify"]
         self.calls.clear()
+        for p in out:
+            self.assertRegex(p["push"]["tag"], r"^[A-Za-z0-9._~-]{1,128}$")
         return out
 
     def titles(self):
@@ -146,7 +148,7 @@ class Notifications(unittest.TestCase):
             self.assertEqual(run("item.update", key=key, card=1, text=f"**Answer** {i}.")["answered"], f"Question {i}?")
         link = f"build.{key}"
         self.assertEqual(self.told(), [{"title": "Answer: Add a thing", "body": f"Answer {i}.", "link": {"page": "desks", "value": link},
-                                        "push": {"tag": f"answer:{link}"}, "toast": False} for i in range(phone.ANSWERS)])
+                                        "push": {"tag": f"answer-{link}"}, "toast": False} for i in range(phone.ANSWERS)])
         run("item.update", key=key, card=1, text="Progress, no answer.")
         self.clock += phone.WINDOW
         w.ask({"key": key, "card": 1, "text": "Again?", "origin": "dashboard"})
@@ -183,6 +185,28 @@ class Notifications(unittest.TestCase):
         out = commands.run(w, f"{did}.item.put", {"title": title, "due": at})
         due.tick(w, now + timedelta(hours=2))
         return out["key"]
+
+    def test_push_tags_for_a_long_key_fit_the_rule_and_stay_distinct(self):
+        w, now = self.host.workers["build"], datetime.now(timezone.utc)
+        keys = []
+        for c in "abc":
+            short = self.put("Long")
+            it = w.store.items.pop(short)
+            it["key"] = key = "k" * 121 + c
+            w.store.items[key] = it
+            keys.append(key)
+        self.told()  # the cards told under the short keys
+        for i, key in enumerate(keys[:2]):
+            w.ask({"key": key, "card": 1, "text": f"Q{i}?", "origin": "dashboard"})
+            commands.run(w, "build.item.update", {"key": key, "card": 1, "text": "Done."})
+        commands.run(w, "build.item.put", {"key": keys[2], "title": "Long",
+                                           "due": {"what": "Starts", "at": iso(now + timedelta(hours=1))}})
+        due.tick(w, now + timedelta(hours=2))
+        self.after(phone.WINDOW + 30)  # past the answers' share of the cap, so the late one goes too
+        tags = [p["push"]["tag"] for p in self.told()]
+        self.assertEqual(len(tags), 3)
+        self.assertEqual(len(set(tags)), len(tags))
+        self.assertTrue(all(t.startswith(("answer-", "late-")) for t in tags))
 
     def test_a_late_promise_is_told_once_also_after_a_restart(self):
         key = self.promise("Benchmark the build")
