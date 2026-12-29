@@ -11,7 +11,7 @@ test("a row says what its item waits for, over its note", async ({ page }) => {
   expect(put("Faster picker", { stage: "building" }).ok).toBe(true);
   const { frame, errors } = await openDesk(page);
   const list = await toCards(frame);
-  await expect(list).toContainText("Waits for dana's review · 1d");
+  await expect(list).toContainText("Waits for dana's review · 30h");
   await expect(list).toContainText("Plan ready");
   await shot(page, "status-rows");
   expect(errors).toEqual([]);
