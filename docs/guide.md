@@ -461,8 +461,8 @@ listings, long files in parts) and to read the brief once.
   doesn't tell the desk which sessions are sandboxed, and in a sandbox there are no desk commands.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
-  changed in your projects' repositories, else every 2 hours. An answer and a
-  session's question file wake it at once. Each message makes it read its whole conversation again, so what
+  changed in your projects' repositories, else every 2 hours. An answer, a
+  session's question file and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
   a session that went Idle without saying why. Changed issues and PRs wait up to 2 hours. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
@@ -486,10 +486,12 @@ listings, long files in parts) and to read the brief once.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed. They start folded under a line that counts them, names the PR and says how many you edited or skipped.
+  What gets posted is a file the desk writes with your answer: your edits in, skipped replies out.
 - **A drafted review on one card**: a review session's text and inline comments for a PR show the
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
-  commits after the one reviewed.
+  commits after the one reviewed, and says so when the session rewrote the draft after the card. A card can ask questions
+  beside the draft: the verdict is then the first of them.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.

@@ -7,7 +7,7 @@ from . import prompts
 
 ISSUES = "https://github.com/agent-of-empires/plugin-desks/issues"
 
-REVIEW = Role("review", [File("result"), File("question", urgent=True)], brief=prompts.REVIEW)
+REVIEW = Role("review", [File("result", urgent=True), File("question", urgent=True)], brief=prompts.REVIEW)
 
 DESK = Desk(
     id="review", title="Review desk", prefix="review", icon="git-pull-request", orch_title="Review orchestrator",
