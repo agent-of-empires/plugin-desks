@@ -1442,7 +1442,8 @@ class Worker:
         """Its sessions but for the archived ones and those that wait on a question of their own with no card open. What
         the others need shows as a card, or as the desk's own state."""
         o, items = self.store.data["orch"], self.store.items
-        asks = lambda s: s.get("lastStatus") == "Waiting" and (items.get(s.get("key")) or {}).get("state") != "open"
+        waits = lambda s: s.get("lastStatus", "Waiting" if s.get("waited") else None) == "Waiting"
+        asks = lambda s: waits(s) and (items.get(s.get("key")) or {}).get("state") != "open"
         return [*([o["session"]] if o["session"] else []), *o["old"],
                 *(sid for sid, s in self.store.data["sessions"].items() if self.session_is_live(s) and not asks(s))]
 
