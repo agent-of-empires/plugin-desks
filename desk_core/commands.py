@@ -122,7 +122,7 @@ def item_line(w, it, full=False):
          "stage": it.get("stage"), "state": it.get("state"),
          **({"parked": True} if it.get("parked") else {}),
          **({"next": nxt} if nxt else {}),
-         **due.public(it), "session": it.get("session"), "note": it.get("note"),
+         **due.public(it), "session": it.get("session"), "news": it.get("news"), "note": it.get("note"),
          **({"sessions": live_ids} if len(all_sessions) > 1 else {}),
          **({"archivedSessions": archived_ids} if archived_ids else {}),
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"rewritten": True} if c.get("rewritten") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
@@ -465,7 +465,8 @@ def put_item(w, p):
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
     A stage on an ended item reopens it as active, without its old result and close time.
     "" as pr or issue takes that number off an item.
-    settled: the open findings on its PRs that were answered."""
+    settled: the open findings on its PRs that were answered.
+    news: the item's session that hears of its PR itself; "" takes it off."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     flag = parked_of(p)
@@ -477,6 +478,10 @@ def put_item(w, p):
         if not reopen:
             it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
+        if news := p.get("news"):
+            if (w.store.data["sessions"].get(news) or {}).get("key") != it["key"]:
+                raise CommandError(f"news: a session of {it['key']}; nothing changed")
+            said["news"] = news
         gone = taken_off(p, it, said)
         if p.get("settled"):
             try:
@@ -489,11 +494,15 @@ def put_item(w, p):
             it.pop("closedAt", None)
             it.pop("result", None)
         it.update({**said, "updatedAt": w.stamp()})
+        if p.get("news") == "":
+            it.pop("news", None)
         take_off(it, gone, before, said)
         apply_parked(it, flag)
         moved(w, it, was)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),
                 **({"parked": True} if it.get("parked") else {})}
+    if p.get("news"):
+        raise CommandError("news: a session of the item, which has none yet; nothing changed")
     it = new_item(w, p)
     apply_parked(it, flag)
     w.store.items[it["key"]] = it
