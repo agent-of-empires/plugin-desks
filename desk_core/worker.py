@@ -427,12 +427,18 @@ class Worker:
             self.relay()
 
     def relay(self):
-        """Each waiting answer into its card's session. One that does not arrive is an event, unless its
-        item ended meanwhile; one a restart or a failed save left waiting goes at the next tick."""
+        """Each waiting answer into its card's session, and each PR notice into the session that owns
+        the PR (watch.notice). An answer that does not arrive is an event, unless its item ended
+        meanwhile; a notice's news goes to the orchestrator either way, marked "sentTo" when it arrived.
+        One a restart or a failed save left waiting goes at the next tick."""
         waiting = self.store.data["relays"]
         while waiting:
             self.save()  # the answer is read for good before its session hears of it
             r = waiting[0]
+            if "news" in r:
+                self.relay_news(r)
+                waiting.pop(0)
+                continue
             try:
                 self.tell(r["session"], r["text"], f"card-{r['card']}")
             except Exception as e:  # whatever went wrong, the orchestrator can still tell it
@@ -442,6 +448,18 @@ class Worker:
                     self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
                                 "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
             waiting.pop(0)
+
+    def relay_news(self, r):
+        it = self.store.items.get(r["key"])
+        if not it or it.get("state") in ENDED:
+            return
+        sent = r["session"]
+        try:
+            self.send_line(sent, r["text"])
+        except Exception as e:  # whatever went wrong, the orchestrator gets the news as before
+            log(f"{r['key']}: {sent} did not hear of its PR: {clip(e, 300)}")
+            sent = None
+        watch.tell_orchestrator(self, it, *r["news"], sent=sent)
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""
@@ -470,7 +488,12 @@ class Worker:
         except OSError as e:
             raise CommandError(f"could not write the answer file: {e}") from None
         inside = f"/aoe/artifacts/answers/{path.name}" if s.get("sandbox") else str(path)
-        message = f"The maintainer answered: read {inside} and go on as it says."
+        self.send_line(sid, f"The maintainer answered: read {inside} and go on as it says.")
+
+    def send_line(self, sid, message):
+        """One line typed into a tracked session; CommandError when it does not reach it."""
+        if sid not in self.store.data["sessions"]:
+            raise CommandError("not a session the desk tracks")
         profile = self.profile_of(sid)
         if self.foreign(profile):  # the host reaches its own profile's sessions; aoe send any
             code, _out, err = self.run_aoe(["-p", profile, "send", sid, message])

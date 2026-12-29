@@ -82,7 +82,7 @@ picks work: it says what changed.
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
+a push, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
 on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
 event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
@@ -177,7 +177,14 @@ The first read of a PR only records where it stands
 afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes one `github` event `{key, repo, pr, session?, new:
 [{what: pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
-login are left out: the sessions post as them. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
+login are left out: the sessions post as them.
+
+**Notices to the owning session.** On the maintainer's own open PR that is the item's own (not one of `otherPrs`), what
+must be acted on goes to the item's newest live session whose role has a branch: a change request, a review with text or a
+review comment (from a bot or someone whose `author_association` is owner, member or collaborator), such a person's
+comment, failed CI and a conflict. The session gets one typed line in the desk's words with the PR's link and no text from
+GitHub. The orchestrator gets the same entries as a `github` event with `sentTo`, with a later message (a change request
+still wakes it). When there is no such session, or it does not take the line, the event goes as below, without `sentTo`. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
