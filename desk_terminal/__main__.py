@@ -14,11 +14,13 @@ import time
 import tty
 from pathlib import Path
 
+from desk_core.actions import ACTIONS, ACTION_BY_ID, HELP_ONLY, TAB_NEEDS
+
 from . import aoe
 from .box import Confirm, Editor
 from .draft import Draft, filled, one_line, rows
-from .screen import PLAIN, REACH, SPLIT, Pane, folding, frame, ink, keybar, lines, look, painted, titled
-from .text import clean
+from .screen import MIN_COLS, MIN_ROWS, PLAIN, REACH, SPLIT, Pane, folding, frame, ink, keybar, lines, look, painted, tabbar, titled
+from .text import clean, fit, wrap
 
 EVERY = 3.0  # seconds between two looks
 REFUSALS = 20  # and how often what nobody waits for is said again to one who refuses it: a desk can be off or gone
@@ -32,7 +34,20 @@ ROOT = Path(__file__).resolve().parent.parent
 START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
 KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down", "\r": "enter", "\x1b[C": "enter",
         "\x1bOC": "enter", "\x1b": "back", "\x1b[D": "back", "\x1bOD": "back", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", " ": "pgdn", "b": "browser",
-        "n": "next", "p": "prev", "a": "ask", "y": "yes", "o": "order", "<": "less", ">": "more", "u": "undo"}
+        "n": "next", "p": "prev", "a": "ask", "y": "yes", "o": "order", "<": "less", ">": "more", "u": "undo",
+        "q": "quit", "\x03": "quit", "?": "help", ":": "palette", "\x0b": "palette",
+        "[": "tab.prev", "]": "tab.next", "\t": "tab.next", "\x1b[Z": "tab.prev",
+        **{str(i): f"tab{i}" for i in range(1, 10)}}
+# how a key is written in help and hints, for the checks and the palette
+DISPLAY_KEYS = {"↑": "\x1b[A", "↓": "\x1b[B", "Enter": "\r", "Esc": "\x1b", "PgDn": "\x1b[6~", "PgUp": "\x1b[5~",
+                "Ctrl-C": "\x03", "Ctrl-K": "\x0b", "Ctrl-S": "\x13", "Tab": "\t", "Shift-Tab": "\x1b[Z", "Space": " "}
+HELP_GROUPS = (
+    ("Everywhere", ("quit", "help", "palette")),
+    ("Desk tabs", ("tab.next", "tab.prev", "tab.jump")),
+    ("The list", ("up", "down", "enter", "next", "prev", "ask", "order", "less", "more", "browser", "pgdn")),
+    ("A card", ("up", "down", "enter", "next", "prev", "ask", "browser", "back", "undo", "pgdn")),
+    ("A confirm", ("yes", "back", "up", "down", "pgup", "pgdn")),
+)
 # clicks, the wheel and, from a terminal that can, every move, as \x1b[<button;column;row and M or m
 MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1003h\x1b[?1006h", "\x1b[?1006l\x1b[?1003l\x1b[?1000l"
 PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"  # a paste comes between \x1b[200~ and \x1b[201~
@@ -93,6 +108,12 @@ class App:
         self.went = None  # the answer's draft as it was sent
         self.undoable = None  # ((desk, key), the answer's at, until when on self.clock) while u takes it back
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
+        self.tab = TAB_NEEDS  # the active tab: TAB_NEEDS (every desk) or a desk id
+        self.memory, self.restore_mem, self.tabs_seen = {}, None, None  # per-tab selection, scroll, open card and trail
+        self.help_open, self.help_pane = False, Pane()  # ? help over the same state, Esc closes it
+        self.palette = None  # : action palette: {ctx, query, pane, reset}
+        self.done = False  # q or Ctrl-C asked to quit
+        self.tabs_at, self.tab_spots = None, []  # the tab row's line and the click spots on it
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach, "copy": aoe.copy}
 
     def took(self, want, view, card, error):
@@ -100,6 +121,7 @@ class App:
         self.trouble = f"No answer from the desks, trying again: {error}" if error else ""
         if view:
             self.list = view
+            self.sync_tabs(view)
         if card:
             self.cards[want] = card
             hold, was = card.get("hold"), self.undoable
@@ -187,21 +209,110 @@ class App:
             out = self.drawn(cols, rows)
         return out
 
+    def tabs(self):
+        return list((self.list or {}).get("tabs") or [])
+
+    def context(self):
+        if self.help_open:
+            return "help"
+        if self.palette is not None:
+            return "palette"
+        if isinstance(self.box, Editor):
+            return "editor"
+        if self.box:
+            return "confirm"
+        return "card" if self.reading else "list"
+
+    def hints(self):
+        """The key bar's hints for the current context: every one is a real binding (FF-03)."""
+        if self.help_open:
+            return [("Esc", "close", "back"), ("↑↓", "scroll", None), ("q", "quit", "quit")]
+        if self.palette is not None:
+            return [("↑↓", "move", None), ("Enter", "run", "enter"), ("Esc", "close", "back"), ("Ctrl-C", "quit", "quit")]
+        if isinstance(self.box, Editor):
+            return [*[("Ctrl+S", "continue", "send")] * (self.box.do["act"] in ("ask", "reply")), ("Esc", "done", "back"),
+                    ("Enter", "new line", None), ("Ctrl-C", "quit", "quit")]
+        if self.box:
+            return [("y", {"undo": "take it back", "do": "yes"}.get(self.box.do["act"], "send"), "yes"), ("Esc", "not yet", "back"),
+                    *[("↑↓", "more to read", None)] * self.box.pane.more(), ("?", "help", "help"), ("q", "quit", "quit")]
+        more = (self.right if self.reading else self.left).more()
+        return [*[("↓", "more", "pgdn")] * more, ("↑↓", "move" if self.reading else "select", None), ("Enter", "choose" if self.reading else "open", "enter"),
+                *[("u", "take it back", "undo")] * bool(self.taking()),
+                *[("Esc", "back", "back"), ("n", "next card", "next"), ("p", "previous", "prev")] * self.reading, ("a", "ask", "ask"),
+                *[("[", "prev tab", "tab.prev"), ("]", "next tab", "tab.next")] * (len(self.tabs()) > 1),
+                *[("o", "by desk" if self.order else "longest first", "order")] * (not self.reading),
+                *[("<", "narrower", "less"), (">", "wider list", "more")] * (self.split is not None), ("b", "browser", "browser"),
+                ("?", "help", "help"), (":", "actions", "palette"), ("q", "quit", "quit")]
+
+    def help_view(self):
+        """`?` help, built from the same action table as the bar and the palette."""
+        sections = []
+        for title, ids in HELP_GROUPS:
+            rows = [{"text": f"{' / '.join(a.keys)}   {a.title}"} for a in (ACTION_BY_ID[i] for i in ids)]
+            if rows:
+                sections.append({"title": title, "rows": rows})
+        sections.append({"title": "Editing text", "rows": [{"text": x} for x in (
+            "Ctrl+S   send the words", "Esc   keep them and close", "Enter   new line", "Ctrl+U / Ctrl+W   delete to the line start / word",
+            "Home / End / PgUp / PgDn   move in the field", "Ctrl-C   quit (refused while your words are unsent)")]})
+        return {"sections": sections}
+
+    def palette_entries(self):
+        """The actions of the palette's context that match its title prefix, in table order."""
+        if self.palette is None:
+            return []
+        q = self.palette["query"].casefold()
+        return [a for a in ACTIONS if a.in_palette and self.palette["ctx"] in a.contexts and a.title.casefold().startswith(q)]
+
     def drawn(self, cols, rows):
+        tiny = cols < MIN_COLS or rows < MIN_ROWS
         (over, down), wide = self.lit or (None, False), cols >= SPLIT
         card = self.cards.get(self.open)
         listed = max(40, min(cols - 40, cols * 2 // 5 + self.wider)) if wide else cols
         self.split = listed if wide else None
+        tabs = [] if tiny else self.tabs()
+        active = self.tab if any(t.get("desk") == self.tab for t in tabs) else (tabs[0]["desk"] if tabs else None)
+        tabs_row, tab_spots = tabbar(tabs, active, cols, self.style, over if isinstance(over, str) and over.startswith("tab:") else None, down)
 
         def on_side(right):
             return over[1] if isinstance(over, tuple) and over[0] == right else None
 
         def build(height):
+            if self.help_open:
+                self.body = 0, height
+                self.help_pane.show(lines(self.help_view(), cols, compact=True), height)
+                return self.help_pane.drawn(cols, self.style, True, None, down)
+            if self.palette is not None:
+                self.body = 0, height
+                entries = self.palette_entries()
+                rows_ = [{"text": f"{a.title}   {' / '.join(a.keys)}", "id": a.id, "do": {"palette": a.id}} for a in entries]
+                pane = self.palette["pane"]
+                pane.show(rows_, max(1, height - 1))
+                if self.palette.get("reset") or (rows_ and (pane.cur is None or pane.cur >= len(rows_))):
+                    pane.cur = 0 if rows_ else None
+                    self.palette["reset"] = False
+                    pane.reveal()
+                dump = [ink(self.style["name"], fit(f"Action: {self.palette['query']}▌", cols))]
+                dump += pane.drawn(cols, self.style, True, None, down)
+                if not rows_:
+                    dump = dump[:1] + [ink(self.style["dim"], fit("  No action matches.", cols))] + dump[1:]
+                return dump[:height]
             named = height > 2  # the line with the sides' names
             height -= named
             self.body = int(named), height
             if wide or not self.reading:
                 self.left.show(lines(filled(self.list or {}, self.draft), listed, self.folds, compact=True), height)
+                if self.restore_mem is not None:
+                    mem, self.restore_mem = self.restore_mem, None
+                    pane = self.left
+                    if mem.get("fresh"):
+                        pane.cur = next((i for i, x in enumerate(pane.lines) if x.get("do")), None)
+                        pane.top = 0
+                    else:
+                        idx = next((i for i, x in enumerate(pane.lines) if mem.get("cur") and x.get("id") == mem["cur"]), None)
+                        if idx is not None:
+                            pane.cur, pane.top = idx, max(0, min(mem.get("top", 0), max(0, len(pane.lines) - pane.height)))
+                            if not pane.top <= pane.cur < pane.top + pane.height:
+                                pane.reveal()
                 if self.list and not self.started:
                     self.started, first = True, (self.waiting() or [None])[0]
                     self.left.cur = next((i for i, x in enumerate(self.left.lines) if first and x.get("do") == first), self.left.cur)
@@ -218,28 +329,18 @@ class App:
                      (("Desks", listed, self.left, not self.reading), ("Card", cols - listed - 3, self.right, self.reading))]
             return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
 
-        def hints():
-            if isinstance(self.box, Editor):
-                return [*[("Ctrl+S", "continue", "send")] * (self.box.do["act"] in ("ask", "reply")), ("Esc", "done", "back"), ("Enter", "new line", None)]
-            if self.box:
-                return [("y", {"undo": "take it back", "do": "yes"}.get(self.box.do["act"], "send"), "yes"), ("Esc", "not yet", "back"),
-                        *[("↑↓", "more to read", None)] * self.box.pane.more()]
-            more = (self.right if self.reading else self.left).more()
-            return [*[("↓", "more", "pgdn")] * more, ("↑↓", "move" if self.reading else "select", None), ("Enter", "choose" if self.reading else "open", "enter"),
-                    *[("u", "take it back", "undo")] * bool(self.taking()),
-                    *[("Esc", "back", "back"), ("n", "next card", "next"), ("p", "previous", "prev")] * self.reading, ("a", "ask", "ask"),
-                    *[("o", "by desk" if self.order else "longest first", "order")] * (not self.reading),
-                    *[("<", "narrower", "less"), (">", "wider list", "more")] * wide, ("b", "browser", "browser")]
-        box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box else []
-        bar, self.spots = keybar(hints(), cols, self.style, 3 if rows >= 16 else 1, over, down)
+        box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box and not (self.help_open or self.palette is not None) else []
+        bar, self.spots = keybar(self.hints(), cols, self.style, 3 if rows >= 16 else 1, over, down)
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
-        trouble = self.trouble or ("" if self.list else "Reading the desks…") or (
+        trouble = f"Make the terminal wider (at least {MIN_COLS}x{MIN_ROWS}). Enter still opens; q quits." if tiny else self.trouble or ("" if self.list else "Reading the desks…") or (
             f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
             if self.late and self.unsent() else "")
         left = self.taking()
         note = f"Sent. u takes it back ({math.ceil(left)} s); n goes to the next card." if left and not self.box else self.note
-        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else note, self.style, build, box, bar)
+        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else note, self.style, build, box, bar, tabs_row)
         named, height = self.body
+        self.tabs_at = top - 1 if tabs_row is not None else None
+        self.tab_spots = tab_spots
         self.foot = len(out) - min(len(bar), len(out))
         self.boxed_at = self.foot - len(box)
         self.body = top + named, min(height, max(0, self.foot - top - named))
@@ -250,6 +351,10 @@ class App:
         top, height = self.body
         if y >= self.foot:
             return next((press for (row, a, b), press in self.spots.items() if row == y - self.foot and a <= x < b), None)
+        if self.tabs_at is not None and y == self.tabs_at:
+            return next((press for a, b, press in self.tab_spots if a <= x < b), None)
+        if self.help_open or self.palette is not None:
+            return None
         right = self.reading if self.split is None else x > self.split
         if y == top - 1 and self.split is None and self.reading:
             return "back"
@@ -265,7 +370,7 @@ class App:
         down = bool(got) and bool(self.held) and near(self.held, self.at) and self.held[2] == got
         if not got or self.grip and self.picked or self.held and not down or not isinstance(got, str) and self.box:
             return None
-        if self.at[1] == self.body[0] - 1:
+        if self.at[1] == self.body[0] - 1 and not (isinstance(got, str) and got.startswith("tab:")):
             got = "title" if got == "back" else ("title", got[0]) if got[0] != self.reading else None  # the other side's: a click goes there
         return (got, down) if got and (isinstance(got, str) or got[1] is not None) else None
 
@@ -300,6 +405,8 @@ class App:
 
     def grab(self, x, y):
         """What holds the text at a cell, with its first column and row there, and the cell."""
+        if self.help_open or self.palette is not None:
+            return None
         top, height = self.body
         if self.box and self.boxed_at < y < self.foot:
             what, lead = (self.box, self.box.lead) if isinstance(self.box, Editor) else (self.box.pane, 1)
@@ -410,6 +517,8 @@ class App:
                     self.note = "Pasted text goes into a field: open one first, as your reply or a question."
             elif isinstance(x, tuple):
                 self.mouse(*x)
+            elif self.palette is not None:
+                self.palette_raw(x)
             elif isinstance(self.box, Editor):
                 self.write(x)
             else:
@@ -419,7 +528,9 @@ class App:
         return bool(typed) or self.under() != self.lit or (self.picked and self.picked.sel) != was
 
     def write(self, raw):
-        if raw == "\x1b":
+        if raw == "\x03":
+            self.press("quit")
+        elif raw == "\x1b":
             self.press("back")
         elif raw == "\x13":
             self.press("send")
@@ -443,9 +554,143 @@ class App:
         left = self.taking()
         return left - int(left) or 1 if left else None
 
+    def sync_tabs(self, view):
+        """Keep the active tab in the tabs the view gives; a desk that disappeared moves to its neighbour and says so."""
+        tabs = (view or {}).get("tabs") or []
+        if not tabs:
+            return
+        ids = [t["desk"] for t in tabs]
+        if self.tab not in ids:
+            old = [t["desk"] for t in (self.tabs_seen or [])]
+            at = old.index(self.tab) if self.tab in old else 0
+            new = ids[min(at, len(ids) - 1)]
+            old_title = next((t.get("title") for t in (self.tabs_seen or []) if t["desk"] == self.tab), self.tab)
+            title = next((t.get("title") for t in tabs if t["desk"] == new), new)
+            self.save_tab()
+            self.tab = new
+            self.load_tab()
+            self.note = f"The {old_title} desk is gone: moved to {title}."
+        self.tabs_seen = tabs
+
+    def save_tab(self):
+        """What this tab keeps while another is shown: selection, scroll, open card and trail."""
+        pane, cur = self.left, self.left.cur
+        cid = pane.lines[cur].get("id") if cur is not None and cur < len(pane.lines) else None
+        self.memory[self.tab] = {"cur": cid, "top": pane.top, "reading": self.reading, "open": self.open, "trail": list(self.trail)}
+
+    def load_tab(self):
+        """Back to what this tab kept, or its top; its view is looked at again in the loop."""
+        mem = self.memory.get(self.tab)
+        if mem:
+            self.reading, self.open, self.trail = mem["reading"], mem["open"], list(mem["trail"])
+            self.restore_mem = mem
+        else:
+            self.reading, self.open, self.trail = False, None, []
+            self.restore_mem = {"fresh": True}
+        self.left, self.right, self.box = Pane(), Pane(REACH), None
+        self.looked()
+
+    def switch_tab(self, target=None, by=0):
+        """target: a desk id or an index; by: +1/-1 from the active tab."""
+        tabs = self.tabs()
+        if not tabs:
+            return
+        ids = [t["desk"] for t in tabs]
+        if isinstance(target, str):
+            if target not in ids:
+                return
+            idx = ids.index(target)
+        elif isinstance(target, int):
+            idx = target
+        else:
+            i = ids.index(self.tab) if self.tab in ids else 0
+            idx = (i + by) % len(ids)
+        if not 0 <= idx < len(ids) or ids[idx] == self.tab:
+            return
+        self.save_tab()
+        self.tab = ids[idx]
+        self.load_tab()
+
+    def open_help(self):
+        self.help_open, self.help_pane = True, Pane()
+
+    def open_palette(self):
+        ctx = self.context()
+        if ctx not in ("list", "card", "confirm"):
+            return
+        self.palette = {"ctx": ctx, "query": "", "pane": Pane(), "reset": True}
+
+    def palette_key(self, key):
+        p = self.palette
+        if p is None:
+            return
+        if key == "back":
+            self.palette = None
+        elif key == "enter":
+            do = p["pane"].target()
+            if do:
+                a = ACTION_BY_ID.get(do.get("palette"))
+                self.palette = None
+                if a and a.press:
+                    self.press(a.press, calm=self.clock())
+        elif key in ("up", "down"):
+            p["pane"].move(1 if key == "down" else -1)
+        elif key in ("pgup", "pgdn"):
+            p["pane"].scroll((p["pane"].height - 1) * (1 if key == "pgdn" else -1))
+
+    def palette_raw(self, raw):
+        if raw == "\x03":
+            self.press("quit")
+        elif raw == "\x1b":
+            self.press("back")
+        elif raw in ("\r", "\n"):
+            self.press("enter")
+        elif raw in ("\x1b[A", "\x1bOA", "\x1b[B", "\x1bOB", "\x1b[5~", "\x1b[6~"):
+            self.press({"\x1b[A": "up", "\x1bOA": "up", "\x1b[B": "down", "\x1bOB": "down", "\x1b[5~": "pgup", "\x1b[6~": "pgdn"}[raw])
+        elif self.palette is not None and raw in ("\x7f", "\x08"):
+            self.palette["query"] = self.palette["query"][:-1]
+            self.palette["reset"] = True
+        elif self.palette is not None and len(raw) == 1 and raw.isprintable():
+            self.palette["query"] += raw
+            self.palette["reset"] = True
+
     def press(self, key, calm=None):
         """calm: when it came, if it can be no part of pasted text."""
         self.note = ""
+        if key == "quit":
+            if isinstance(self.box, Editor) and self.box.text.strip():
+                self.note = "Not quit: your words are not sent. Esc keeps them and closes the field."
+            else:
+                self.done = True
+            return
+        if self.help_open:
+            if key in ("back", "help"):
+                self.help_open = False
+            elif key in ("up", "down"):
+                self.help_pane.scroll(1 if key == "down" else -1)
+            elif key in ("pgup", "pgdn"):
+                self.help_pane.scroll((self.help_pane.height - 1) * (1 if key == "pgdn" else -1))
+            return
+        if self.palette is not None:
+            self.palette_key(key)
+            return
+        if key == "help":
+            self.open_help()
+            return
+        if key == "palette":
+            self.open_palette()
+            return
+        if key in ("tab.next", "tab.prev") or (key.startswith("tab") and (key[3:].isdigit() or key.startswith("tab:"))):
+            if not self.box:
+                if key == "tab.next":
+                    self.switch_tab(by=1)
+                elif key == "tab.prev":
+                    self.switch_tab(by=-1)
+                elif key.startswith("tab:"):
+                    self.switch_tab(target=key[4:])
+                else:
+                    self.switch_tab(target=int(key[3:]) - 1)
+            return
         pane = self.right if self.reading else self.left
         if self.box:
             self.boxed(key, calm)
@@ -701,12 +946,12 @@ class Feed(threading.Thread):
     def __init__(self, poke):
         super().__init__(daemon=True)
         self.poke, self.want, self.order, self.due, self.got, self.told, self.style = poke, None, None, threading.Event(), queue.SimpleQueue(), queue.SimpleQueue(), PLAIN
-        self.quiet, self.chosen = queue.SimpleQueue(), None
+        self.quiet, self.chosen, self.tab = queue.SimpleQueue(), None, None
 
-    def ask(self, want, order=None, chosen=None):
-        """chosen: what the open desk's choices depend on (App.chosen)."""
-        if (want, order, chosen) != (self.want, self.order, self.chosen):
-            self.want, self.order, self.chosen = want, order, chosen
+    def ask(self, want, order=None, chosen=None, tab=None):
+        """chosen: what the open desk's choices depend on (App.chosen). tab: the active desk tab."""
+        if (want, order, chosen, tab) != (self.want, self.order, self.chosen, self.tab):
+            self.want, self.order, self.chosen, self.tab = want, order, chosen, tab
             self.due.set()
 
     def send(self, do, params):
@@ -750,7 +995,7 @@ class Feed(threading.Thread):
             want, chosen, view, card, error = self.want, self.chosen or {}, None, None, ""
             try:
                 card = aoe.view(*want, **chosen) if want else None
-                view = aoe.view(order=self.order)
+                view = aoe.view(order=self.order, tab=self.tab)
             except aoe.Failed as e:
                 error = str(e)
             self.got.put((want, view, card, error))
@@ -784,7 +1029,7 @@ def loop(app, ours):
         if fresh:
             size, app.style = os.get_terminal_size(), feed.style
             out = painted(app.draw(*size), app.style)
-        feed.ask(app.open, app.order, app.chosen())
+        feed.ask(app.open, app.order, app.chosen(), app.tab)
         if (size, out) != last:
             last = size, out
             sys.stdout.write("\x1b[?2026h\x1b[H" + "\r\n".join(x + "\x1b[K" for x in out) + "\x1b[J\x1b[?2026l")
@@ -797,6 +1042,9 @@ def loop(app, ours):
         waits = [PULL] * bool(app.pulls()) + ([] if until is None else [max(0, until - time.monotonic())]) + ([] if tick is None else [tick])
         ready = select.select([0, r], [], [], min(waits) if waits else None)[0]
         fresh = app.pull() or r in ready or tick is not None
+        if until is not None and time.monotonic() >= until:  # a sequence that timed out while the output was busy
+            (got, rest), until = keys(rest, over=True), None
+            fresh = app.typed(got) or fresh
         if r in ready:
             os.read(r, 4096)
             while not feed.got.empty():
@@ -817,9 +1065,8 @@ def loop(app, ours):
             # Alt and [ or O begin like a sequence too, so those wait no longer than an Esc
             until = None if not rest else now + PASTED if len(rest) > 2 else max(now + ESCAPED, reported + REPORTED)
             fresh = app.typed(got) or fresh
-        elif not ready and until is not None and time.monotonic() >= until:
-            (got, rest), until = keys(rest, over=True), None
-            fresh = app.typed(got) or fresh
+            if app.done:
+                sys.exit(0)
 
 
 def main():
