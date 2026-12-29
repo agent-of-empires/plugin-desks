@@ -414,6 +414,8 @@ class Worker:
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
             about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
+            if "finalLost" in out:
+                about.append("Post nothing from this card: the desk could not save its final texts.")
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
@@ -425,7 +427,7 @@ class Worker:
         return out
 
     def final_path(self, key, n):
-        return self.store.path.parent / "final" / f"{key}-{n}.json"
+        return self.store.path.parent / "final" / f"{media.copies(key)}-{n}.json"
 
     def final_file(self, it, c, a):
         """The card's drafts as the maintainer left them, for whoever posts: edits applied, skipped ones left
@@ -1769,7 +1771,7 @@ class Worker:
 
     def forget(self, key):
         self.store.items.pop(key, None)
-        for f in self.final_path(key, 0).parent.glob(f"{key}-*.json"):
+        for f in self.final_path(key, 0).parent.glob(f"{media.copies(key)}-*.json"):
             f.unlink(missing_ok=True)
         o = self.store.data["orch"]
         o["order"] = [k for k in o["order"] if k != key]

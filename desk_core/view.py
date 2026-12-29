@@ -352,7 +352,7 @@ def ask(w, it, c, page):
     """What the card says and asks, its drafted replies, what can be answered and its pictures."""
     first = [{"text": text, "style": "warn"} for k, text in (
         ("outdated", "The PR has new commits since this card."),
-        ("rewritten", "The session rewrote its drafts after this card. These are the old ones.")) if c.get(k)]
+        ("rewritten", "The session changed or removed its drafts after this card. These are the old ones.")) if c.get(k)]
     out = [{"rows": [*first, *text_rows(c.get("body"))]}]
     if c.get("diff"):
         out.append({"title": "Change", "rows": [*places.diff_rows(c["diff"]), {"text": "Not in use until you approve it. Any agent on this "

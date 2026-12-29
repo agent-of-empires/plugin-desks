@@ -661,7 +661,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
         )}
         {c.card?.rewritten && (
           <p data-rewritten className={clsx("m-0 text-note text-status-warning short:truncate", line)}>
-            The session rewrote its drafts after this card. These are the old ones.
+            The session changed or removed its drafts after this card. These are the old ones.
           </p>
         )}
         <SpokenField

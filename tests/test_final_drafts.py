@@ -6,10 +6,11 @@ from pathlib import Path
 from desk_core import watch
 from desk_core.state import build
 from desk_core.view import ask
+from tests.base import ask
 from tests.helpers import REPO
 from tests.test_review_card import RESULT, Drafts
 
-REWRITTEN = "The session rewrote its drafts after this card. These are the old ones."
+REWRITTEN = "The session changed or removed its drafts after this card. These are the old ones."
 
 
 class Final(Drafts):
@@ -33,6 +34,23 @@ class Final(Drafts):
         self.w.undo({"key": "w1", "origin": "dashboard"})
         self.assertIsNone(self.item().get("answer"))
         self.assertFalse(self.w.final_path("w1", 1).parent.exists())
+
+    def test_a_failed_write_says_to_post_nothing(self):
+        self.card()
+        (self.w.store.path.parent / "final").write_text("in the way")
+        self.answer(button="Comment")
+        (a,) = self.run_("events")["answers"]
+        self.assertIn("post nothing", a["finalLost"])
+        self.assertNotIn("final", a)
+        text = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md").read_text()
+        self.assertIn("Post nothing from this card", text)
+
+    def test_drafts_and_questions_too_large_for_the_page_are_refused(self):
+        wide = "中"
+        q = [ask(f"H{i}", wide * 300, *({"label": f"{wide * 50}{j}", "description": wide * 200} for j in range(4))) for i in range(4)]
+        out = self.card({"draft": wide * 5600}, buttons=None, rec=None, questions=q)
+        self.assertIn("with the drafts, at most", out["error"])
+        self.assertIsNone(self.item().get("card"))
 
     def test_a_removed_item_takes_its_files(self):
         self.card()

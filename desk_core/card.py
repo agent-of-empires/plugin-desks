@@ -448,6 +448,7 @@ def replies_text(rs, edits):
     by_i = {e["i"]: e for e in edits}
     out = ["The review on the card, as the maintainer left it:" if rs[0].get("kind") else
            "The replies on the card, as the maintainer left them:"]
+    out.append("Whoever posts takes these texts, never replies.json or result.json as they are now.")
     for r in rs:
         e = by_i.get(r["i"]) or {}
         if e.get("skip"):

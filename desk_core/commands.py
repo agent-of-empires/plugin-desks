@@ -5,6 +5,7 @@ aoe sends each as the worker's `provider.<name>` request (manifest [[provider_ca
 is a result with ok false and the reason, since aoe drops the text of an error reply. They read and
 arrange the desk: items, cards, feeds and sessions. None of them writes to GitHub; the
 orchestrator does that with its own gh."""
+import json
 import re
 import secrets
 import shlex
@@ -614,6 +615,12 @@ def put_card(w, p):
         c["replies"], head = cards.review(w.session_dir(c["session"]), int(pr))
         if head:
             c["head"] = head  # the commit the session reviewed
+    if c.get("replies") and c.get("questions"):
+        # the page gets both whole or cuts the drafts, and a cut card can't be answered there
+        sent = len(json.dumps(c["replies"])) + len(json.dumps(c["questions"]))
+        if sent > cards.REVIEW_SENT:
+            raise CommandError(f"questions: with the drafts, at most {cards.REVIEW_SENT} bytes as the page gets it "
+                               f"({sent} written); shorten them, or ask the questions on a later card")
     if "media" in p:
         sid = c.get("session") or media_from(w, item, p["media"])
         if sid and not c.get("session"):

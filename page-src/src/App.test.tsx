@@ -254,7 +254,7 @@ describe("the desk", () => {
     FULL.w31.card!.rewritten = true;
     try {
       await openCard("w31", parkedPayload("w31"));
-      expect(main().getByText(/^The session rewrote its drafts after this card/)).toBeTruthy();
+      expect(main().getByText(/^The session changed or removed its drafts after this card/)).toBeTruthy();
     } finally {
       delete FULL.w31.card!.rewritten;
     }

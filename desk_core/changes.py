@@ -80,7 +80,7 @@ CHANGES = [
 - {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
     (55, """\
 - A card with "replies" or "review" can carry "questions" in place of buttons: on a review, the verdict first, then up to 3 more.
-- An answer to such a card gets "final": a file with the drafts as the maintainer left them (skipped ones out), with the button and the answers. Whoever posts takes the texts from that file only, never from a session's replies.json or result.json; with "finalLost" post nothing and ask again. "rewritten": true: the session wrote its drafts again after the card, and the file has the card's.""", None),
+- An answer to such a card gets "final": a file with the drafts as the maintainer left them (skipped ones out), with the button and the answers. Post from that file only, never from a session's replies.json or result.json (a session that posts takes the texts of its relayed answer); with "finalLost" post nothing and ask again. "rewritten": true: the session wrote its drafts again after the card, and the file has the card's.""", None),
     (55, """\
 - A review session's result.json wakes you at once now.""", ("review",)),
 ]
