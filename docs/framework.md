@@ -82,9 +82,8 @@ picks work: it says what changed.
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, and a closed session with nothing left to purge.
-An Idle with no line on why and `changed` wait 2 hours (`HOLD`; a session's Idle counts from the first one not told).
-A result file is an event when its content changed, not its time. When a message is due and only a Running status holds it back,
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line on why (it counts from the first one not told),
+and a closed session with nothing left to purge. `changed` waits 2 hours (`HOLD`). When a message is due and only a Running status holds it back,
 the desk reads a structured orchestrator's history at its next listing: an Idle that did not reach it would hold messages without end. An answer and an urgent
 event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
@@ -122,7 +121,8 @@ takes on any live aoe session the orchestrator did not start from a plan: any pr
 no brief, for an item or a new one (role `job`, files `question` and `result`); it is refused
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
-artifact folder: each file written (new, or with other content) is a `session_file` event, and aoe's
+artifact folder: each file written (new, or with other content) is a `session_file` event (the same content counts
+again once an answer went to the session, and for an urgent file once the session works again), and aoe's
 status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on

@@ -104,7 +104,7 @@ Each file is JSON (write a .md beside it for long text if you like and name it i
 - pr.json: {{"title": "...", "body": "markdown (long evidence under <details><summary>...</summary> folds)", "head": "the commit sha you pushed"}}, once the work is done and pushed.
 - replies.json: [{{"pr": 12, "in_reply_to"?: the review comment's id when it answers a review thread, "comment"?: the URL of the comment it answers, "body": "the reply as it will post"}}, ...], every reply to one review round in one file; the maintainer sees them on one card and may edit or skip each. reply.json is one such reply.
 - done.json: {{"summary": "..."}}, when nothing is left for you.
-Write each file again (the whole file) to ask again; the desk notices only other content than before. reply.json and replies.json ask too: wait for the answer.
+Write each file again (the whole file) to ask again; the desk notices the change. reply.json and replies.json ask too: wait for the answer.
 
 ## Rules
 - Push only to your own branch, {branch}. Never push to any other branch.

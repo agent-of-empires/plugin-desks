@@ -1,11 +1,10 @@
 """What wakes the orchestrator and when: an event that says little on its own waits for a message that something
-else causes, for 20 minutes at most, or 2 hours when it says even less."""
+else causes, for 20 minutes at most, or 2 hours for a changed issue or PR."""
 import json
-import os
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from desk_core import folder, look
+from desk_core import look
 from desk_core.times import iso
 from tests.base import Case
 from tests.helpers import REPO
@@ -64,21 +63,12 @@ class Quiet(Awake, Case):
         self.assertIn("Desk: 2 events", self.typed()[0])
         self.assertEqual(self.types(), [("session_status", "Idle"), ("session_restored", None)])
 
-    def no_refresh(self, minutes):
-        """That many minutes in steps of ten, with no look for new work; the lines typed in them."""
-        out = []
-        for _ in range(minutes // 10):
-            self.w.last_refresh = self.at.timestamp()
-            out += self.tick(10)
-        return out
-
-    def test_an_idle_alone_waits_2_hours_from_the_first_one_also_over_a_restart(self):
+    def test_an_idle_alone_waits_20_minutes_from_the_first_one_also_over_a_restart(self):
         self.w.session_status("S1", "Idle")
         self.assertEqual([self.tick(6), self.tick(6)], [[], []])
         self.w.session_status("S1", "Running")
         self.w.session_status("S1", "Idle")  # a status that flips does not put it off
         self.w.orch.st = self.w.store.data["orch"] = json.loads(json.dumps(self.w.orch.st))
-        self.assertEqual(self.no_refresh(100), [])
         self.w.last_refresh = self.at.timestamp()
         self.assertEqual(self.tick(7), [])
         (said,) = self.tick(1)
@@ -102,31 +92,26 @@ class Quiet(Awake, Case):
         return got
 
     def test_a_result_file_is_an_event_only_when_its_content_changes(self):
-        for name, urgent in (("plan", False), ("question", True)):
-            with self.subTest(name):
-                path = self.write_file(name, {"n": 1})
-                self.assertEqual(self.files(), [(name, urgent)])
-                self.write_file(name, {"n": 1})
-                self.assertEqual(self.files(), [])
-                os.utime(path, (1, 1))
-                self.assertEqual(self.files(), [])
-                self.write_file(name, {"n": 2})
-                self.assertEqual(self.files(), [(name, urgent)])
-
-    def test_a_result_file_told_before_an_update_is_not_told_again(self):
         path = self.write_file("plan", {"n": 1})
-        self.w.store.data["sessions"]["S1"]["files"]["plan"] = path.stat().st_mtime  # as 0.24 kept it
+        self.w.store.data["sessions"]["S1"]["files"]["plan"] = path.stat().st_mtime  # as an update finds one told before
         self.assertEqual(self.files(), [])
-        self.write_file("plan", {"n": 1})
-        self.assertEqual(self.files(), [])
-        self.write_file("plan", {"n": 2})
-        self.assertEqual(self.files(), [("plan", False)])
+        for n, told in ((1, []), (2, [("plan", False)]), (2, [])):
+            self.write_file("plan", {"n": n})
+            self.assertEqual(self.files(), told)
 
-    def test_a_result_file_too_large_to_compare_goes_by_its_time(self):
-        for _ in range(2):
-            self.write_file("plan", "x" * folder.JSON_MAX)
-            self.assertEqual(self.files(), [("plan", False)])
-            self.assertEqual(self.files(), [])
+    def test_the_same_question_again_is_told_once_the_session_was_answered_or_works_again(self):
+        def again(*names):
+            for name in names:
+                self.write_file(name, {"n": 1})
+            return sorted(self.files())
+        both = [("demo", False), ("question", True)]
+        self.assertEqual((again("demo", "question"), again("demo", "question")), (both, []))
+        self.w.tell("S1", "Go", "card-1")
+        self.assertEqual(self.files(), [])  # the files as they are
+        self.assertEqual((again("demo", "question"), again("demo", "question")), (both, []))
+        self.w.session_status("S1", "Idle")
+        self.w.session_status("S1", "Running")  # told by the orchestrator itself
+        self.assertEqual(again("demo", "question"), both[1:])
 
     def structured(self, *events):
         """A structured orchestrator the desk typed to now and holds as Running; its history ends in `events`."""

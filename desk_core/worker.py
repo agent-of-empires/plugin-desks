@@ -464,6 +464,7 @@ class Worker:
         folder = self.session_dir(sid)
         if not s or folder is None:
             raise CommandError("the card's session is not one the desk tracks")
+        self.may_repeat(s)
         n = sum(f.endswith(".md") for f in folders.names(folder, "answers")) + 1
         path = folder / "answers" / f"{n}-{tag}.md"
         try:
@@ -1445,7 +1446,7 @@ class Worker:
         self.push()
 
     def watch_files(self, only=None):
-        """A result file a session wrote, new or with other content than last told, is an event; a question
+        """A result file a session wrote, new or with other content than last told (may_repeat), is an event; a question
         file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at. "files" keeps
         [mtime, digest] of each; one that can't be read whole has no digest and goes by its mtime."""
         for sid, s in list(self.store.data["sessions"].items()):
@@ -1473,6 +1474,13 @@ class Worker:
                     continue
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
+    def may_repeat(self, s, asks_only=False):
+        """The session goes on from what it asked: a file it writes from now is told, also with the content it had.
+        asks_only: the urgent ones, its questions."""
+        for f in self.watched(s):
+            if (f.urgent or not asks_only) and isinstance(was := s["files"].get(f.name), list):
+                was[1] = None
+
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
         role = self.desk.role(s.get("role") or "")
@@ -1489,6 +1497,7 @@ class Worker:
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
+            self.may_repeat(s, asks_only=True)  # the orchestrator may have answered it with no card
             it = self.store.items.get(s.get("key") or "")
             if it and (it.get("asks") or {}).get("session") == sid:
                 it.pop("asks")
