@@ -225,14 +225,14 @@ class View(Shown):
     def test_what_its_session_asks_shows_on_its_row_and_its_card(self):
         self.w.store.items[self.key]["asks"] = {"text": "QUESTION: which base?", "session": "S1", "at": "2026-12-18T12:00:00Z"}
         self.w.store.items[self.key].update(card=None, state="active")  # an open card's question would rank first
-        (row,) = [r for r in view.grouped(self.w, {})["queued"] if r["open"]["key"] == self.key]
+        (row,) = [r for g in view.grouped(self.w, {}).values() for r in g if r["open"]["key"] == self.key]
         self.assertEqual(row["aside"], "Asks: QUESTION: which base?")
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
         drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
         self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
         for text in ("NEED-rust-slot: 40 min", "DONE-APPROVE2 d7b4418b"):  # for the orchestrator
             self.w.store.items[self.key]["asks"]["text"] = text
-            (row,) = [r for r in view.grouped(self.w, {})["queued"] if r["open"]["key"] == self.key]
+            (row,) = [r for g in view.grouped(self.w, {}).values() for r in g if r["open"]["key"] == self.key]
             self.assertNotIn("aside", row)
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session says: DONE-APPROVE2 d7b4418b"))
 

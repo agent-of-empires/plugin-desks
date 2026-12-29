@@ -258,6 +258,7 @@ class LookSettings(Awake, Watched):
     def test_off_an_answer_still_wakes_it(self):
         self.look(on=False)
         self.run_("card.put", key="w1", body="Go?", buttons=["Start"])
+        self.at += timedelta(minutes=1)  # past the gap between two messages
         self.answer(button="Start")
         self.assertTrue(any(m.startswith("Desk: 1 answer") for m in self.typed()), self.typed())
 
