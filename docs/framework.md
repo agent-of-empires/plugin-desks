@@ -73,7 +73,7 @@ request a repository (the registered projects' and the live items'; desks that r
 of each other share the request), the last 50 updated issues and
 PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
 event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
-out with the next message (20 minutes at most, below). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository
+out with the next message (2 hours at most, below; it does not put off the refresh that comes anyway). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository
 that is no project, a label on a watched PR, a duty by the clock). When no repository could
 be read it goes out every time. A start, a resume and the first look always send it. The code never
 picks work: it says what changed.
@@ -81,9 +81,10 @@ picks work: it says what changed.
 **Orchestrator lifecycle.** Created with `aoe add` (`--no-sandbox`, terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
-with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
-on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
+with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`):
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line on why (it counts from the first one not told),
+and a closed session with nothing left to purge. `changed` waits 2 hours (`HOLD`). When a message is due and only a Running status holds it back,
+the desk reads a structured orchestrator's history at its next listing: an Idle that did not reach it would hold messages without end. An answer and an urgent
 event (a session's question file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
@@ -120,7 +121,8 @@ takes on any live aoe session the orchestrator did not start from a plan: any pr
 no brief, for an item or a new one (role `job`, files `question` and `result`); it is refused
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
-artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
+artifact folder: each file written (new, or with other content) is a `session_file` event (the same content counts
+again once an answer went to the session or it began to work again), and aoe's
 status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
@@ -309,7 +311,8 @@ longer read as the card's copy; it can still be answered, and the file has the c
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
 batch n or before, and the rest comes again with `again: true` (a note as `(again) ...`) beside
 what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
-went out once again, and clears what went out twice. A message typed on the page before version 8,
+went out once again, and clears what went out twice. The line the desk types has the command without
+an `ack`, and names the last batch for a session that got one: only the orchestrator knows whether it read that reply. A message typed on the page before version 8,
 when it had a box, is a `message` event until acknowledged, and is never dropped either.
 
 **Two names for a command.** `<prefix>.<command>` is a starter's own, as its brief says.
