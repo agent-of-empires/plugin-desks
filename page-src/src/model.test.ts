@@ -25,7 +25,6 @@ import {
   headerTabs,
   historyLine,
   HOME,
-  homeOf,
   inAll,
   initialState,
   lastAnswerNote,
@@ -93,7 +92,6 @@ describe("groups", () => {
     // a typed note where no fact speaks; a stage is beside the row already
     expect([noteOf({ ...b, line: { of: "note", text: "Plan ready" } }), noteOf({ ...b, line: { of: "stage", text: "Build" } })]).toEqual(["Plan ready", ""]);
     expect([factOf({ ...b, line: { of: "pr", text: "PR #4 · The desk: fix CI" } }), factOf({ ...b, line: { of: "note", text: "x" } })]).toEqual([true, false]);
-    expect([homeOf(p).late.map((x) => x.key), homeOf(p).line]).toEqual([[a.key], "1 late, 1 in progress."]);
   });
 
   it("the last answer in a list row says what and when, also after it was read", () => {
@@ -112,8 +110,6 @@ describe("groups", () => {
     expect([g.wait, g.waiting, g.queued, g.park].map((x) => x.map((it) => it.key))).toEqual([["w8", "w10"], ["w40", "w41"], ["w42"], ["w30"]]);
     expect(entries(p, DEFAULT_FOLDS).map((e) => e.key)).toEqual(["w1", "w2", "w8", "w10"]);
     expect(stateWord(g.waiting[0])).toBe("Waiting");
-    const h = homeOf(p);
-    expect([h.line, h.waiting.length, h.queued.length]).toEqual(["2 in progress.", 2, 1]);
   });
 
   it("splits In progress by the desk's stage order", () => {
@@ -548,23 +544,6 @@ describe("words", () => {
     expect(deskStatus(payloadFor("warnings")).label).toBe("Stopped");
     expect(deskStatus(payloadFor("paused")).label).toBe("Paused");
     expect(deskStatus(payloadFor("thinking")).label).toBe("Orchestrator thinking");
-  });
-  it("sums up the home", () => {
-    const h = homeOf(deskPayload());
-    expect(h.title).toBe("5 cards need you.");
-    expect(h.sent.map((x) => x.key)).toEqual(["w5", "w4"]);
-    expect(h.stages.map((x) => x.label)).toEqual(["Idea", "Build", "Review"]);
-    expect(h.line).toBe("2 sent to the orchestrator, 3 in progress.");
-    expect(homeOf(payloadFor("empty")).title).toBe("Nothing needs you.");
-    const parked = homeOf(parkedPayload(null));
-    expect(parked.parked.map((x) => x.key)).toEqual(["w30"]);
-    expect(parked.line).toBe("2 in progress.");
-    const only = parkedPayload(null);
-    only.items = only.items!.filter((it) => it.key === "w30");
-    const alone = homeOf(only);
-    expect(alone.line).toBe("Nothing in progress.");
-    expect(alone.parked).toHaveLength(1);
-    expect(alone.title).toBe("Nothing needs you.");
   });
   it("cuts a long body at a line", () => {
     const [shown, rest] = cutAtLine("a\nbbbb\ncc", 7);

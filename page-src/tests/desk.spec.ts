@@ -31,8 +31,8 @@ for (const scene of SCENES)
             await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
             await expect(frame.getByRole("main", { name: "Desk home" })).toBeHidden();
           } else {
-            const home = frame.getByRole("main", { name: "Desk home" });
-            await expect(home.getByRole("heading", { level: 2 })).toHaveText(/^((Nothing needs you|\d+ cards? needs? you)\.)$/);
+            await expect(frame.getByRole("main", { name: "Desk home" })).toBeVisible();
+            await expect(frame.locator("[data-need]")).toHaveText("Nothing needs you");
           }
         } else {
           const main = card(frame);

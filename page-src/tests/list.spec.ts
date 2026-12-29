@@ -18,16 +18,16 @@ test("the list sits beside the open card", async ({ page }) => {
 
 test("groups: Needs you, In progress with the stage on each row, Done folded", async ({ page }) => {
   const { frame } = await open(page);
-  const need = frame.getByRole("region", { name: "Needs you" });
+  const need = frame.getByRole("list", { name: "Needs you" });
   await expect(need.locator("[data-key]")).toHaveCount(5);
   const wait = frame.getByRole("region", { name: "In progress" });
   await expect(wait.getByRole("group")).toHaveCount(0);
-  await expect(wait.locator("[data-stage]")).toHaveText(["Idea", "Build", "Review"]); // the two sent ones say Sent
+  await expect(wait.locator("[data-job-status]")).toHaveText([/^Idea · /, /^Sent .+ ago: /, /^Build · /, /^Review · /, /^Sent .+ ago: Merge$/]);
   const done = frame.getByRole("region", { name: "Done" });
   await expect(done.locator("[data-key]")).toHaveCount(0);
   await done.getByRole("button", { name: /Done/ }).click();
   await expect(done.locator("[data-key]")).toHaveCount(2);
-  await expect(done.locator('[data-key="w12"] [data-chip]')).toHaveText("Dropped");
+  await expect(done.locator('[data-key="w12"]')).toContainText("Dropped: out of scope.");
   await expect.poll(() => actions(page, "folds.set")).toEqual([{ folded: { done: false } }]);
 });
 
@@ -38,7 +38,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
       data: { payload: groupedPayload(), full: Object.fromEntries(GROUPED.map((k) => [k, structuredClone(FULL[k])])) },
     });
     const heads = frame.getByRole("navigation", { name: "Cards" }).getByRole("heading", { level: 2 });
-    await expect(heads).toHaveText(["Needs you2", "In progress2", "Waiting2", "Queued1", "Parked1", "Done1"]);
+    await expect(heads).toHaveText(["In progress2", "Waiting2", "Queued1", "Parked1", "Done1· 1 today"]);
     const waiting = frame.getByRole("region", { name: "Waiting" });
     await expect(waiting.locator("[data-key]")).toHaveCount(0);
     await shot(page, `groups-${size.width}`);
@@ -55,7 +55,7 @@ test("Parked is its own group, folded, and an open card on a parked item stays i
   });
   const park = frame.getByRole("region", { name: "Parked" });
   await expect(park.locator("[data-key]")).toHaveCount(0);
-  await expect(frame.getByRole("region", { name: "Needs you" }).locator("[data-key]")).toHaveCount(1);
+  await expect(frame.getByRole("list", { name: "Needs you" }).locator("[data-key]")).toHaveCount(1);
   await expect(frame.getByRole("region", { name: "In progress" }).locator('[data-key="w30"]')).toHaveCount(0);
   await expect(card(frame).locator("[data-watch]")).toHaveText(
     "PR #141 · The desk: make the changes robin asked for",
@@ -68,24 +68,20 @@ test("Parked is its own group, folded, and an open card on a parked item stays i
 test("a row: ref, title, stage, author and the orchestrator's note; Sent for an answer not read yet", async ({ page }) => {
   const { frame } = await open(page);
   const w2 = frame.locator('nav [data-key="w2"]');
-  await expect(w2.locator("[data-ref]")).toHaveText("#52"); // every row is of one repository
+  await expect(w2.locator("b")).toHaveText("#52"); // every row is of one repository
   await expect(w2).toContainText(FULL.w2.title!);
-  await expect(w2.locator("[data-chip]")).toHaveCount(0);
-  await expect(w2.locator("[data-stage]")).toHaveText("Plan");
-  await expect(w2.locator("[data-author]")).toHaveText("grace");
-  await expect(w2.locator("[data-row-note]")).toHaveText(FULL.w2.note!);
-  await expect(frame.locator('nav [data-key="w4"] [data-chip]')).toHaveText("Sent");
-  await expect(frame.locator('nav [data-key="w6"] [data-ref]')).toHaveText("w6");
+  await expect(w2).toContainText(`Plan · grace· ${FULL.w2.note}`);
+  await expect(frame.locator('nav [data-key="w4"] [data-job-status]')).toHaveText(/^Sent/);
+  await expect(frame.locator('nav [data-key="w6"] b')).toHaveText("w6");
 });
 
 test("a row shows the last answer and when it was given, also after it was read", async ({ page }) => {
   const { frame } = await open(page);
-  await expect(frame.locator('nav [data-key="w8"] [data-last-answer]')).toHaveText(/^Answered .+ ago: Approve plan$/);
-  await expect(frame.locator('nav [data-key="w4"] [data-last-answer]')).toHaveText(/^Sent .+ ago: Merge$/);
-  await expect(frame.locator('nav [data-key="w2"] [data-last-answer]')).toHaveCount(0);
+  await expect(frame.locator('nav [data-key="w8"] [data-job-status]')).toContainText(/Answered .+ ago: Approve plan/);
+  await expect(frame.locator('nav [data-key="w4"] [data-job-status]')).toHaveText(/^Sent .+ ago: Merge$/);
   const done = frame.getByRole("region", { name: "Done" });
   await done.getByRole("button", { name: /Done/ }).click();
-  await expect(done.locator('[data-key="w11"] [data-last-answer]')).toHaveCount(0); // ended: history keeps it
+  await expect(done.locator('[data-key="w11"]')).not.toContainText("Answered"); // ended: history keeps it
 });
 
 test("arrows move through the list", async ({ page }) => {
@@ -99,7 +95,7 @@ test("arrows move through the list", async ({ page }) => {
 test("the home: what happened last, what ended and what is set aside, beside the list", async ({ page }) => {
   const { frame } = await open(page, { payload: "quiet" });
   const home = frame.getByRole("main", { name: "Desk home" });
-  await expect(home.getByRole("heading", { level: 2 })).toHaveText("Nothing needs you.");
+  await expect(frame.locator("[data-need]")).toHaveText("Nothing needs you");
   await expect(home.getByRole("region", { name: "Latest" })).toContainText(FULL.w8.title!);
   await expect(home.getByRole("region", { name: "Ended lately" })).toContainText(FULL.w11.title!);
   expect(await frame.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

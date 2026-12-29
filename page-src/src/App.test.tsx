@@ -5,10 +5,11 @@ import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PL
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { age, draftKey, repliesLine, unsent } from "./model";
+import { DoneToday } from "./components/ui";
 import { ASK_MS, createDeskStore, RELOAD_RETRY_MS } from "./store";
 import { PHONE, STACK } from "./usePhone";
 import { writing } from "./useUnsent";
-import type { Choices, DeskRow, Frame, Payload, Tab } from "./types";
+import type { Choices, DeskRow, Frame, Item, Payload, Tab } from "./types";
 
 const CHOICES: Choices = {
   agents: [{ id: "claude" }, { id: "omp" }, { id: "pi" }],
@@ -91,6 +92,7 @@ const deskPage = async (user: ReturnType<typeof userEvent.setup>) => {
 /** The desk's own page, where its orchestrator agent and model are set. */
 const settings = deskPage;
 const row = (key: string) => screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === key)!;
+const needs = () => screen.getByRole("list", { name: "Needs you" });
 /** Open an item's card in full. */
 const openCard = async (key: string, p = deskPayload(), ctx?: Record<string, unknown>) => {
   const t = await setup(p, { link: key, ...ctx });
@@ -186,25 +188,18 @@ describe("the desk", () => {
 
   it("groups the list: Needs you, In progress with the stage on each row, Done folded", async () => {
     await setup(deskPayload());
-    const need = within(screen.getByRole("region", { name: "Needs you" }));
-    expect(need.getAllByRole("button").length).toBe(6); // the fold and five rows
+    expect(within(needs()).getAllByRole("button")).toHaveLength(5);
     const wait = within(screen.getByRole("region", { name: "In progress" }));
     expect(wait.queryAllByRole("group")).toEqual([]);
-    expect([row("w8").querySelector("[data-stage]")!.textContent, row("w8").querySelector("[data-live]")!.getAttribute("data-live")]).toEqual(["Build", "true"]);
+    expect(row("w8").querySelector("[data-job-status]")!.textContent).toMatch(/^Build · /);
+    expect(row("w8").querySelector('[data-dot="works"]')).toBeTruthy();
     const done = screen.getByRole("region", { name: "Done" });
     expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("what an older worker says was done today, titles alone, leaves the page as it is", async () => {
-    const t = await setup(deskPayload());
-    const call = t.bridge.call;
-    t.bridge.call = (async (method: string, params?: object) => {
-      const r = await call(method, params);
-      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, titles: ["Old"] } } } });
-      return r;
-    }) as typeof call;
-    await act(() => t.store.poll());
-    await t.user.click(screen.getByRole("button", { name: "1 done today" }));
+  it("what an older worker says was done today, titles alone, is a count", () => {
+    render(<DoneToday done={{ n: 1 }} open={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "1 done today" }));
     expect(screen.getByText("+1 more on the desk")).toBeTruthy();
   });
 
@@ -214,8 +209,7 @@ describe("the desk", () => {
     p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at }, asks: { text: "DONE-LOOKUP", session: "s1" } } : it)); // DONE- is for the orchestrator
     await setup(p);
     expect(row("w8").querySelector("[data-you]")).toBeTruthy();
-    expect(row("w8").querySelector("[data-stage]")).toBeNull();
-    expect(row("w8").querySelector("[data-row-note]")!.textContent).toBe("You asked · answering · 3m");
+    expect(row("w8").querySelector("[data-job-status]")!.textContent).toBe("You asked · answering · 3m");
   });
 
   it("what was done today stays when the last work ends, and a number of no known repository keeps the names of the others", async () => {
@@ -230,7 +224,7 @@ describe("the desk", () => {
     };
     await act(() => t.store.poll());
     expect(screen.queryByRole("region", { name: "In progress" })).toBeNull();
-    expect(screen.getByRole("button", { name: "1 done today" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Done/ }).textContent).toContain("1 today");
     expect(row("w1").textContent).not.toContain("widgets#");
     delete p.items.find((it) => it.num && it.key !== "w1")!.repo;
     p.ctx = { ...p.ctx, rev: 99 };
@@ -277,7 +271,7 @@ describe("the desk", () => {
   it("parks an item in its own group, folded, and keeps an open card in Needs you", async () => {
     const t = await setup(parkedPayload("w31"), { link: "w31" });
     await act(() => t.store.poll());
-    expect(within(screen.getByRole("region", { name: "Needs you" })).getByText(FULL.w31.title!)).toBeTruthy();
+    expect(within(needs()).getByText(FULL.w31.title!)).toBeTruthy();
     const park = screen.getByRole("region", { name: "Parked" });
     expect(within(park).getByRole("button", { name: /Parked/ }).getAttribute("aria-expanded")).toBe("false");
     expect(within(screen.getByRole("region", { name: "In progress" })).queryByText(FULL.w30.title!)).toBeNull();
@@ -311,14 +305,16 @@ describe("the desk", () => {
   });
 
   it("a row: ref, title, stage, author and note; Sent for an answer not read yet", async () => {
-    await setup(deskPayload());
+    const p = deskPayload();
+    p.items = p.items!.map((it) => (it.key === "w3" ? { ...it, due: { what: "Starts", at: new Date(Date.now() - 3 * 3600_000).toISOString(), late: true } } : it));
+    await setup(p);
+    expect(row("w3").textContent).toContain("3h late");
     const w2 = within(row("w2"));
     expect(w2.getByText("#52")).toBeTruthy(); // every row is of one repository
-    expect(w2.getByText("Plan")).toBeTruthy();
-    expect(w2.getByText("grace")).toBeTruthy();
-    expect(w2.getByText(FULL.w2.note!)).toBeTruthy();
-    expect(within(row("w4")).getByText("Sent")).toBeTruthy();
-    expect(within(row("w2")).queryByText("Sent")).toBeNull();
+    expect(w2.getByText("Plan · grace")).toBeTruthy();
+    expect(row("w2").textContent).toContain(FULL.w2.note!);
+    expect(row("w4").textContent).toMatch(/Sent .+ ago: Merge$/);
+    expect(row("w2").textContent).not.toContain("Sent");
     expect(within(row("w6")).getByText("w6")).toBeTruthy();
   });
 
@@ -326,13 +322,29 @@ describe("the desk", () => {
     const p = deskPayload();
     p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, waits: { for: "the CI run", since: "2026-12-10T12:00:00Z", old: true }, line: { of: "waits", text: "Waits for the CI run", at: "2026-12-10T12:00:00Z" } } : it));
     await setup(p);
-    const said = (key: string) => row(key).querySelector("[data-last-answer]")?.textContent || "";
-    expect(said("w8")).toMatch(/^Answered .+ ago: Approve plan$/); // orchestrator read it
-    expect(said("w4")).toMatch(/^Sent .+ ago: Merge$/); // answer not read yet
-    expect(row("w4").querySelector("[data-last-answer]")!.getAttribute("title")).toBeTruthy();
-    expect(row("w2").querySelector("[data-last-answer]")).toBeNull();
+    expect(row("w4").textContent).toMatch(/Sent .+ ago: Merge$/); // answer not read yet
+    // since when is once in it, in a part of its own that a narrow row doesn't cut, and before the answer, which has its own
     expect(row("w8").textContent).toMatch(/Waits for the CI run · \w+ · Answered .+ ago: Approve plan$/);
-    expect(row("w8").querySelector("[data-row-note]")!.className).toContain("text-status-warning");
+    expect(row("w8").querySelector("[data-job-status] > span:nth-child(2)")!.textContent).toBe(` · ${age("2026-12-10T12:00:00Z")}`);
+    expect([...row("w8").querySelectorAll("[data-job-status] > span")].map((x) => x.className.includes("text-status-warning"))).toEqual([true, true, false]);
+  });
+
+  it("a row has its status line once: no typed stage beside a fact, and since when for each that has it", async () => {
+    const p = deskPayload();
+    const at = new Date(Date.now() - 180_000).toISOString();
+    const lines: Record<string, Partial<Item>> = {
+      w1: { line: { of: "card", text: "Push the branch now?" } },
+      w9: { line: { of: "session", text: "Session working", at } },
+      w8: { line: { of: "pr", text: "PR #70 · The desk: fix CI" }, lastAnswer: undefined },
+      w10: { line: { of: "waits", text: "Waits for dana's review", at }, waits: { for: "dana's review", since: at }, message: { status: "You asked · answering", at }, lastAnswer: undefined },
+    };
+    p.items = p.items!.map((it) => ({ ...it, author: undefined, ...lines[it.key] }));
+    await setup(p);
+    expect(row("w1").textContent).toContain("Push the branch now?");
+    expect(row("w1").textContent).not.toContain("Build");
+    const said = ["w9", "w8", "w10"].map((key) => row(key).querySelector("[data-job-status]")!.textContent);
+    expect(said).toEqual(["Session working · 3m", "PR #70 · The desk: fix CI", "Waits for dana's review · 3m"]);
+    expect(row("w10").querySelector("[data-you]")).not.toBeNull(); // still the maintainer's message
   });
 
   it("the list has no desk-wide conversation: messages go on an item", async () => {
@@ -372,7 +384,7 @@ describe("the desk", () => {
   it("an empty desk opens on the home, calm", async () => {
     await setup(payloadFor("empty"));
     const home = within(screen.getByRole("main", { name: "Desk home" }));
-    expect(home.getByRole("heading", { name: "Nothing needs you." })).toBeTruthy();
+    expect(screen.getByText("Nothing needs you")).toBeTruthy();
     expect(home.getByText(/Ask the orchestrator for new work/)).toBeTruthy();
   });
 
