@@ -192,6 +192,30 @@ class OwningSession(Watched):
         self.assertNotIn("sentTo", ev)
         self.assertEqual(self.w.store.data["relays"], [])
 
+    def test_a_refused_bot_review_wakes_the_orchestrator(self):
+        def refuse(sid, message):
+            raise RuntimeError("input_line_busy")
+        self.w.send_line = refuse
+        with mock.patch.object(self.w.orch, "wake") as wake:
+            self.news(review=review(2, "rabbit[bot]", "COMMENTED", "nit"))
+            wake.assert_called()
+
+    def test_a_notice_still_queued_is_checked_again(self):
+        self.w.relay_soon = lambda: None
+        self.news(ci="failure")
+        self.w.store.data["sessions"]["S1"]["key"] = "w9"
+        self.w.relay()
+        (ev,) = self.w.orch.take()["events"]
+        self.assertEqual((self.told, "sentTo" in ev), ([], False))
+
+    def test_a_notice_of_an_item_that_ended_goes_to_the_orchestrator(self):
+        self.w.relay_soon = lambda: None
+        self.news(ci="failure")
+        self.item()["state"] = "done"
+        self.w.relay()
+        (ev,) = self.w.orch.take()["events"]
+        self.assertEqual((self.told, ev["new"][0]["what"]), ([], "ci"))
+
     def test_a_session_whose_role_has_no_branch_hears_nothing(self):
         self.w.store.data["sessions"]["S1"]["role"] = "review"
         (ev,) = self.news(ci="failure")

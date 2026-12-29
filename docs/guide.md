@@ -514,8 +514,9 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
-  wakes it at once. On your own PR, the desk sends the work session that owns it a short notice with the link (never the
-  comment's text) for a change request, a review or a member's comment, failed CI or a conflict; the orchestrator wakes for
+  wakes it at once. On your own open PR that is the item's own, when the item has exactly one live work
+  session, the desk sends that session a short notice with the link (never the comment's text) for a change request, a
+  commented review, a review comment or a member's comment, failed CI or a conflict; the orchestrator wakes for
   it only on a change request, not for a failure it delivered. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
   line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
   branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points

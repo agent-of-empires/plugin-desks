@@ -451,15 +451,21 @@ class Worker:
 
     def relay_news(self, r):
         it = self.store.items.get(r["key"])
-        if not it or it.get("state") in ENDED:
+        if not it:
+            return
+        repo, n, new = r["news"]
+        if it.get("state") in ENDED:  # nothing to act on any more, but it is still news
+            watch.tell_orchestrator(self, it, repo, n, new)
             return
         sent = r["session"]
         try:
+            if watch.owner(self, it, repo, n, watch.watch_of(it, repo, n)) != sent:
+                raise CommandError("the PR is no longer this session's")
             self.send_line(sent, r["text"])
         except Exception as e:  # whatever went wrong, the orchestrator gets the news as before
             log(f"{r['key']}: {sent} did not hear of its PR: {clip(e, 300)}")
             sent = None
-        watch.tell_orchestrator(self, it, *r["news"], sent=sent, failed=sent is None)
+        watch.tell_orchestrator(self, it, repo, n, new, sent=sent, failed=sent is None)
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""
