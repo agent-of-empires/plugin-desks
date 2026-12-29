@@ -606,6 +606,7 @@ readable by you alone and deleted when their item ends.
 ```sh
 python3 -m unittest            # the core, both desks, the conversion of older stores, the
                                # manifest, and contract tests that play the host
+python3 -m tests.tuiux.baseline --update   # TUI UX checks: record the ratchet baseline on purpose (docs/tui-ux.md)
 cd page-src && npm ci
 npm run typecheck && npm run lint && npm run test:unit
 npm run build                  # writes ../page/desk.html; commit it with the source
