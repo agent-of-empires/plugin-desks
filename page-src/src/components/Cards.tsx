@@ -655,7 +655,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
       <AnswerBar>
         {msg && <Msg className={line}>{msg}</Msg>}
         {c.card?.outdated && (
-          <p data-outdated className={clsx("m-0 text-note text-status-warning short:truncate", line)}>
+          <p data-outdated className={clsx("m-0 text-note text-status-warning", line)}>
             Outdated: the PR got new commits since. You can still answer; the orchestrator checks it first.
           </p>
         )}
