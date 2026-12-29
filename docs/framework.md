@@ -266,8 +266,8 @@ review round is one card; the body may then be empty. `review: true` (with `sess
 `pr`, buttons, questions or none) puts that session's `result.json` review in the same list: its `draft` as
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
-24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. Drafts
-(replies or a review) with questions are at most 36 KiB together, as the page gets them. The
+24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. A card
+with drafts (replies or a review) is at most 48 KiB with its body and questions, as the page gets them. The
 page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `quote: {by, text}`, from the last 100
 others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,

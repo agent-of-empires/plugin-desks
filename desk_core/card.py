@@ -20,6 +20,8 @@ REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
 # a drafted review (result.json) has the same limits, but its review text may be longer; and all of it as the
 # page gets it (bytes of JSON), so that the page never has to cut it
 REVIEW_TEXT_MAX, REVIEW_SENT = 8000, 36 * 1024
+# a card with drafts, its body and questions with them: the page gets all of it whole, as a cut card can't be answered
+DRAFT_CARD_SENT = 48 * 1024
 OTHER = "Other"
 SUMMARY_MAX = 300  # characters of an answer in a line
 

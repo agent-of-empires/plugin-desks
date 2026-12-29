@@ -396,6 +396,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         if f.get("context"):
             f["context"] = {k: clip(v, 300) if k in ("about", "origin", "now") else v for k, v in f["context"].items()}
         if size(payload) > limit:
+            f.pop("context", None)
+        if size(payload) > limit:
             f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
             f["card"]["cut"] = True
     if f and f.get("card") and size(payload) > limit:

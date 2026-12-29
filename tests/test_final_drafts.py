@@ -55,7 +55,7 @@ class Final(Drafts):
         wide = "中"
         q = [ask(f"H{i}", wide * 300, *({"label": f"{wide * 50}{j}", "description": wide * 200} for j in range(4))) for i in range(4)]
         out = self.card({"draft": wide * 5600}, buttons=None, rec=None, questions=q)
-        self.assertIn("with the drafts, at most", out["error"])
+        self.assertIn("with the body and questions, at most", out["error"])
         self.assertIsNone(self.item().get("card"))
 
     def test_a_replies_card_with_questions_at_the_limit_is_not_cut_for_the_page(self):
@@ -66,6 +66,14 @@ class Final(Drafts):
                         origin=wider * 400, now=wider * 400, questions=[ask("Post", "Post them?", "Yes", "No")])
         self.assertTrue(out["ok"], out)
         self.assertFalse(build(self.w.store.data, "w1")["focus"]["card"].get("cut"))
+
+    def test_a_body_too_large_beside_the_drafts_is_refused(self):
+        self.started()
+        self.write_file("replies", [{"pr": 12, "body": "中" * 990}] * 6)
+        for asked in ({"buttons": ["Post all"]}, {"questions": [ask("Post", "Post them?", "Yes", "No")]}):
+            out = self.run_("card.put", key="w1", body="\U0001F600" * 2000, session="S1", replies=True, **asked)
+            self.assertIn("replies: with the body and questions, at most", out["error"])
+        self.assertIsNone(self.item().get("card"))
 
     def test_a_removed_item_takes_its_files(self):
         self.card()

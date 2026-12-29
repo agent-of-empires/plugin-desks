@@ -615,12 +615,11 @@ def put_card(w, p):
         c["replies"], head = cards.review(w.session_dir(c["session"]), int(pr))
         if head:
             c["head"] = head  # the commit the session reviewed
-    if c.get("replies") and c.get("questions"):
-        # the page gets both whole or cuts the drafts, and a cut card can't be answered there
-        sent = len(json.dumps(c["replies"])) + len(json.dumps(c["questions"]))
-        if sent > cards.REVIEW_SENT:
-            raise CommandError(f"questions: with the drafts, at most {cards.REVIEW_SENT} bytes as the page gets it "
-                               f"({sent} written); shorten them, or ask the questions on a later card")
+    if c.get("replies"):
+        sent = sum(len(json.dumps(c.get(k) or "")) for k in ("body", "replies", "questions"))
+        if sent > cards.DRAFT_CARD_SENT:
+            raise CommandError(f"{drafts[0]}: with the body and questions, at most {cards.DRAFT_CARD_SENT} bytes as the page "
+                               f"gets it ({sent} written; a character outside ASCII takes 6 or more); shorten them")
     if "media" in p:
         sid = c.get("session") or media_from(w, item, p["media"])
         if sid and not c.get("session"):
