@@ -196,7 +196,9 @@ def summary(it, short=SHORT, desk=None, sessions=None):
         out["holdMs"] = hold
     if it.get("state") not in ENDED:
         said = status_line(it, sessions, {s[0]: s[1] for s in desk.stages} if desk else None)
-        out["line"] = {**said, "text": clip(said["text"], LINE_MAX)}
+        # typed text the row already has (its note, its stage) is not sent twice
+        if said["of"] not in ("note", "stage", "none") and said["text"] != it.get("note"):
+            out["line"] = {**said, "text": clip(said["text"], LINE_MAX)}
     return out
 
 
@@ -450,6 +452,8 @@ def short(rows):
     out = []
     for s in rows:
         s = {k: clip(v, 80) if k in SHORT else v for k, v in s.items()}
+        if "line" in s:
+            s["line"] = {**s["line"], "text": clip(s["line"]["text"], 80)}
         if isinstance(s.get("lastAnswer"), dict):
             s["lastAnswer"] = {**s["lastAnswer"], "summary": clip(s["lastAnswer"].get("summary", ""), 80)}
         out.append(s)

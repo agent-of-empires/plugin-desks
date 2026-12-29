@@ -660,8 +660,8 @@ class OnePage(Desks):
         w.store.items["p"] = {"key": "p", "num": 7, "title": "Later", "state": "active", "stage": "working", "parked": True, "stageAt": before}
         w.push()
         self.assertEqual(self.entry()["progress"]["build"], {
-            "rows": [{"key": "w0", "title": "Item 0", "status": "Working"},
-                     {"key": "w1", "title": "Item 1", "status": "Working", "live": True},
+            "rows": [{"key": "w0", "title": "Item 0", "status": "Note 0"},
+                     {"key": "w1", "title": "Item 1", "status": "Session working", "live": True},
                      {"key": "p", "num": 7, "title": "Later", "left": True, "status": "Left for now", "at": before}],
             "done": {"n": 1, "rows": [{"key": "d1", "title": "Ended d1", "result": "merged"}],
                      "titles": ["Ended d1"]}})  # what a page still open from before 0.20 reads

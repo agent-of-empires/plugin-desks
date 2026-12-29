@@ -75,7 +75,7 @@ function Look({ d, p }: { d: Desk; p: Payload }) {
   useUnsent(text !== undefined && text !== saved);
   const save = () => {
     if (off || text === undefined) return;
-    const repos = text.split(/[\s,]+/).filter(Boolean).join(" ");
+    const repos = [...new Set(text.split(/[\s,]+/).filter(Boolean))].join(" ");
     void d.setLook({ repos });
     setText(undefined);
   };

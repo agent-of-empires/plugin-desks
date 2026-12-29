@@ -344,7 +344,7 @@ def desk(host, did, asks, agent=None, probe=False):
     rows += [*renaming(d),
              do(did, DESK, f"Notifications: {'on' if on else 'off'}", "notify.set", "No more notifications?" if on else
                 "Notify your phone about each new card?", "" if on else about, params={"on": not on})]
-    rows += looking(w)
+    rows += [] if w.setting_up() else looking(w)  # as the page
     rows.append(to(did, "Instructions", INSTRUCTIONS))
     off = do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
              "the desk's data stay, and you can turn it on again here.", params={"enabled": False})

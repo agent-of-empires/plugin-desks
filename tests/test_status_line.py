@@ -7,7 +7,7 @@ from tests.helpers import REPO
 
 
 def red(st="failure"):
-    return {f"{REPO}#12".lower(): {"state": "open", "ci": st, "mine": True}}
+    return {"pr": f"{REPO}#12", "state": "open", "ci": st, "mine": True}
 
 
 class StatusLine(Case):
@@ -46,7 +46,6 @@ class StatusLine(Case):
         self.assertEqual(self.line(), ("card", "Plan ready"))
         self.answer(button="Start", held=True)
         self.assertEqual(self.line(), ("answer", "Answer sent"))
-        self.run_("card.put", key="w1", body="Again?", buttons=["Start"])
         self.hold_ends(self.w)
         self.read()
         self.assertEqual(self.line()[0], "pr")

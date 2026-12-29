@@ -239,8 +239,8 @@ class LookSettings(Awake, Watched):
     def hours(self, n=3):
         return sum((self.tick(15) for _ in range(n * 4)), [])
 
-    def changed(self):
-        self.gh.routes[self.ISSUES] = [row(40, "2026-12-15T12:20:00Z")]
+    def changed(self, hour=12):
+        self.gh.routes[self.ISSUES] = [row(40, f"2026-12-15T{hour}:20:00Z")]
 
     def test_off_no_changes_and_no_refresh_reach_it_not_after_a_start_either(self):
         self.look(on=False)
@@ -269,13 +269,13 @@ class LookSettings(Awake, Watched):
         self.assertNotIn("changed", [e["type"] for e in self.read()["events"]])
 
     def test_a_repository_outside_the_list_brings_nothing_and_one_in_it_does(self):
-        for watched, told in (("other/*", []), (REPO.split("/")[0].upper() + "/*", ["changed"]), (REPO.upper(), ["changed"])):
+        for hour, watched, told in ((13, "other/*", []), (14, REPO.split("/")[0].upper() + "/*", ["changed"]), (15, REPO.upper(), ["changed"])):
             with self.subTest(watched):
                 self.look(repos=watched)
                 self.gh.routes[self.ISSUES] = [row(7, "2026-12-15T10:00:00Z")]
                 self.hours()  # the first look of a repository added back has nothing to compare with
                 self.read()
-                self.changed()
+                self.changed(hour)
                 self.tick(20)
                 self.tick(20)
                 self.assertEqual([e["type"] for e in self.read()["events"]], told)
@@ -283,7 +283,8 @@ class LookSettings(Awake, Watched):
     def test_the_watch_of_an_items_own_pr_goes_on_outside_the_list(self):
         self.look(repos="other/*")
         self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
-        self.hours(1)
+        self.tick(6)
+        self.tick(6)
         self.assertIn("github", [e["type"] for e in self.read()["events"]])
 
     def test_only_a_signed_in_maintainer_sets_it_and_only_repositories(self):
