@@ -191,7 +191,8 @@ a review comment (from a bot or someone whose `author_association` is owner, mem
 comment, failed CI and a conflict: one typed line in the desk's words with the PR's link and no text from GitHub. The
 orchestrator gets the same entries as a `github` event with `sentTo`, with a later message (a change request still wakes
 it). Nothing is sent on a parked item, to a session that is Stopped, Error or snoozed (aoe would start it again), or to
-one at a prompt (the line would answer it; a running terminal session's pane is read first): the event goes as below,
+one at a prompt (the line would answer it; a terminal session not listed as Idle has its pane read first) or stalled
+on a quota or API error: the event goes as below,
 without `sentTo`. So does one whose line the session does not take, and it wakes the orchestrator.
 
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a

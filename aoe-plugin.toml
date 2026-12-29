@@ -8,10 +8,10 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 # runtime.worker: run the worker at all.
 # session.read: sessions.list, status and lifecycle events, projects.list, page bridge plugins.uiState.
 # session.message: type short messages into the orchestrator's and the work sessions' terminals
-#   (sessions.message.send).
+#   (sessions.message.send): the maintainer's answers, and PR notices for a session named on an item.
 # process.spawn, net: run gh (who is signed in, the quota left, each item's PR for the GitHub watch, which issues and PRs changed), git
 #   remote get-url to find each registered project's repository, and the aoe CLI to create the orchestrator's
-#   terminal session, to read a stopped session's last pane lines (stall alerts), and `aoe acp status` and
+#   terminal session, to read a session's last pane lines (stall alerts, and before a PR notice), and `aoe acp status` and
 #   `aoe acp history` to read a structured (ACP) session's recent notices instead.
 # fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
 #   result files in each work session's aoe artifact folder.

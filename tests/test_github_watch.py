@@ -145,7 +145,7 @@ class OwningSession(Watched):
         self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
         self.told = []
         self.w.send_line = lambda sid, message: self.told.append((sid, message))
-        self.listed[0]["status"] = "Idle"  # a running one has its pane read first
+        self.listed[0]["status"] = "Idle"  # any other has its pane read first
         self.assertTrue(self.run_("item.put", key="w1", news="S1").get("ok"))
         self.poll()
 
@@ -238,6 +238,8 @@ class OwningSession(Watched):
                 ("running, but its pane shows a prompt", lambda: self.running("waiting"), failed, False),
                 ("running, but its pane can't be read", lambda: self.running(None), failed, False),
                 ("running, but its pane is gone", lambda: self.running("stopped"), failed, False),
+                ("starting, its pane shows a prompt", lambda: self.running("waiting", "Starting"), failed, False),
+                ("stalled", session(stall={"kind": "quota"}), failed, False),
                 ("Stopped as last seen", session(lastStatus="Stopped"), failed, False),
                 ("Error as last seen", session(lastStatus="Error"), failed, False),
                 ("Stopped as listed now", lambda: self.listed[0].update(status="Stopped"), failed, False),
@@ -252,9 +254,9 @@ class OwningSession(Watched):
                 self.assertEqual((len(self.told), ev.get("sentTo")), (1, "S1") if sent else (0, None))
                 self.assertNotIn("member", ev["new"][0])
 
-    def running(self, pane):
-        """aoe lists S1 as Running; its pane, read afresh, shows `pane` (None: it can't be read)."""
-        self.listed[0].update(status="Running")
+    def running(self, pane, status="Running"):
+        """aoe lists S1 as `status`; its pane, read afresh, shows `pane` (None: it can't be read)."""
+        self.listed[0].update(status=status)
         self.w.run_aoe = lambda args, timeout=60: (
             (0, json.dumps({"status": pane}), "") if "capture" in args and pane else (1, "", "no pane"))
 

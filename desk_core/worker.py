@@ -510,16 +510,16 @@ class Worker:
 
     def awake(self, sid, row):
         """Whether a line of the desk's own may go to the session: aoe starts a stopped one again when it
-        gets a message, a snoozed one too, and one that is Waiting shows a prompt that the line would answer.
+        gets a message, a snoozed one too, one that is Waiting shows a prompt that the line would answer, and one
+        stalled on a quota or API error can't act on it.
         `row`: aoe's listing of it now; neither it nor the last status seen may say so."""
-        row = row or {}
-        said = {row.get("status"), (self.store.data["sessions"].get(sid) or {}).get("lastStatus")}
+        row, rec = row or {}, self.store.data["sessions"].get(sid) or {}
         return (bool(row.get("status")) and not any(row.get(f) for f in ("archived", "trashed", "snoozed"))
-                and not said & {"Stopped", "Error", "Waiting"})
+                and not rec.get("stall") and not {row.get("status"), rec.get("lastStatus")} & {"Stopped", "Error", "Waiting"})
 
     def pane_refuses(self, sid, row):
-        """aoe's status is up to a poll old: the pane of a running terminal session is read afresh."""
-        if (row or {}).get("status") != "Running":
+        """aoe's status is up to a poll old: unless it says Idle, a terminal session's pane is read afresh."""
+        if (row or {}).get("status") == "Idle":
             return False
         prof = self.profile_of(sid)
         return not self.is_acp(sid, prof) and self.pane_status(sid, prof) in (None, "waiting", "error", "stopped")
