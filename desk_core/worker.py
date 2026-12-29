@@ -12,6 +12,7 @@ order, so each store has a single writer; page clicks and commands take the same
 """
 import collections
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -502,6 +503,7 @@ class Worker:
         folder = self.session_dir(sid)
         if not s or folder is None:
             raise CommandError("the card's session is not one the desk tracks")
+        self.may_repeat(s)
         n = sum(f.endswith(".md") for f in folders.names(folder, "answers")) + 1
         path = folder / "answers" / f"{n}-{tag}.md"
         try:
@@ -1483,8 +1485,9 @@ class Worker:
         self.push()
 
     def watch_files(self, only=None):
-        """A result file a session wrote, new or rewritten since last told, is an event; a question
-        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at."""
+        """A result file a session wrote, new or with other content than last told (may_repeat), is an event; a question
+        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at. "files" keeps
+        [mtime, digest] of each; one that can't be read whole has no digest and goes by its mtime."""
         for sid, s in list(self.store.data["sessions"].items()):
             if only and not only(s):
                 continue
@@ -1497,12 +1500,27 @@ class Worker:
                     at = folders.stat(folder, path.name).st_mtime
                 except OSError:
                     continue
-                if s["files"].get(f.name) == at:
+                was = s["files"].get(f.name)
+                before, digest = was if isinstance(was, list) else (was, None)  # a number: from before the digests
+                if was == [at, digest]:
                     continue
-                s["files"][f.name] = at
+                try:
+                    got = hashlib.sha256(folders.read(folder, path.name, folders.JSON_MAX)).hexdigest()
+                except OSError:
+                    got = None
+                s["files"][f.name] = [at, got]
+                # written while the desk holds it as not working: it worked again, which a listing says late
+                working = s.get("lastStatus") in (None, WORKS)
+                if before == at or working and got and got == digest:
+                    continue
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
         for it in self.store.items.values():
             self.check_drafts(it)
+
+    @staticmethod
+    def may_repeat(s):
+        """The session goes on from what it asked: a file it writes from now is told, also with the content it had."""
+        s["files"] = {name: [was[0] if isinstance(was, list) else was, None] for name, was in (s.get("files") or {}).items()}
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
@@ -1515,11 +1533,14 @@ class Worker:
         if not s or s.get("lastStatus") == status:
             return
         turned = WORKS in (status, s.get("lastStatus"))
+        if status in ("Idle", "Waiting", "Stopped", "Error"):
+            self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
         s["lastStatus"] = status
         if self.refresh_session_state(sid):
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
+            self.may_repeat(s)  # the orchestrator may have answered it with no card
             it = self.store.items.get(s.get("key") or "")
             if it and (it.get("asks") or {}).get("session") == sid:
                 it.pop("asks")
@@ -1527,7 +1548,6 @@ class Worker:
             if turned:
                 self.push()
             return
-        self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
@@ -1979,6 +1999,13 @@ class Worker:
                 # the read at start failed, and an idle session says nothing more: try its history again
                 if st := self.acp_orch_status():
                     self.orch_status(st)
+            elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.overdue():
+                # its Idle may not have reached the desk, and an idle session says nothing more
+                if self.acp_orch_status() == "Idle" and self.orch.overdue():
+                    log("orchestrator: its history says Idle while the desk held it as Running; a message was due")
+                    # only the message: a background command may still run, so a session to replace waits for aoe's own Idle
+                    self.orch.host_status, self.orch.assumed = "Idle", False
+                    self.orch.nudge()
         self.forget_gone(sessions, listed_then)
         for sid, status, row in pending:
             self.session_status(sid, status, row)
