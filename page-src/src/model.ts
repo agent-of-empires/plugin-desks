@@ -193,7 +193,7 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
   const items = arr(p?.items).filter((it) => it && it.key);
   const out: Entry[] = [];
   for (const { name } of GROUPS) {
-    if (folded?.[name]) continue;
+    if (folded?.[name] && name !== "need") continue;
     const mine = items.filter((it) => groupOf(it) === name);
     if (name !== "wait") {
       out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
@@ -1356,45 +1356,6 @@ export function instructionsFile(p: Payload) {
   const two = (n: number) => String(n).padStart(2, "0");
   const time = isNaN(at.getTime()) ? "" : `-${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`;
   return `${desk}-instructions${shows === "before" ? `-before${time}` : ""}.md`;
-}
-
-export interface HomeData {
-  need: Item[];
-  /** answered: with the orchestrator */
-  sent: Item[];
-  late: Item[];
-  /** no open card, by stage */
-  stages: { id: string; label: string; items: Item[] }[];
-  /** these three are not in the in-progress count */
-  waiting: Item[];
-  queued: Item[];
-  parked: Item[];
-  done: Item[];
-  title: string;
-  line: string;
-}
-
-export function homeOf(p: Payload | null): HomeData {
-  const g = groups(p);
-  const sent = g.wait.filter((it) => it.state === "answered");
-  const rest = g.wait.filter((it) => it.state !== "answered");
-  const stages = subgroups(p)
-    .map((sg) => ({ ...sg, items: rest.filter((it) => (it.stage || "") === sg.id) }))
-    .filter((sg) => sg.items.length);
-  const parts = [g.late.length ? `${g.late.length} late` : "", sent.length ? `${sent.length} sent to the orchestrator` : "", rest.length ? `${rest.length} in progress` : ""].filter(Boolean);
-  const line = parts.length ? parts.join(", ").replace(/^./, (x) => x.toUpperCase()) + "." : "Nothing in progress.";
-  return {
-    need: g.need,
-    sent,
-    late: g.late,
-    stages,
-    waiting: g.waiting,
-    queued: g.queued,
-    parked: g.park,
-    done: g.done.slice(0, 5),
-    title: g.need.length ? `${n(g.need.length, "card")} need${g.need.length === 1 ? "s" : ""} you.` : "Nothing needs you.",
-    line,
-  };
 }
 
 /** The card a question asked now is about: the open one, else the last one the item had (none: the item). */

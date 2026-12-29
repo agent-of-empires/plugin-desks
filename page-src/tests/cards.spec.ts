@@ -53,7 +53,7 @@ for (const size of SIZES)
       // the next row opens, though w6 has waited longer; the answered item waits under In progress with Sent
       await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
       const nav = await toList(frame, phone);
-      await expect(nav.locator('[data-key="w1"] [data-chip]')).toHaveText("Sent");
+      await expect(nav.locator('[data-key="w1"] [data-job-status]')).toHaveText(/^Sent/);
       await nav.locator('[data-key="w1"]').click();
       const sent = card(frame).getByRole("region", { name: "Your answer" });
       await expect(sent.locator("[data-sent-answer]")).toHaveText(["PushPush now", "WhoYou", "Checksunit"]);
@@ -109,7 +109,7 @@ for (const size of SIZES)
       const { frame, errors } = await open(page, { ...o, link: "w1" });
       await loaded(frame);
       const nav = await toList(frame, phone);
-      await expect(nav.getByRole("region", { name: "Needs you" })).toBeVisible();
+      await expect(nav.getByRole("list", { name: "Needs you" })).toBeVisible();
       await expect(nav.getByRole("region", { name: "Desk conversation" })).toHaveCount(0);
       await expect(nav.getByRole("textbox")).toHaveCount(0);
       const w = await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth);
