@@ -900,6 +900,7 @@ class Status(Desk):
         self.assertEqual((self.o["session"], self.o["old"], self.o["briefed"], self.o["fails"]), (None, ["O1"], False, 1))
         self.assertEqual(self.o["failure"]["code"], "agent_auth")
         self.assertEqual(self.o["failure"]["reason"], "The orchestrator's agent is signed out.")
+        self.assertEqual(self.o["failure"]["hint"], "sign in to the agent, then Retry")
         self.assertNotEqual(self.o["status"], "idle")
         self.create = (0, "ID: O2", "")
         self.clock.tick(seconds=61)
