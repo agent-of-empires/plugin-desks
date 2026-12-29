@@ -33,6 +33,7 @@ import {
   LIST_MIN,
   listMax,
   noteOf,
+  factOf,
   linkOf,
   mediaName,
   MANAGE,
@@ -80,18 +81,18 @@ describe("groups", () => {
     expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
   });
 
-  it("lists a late promise under Needs you, and a row says what its item waits for", () => {
+  it("lists a late promise under Needs you, and a row has its status line, with since when for a wait", () => {
     const p = groupedPayload();
     const now = Date.now();
     const at = (h: number) => new Date(now + h * 3600_000).toISOString();
     const [a, b] = p.items!.filter((it) => it.group === "wait");
     Object.assign(a, { group: "late", due: { what: "Starts", at: at(-3), late: true } });
-    Object.assign(b, { waits: { for: "dana's review", since: at(-5) } });
+    Object.assign(b, { line: { of: "waits", text: "Waits for dana's review", at: at(-5) } });
     expect(entries(p).map((e) => e.group).slice(0, 4)).toEqual(["need", "need", "late", "wait"]);
     expect([dueText(a.due!.at, true), noteOf(b)]).toEqual(["3h late", "Waits for dana's review · 5h"]);
-    const said = (text: string) => noteOf({ ...b, asks: { text, session: "s1" } });
-    expect(["DONE-APPROVE2 d7b4418b", "SLOT-wait tests", "READY", "NEED-rust-slot: 40 min"].map(said)).toEqual(Array(4).fill(noteOf(b))); // for the orchestrator
-    expect(said("NEED-push which branch?")).toBe("Asks: NEED-push which branch?");
+    // a typed note where no fact speaks; a stage is beside the row already
+    expect([noteOf({ ...b, line: { of: "note", text: "Plan ready" } }), noteOf({ ...b, line: { of: "stage", text: "Build" } })]).toEqual(["Plan ready", ""]);
+    expect([factOf({ ...b, line: { of: "pr", text: "PR #4 · The desk: fix CI" } }), factOf({ ...b, line: { of: "note", text: "x" } })]).toEqual([true, false]);
     expect([homeOf(p).late.map((x) => x.key), homeOf(p).line]).toEqual([[a.key], "1 late, 1 in progress."]);
   });
 

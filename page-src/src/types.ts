@@ -207,6 +207,8 @@ export interface Item {
   /** what it waits for; `old`: longer than it should */
   waits?: { for: string; since: string; old?: boolean };
   result?: string;
+  /** its one status, from what the desk knows (status_line in state.py); absent once it ended */
+  line?: { of: "answer" | "card" | "asks" | "pr" | "session" | "waits" | "note" | "idle" | "stage" | "none"; text: string; at?: string };
   updatedAt?: string;
   /** how long its answer still waits before the orchestrator hears of it, in ms when this came */
   holdMs?: number;

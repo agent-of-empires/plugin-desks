@@ -54,10 +54,17 @@ export const offOf = (p: unknown): DeskOffBody | null =>
 /** What the item's session asks, if the line it stopped with is a question (is_question in state.py). */
 export const asksOf = (it: Item) => (it.asks && /^(PLAN-|QUESTION|NEED-(?!(\S*-)?slot\b))/.test(it.asks.text) ? it.asks : undefined);
 
-/** An item's note in a list: what its session asks, else what it waits for, else the desk's note
- *  (asks_note and waits_note in state.py). */
-export const noteOf = (it: Item) =>
-  asksOf(it) ? `Asks: ${it.asks!.text}` : it.waits ? `Waits for ${it.waits.for} · ${age(it.waits.since)}` : it.note || "";
+/** An item's note in a list: its status line (status_line in state.py), but for "Answer sent", which the row says
+ *  with its answer, and a stage, which it has beside. An ended item has its note. */
+export const noteOf = (it: Item) => {
+  const l = it.line;
+  if (!l) return it.note || "";
+  if (l.of === "answer" || l.of === "stage" || l.of === "none") return "";
+  return l.at && (l.of === "waits" || l.of === "session" || l.of === "idle") ? `${l.text} · ${age(l.at)}` : l.text;
+};
+
+/** Whether the line comes from what the desk knows: a typed stage beside it could say otherwise. */
+export const factOf = (it: Item) => !!it.line && !["note", "stage", "none"].includes(it.line.of);
 
 export const when = (iso?: string | null) => {
   const d = new Date(iso || "");
