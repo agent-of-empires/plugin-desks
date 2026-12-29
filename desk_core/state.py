@@ -197,7 +197,7 @@ def summary(it, short=SHORT, desk=None, sessions=None):
     if it.get("state") not in ENDED:
         said = status_line(it, sessions, {s[0]: s[1] for s in desk.stages} if desk else None)
         # typed text the row already has (its note, its stage) is not sent twice
-        if said["of"] not in ("note", "stage", "none") and said["text"] != it.get("note"):
+        if said["of"] not in ("note", "stage", "none") and (said["of"] != "card" or said["text"] != it.get("note")):
             out["line"] = {**said, "text": clip(said["text"], LINE_MAX)}
     return out
 

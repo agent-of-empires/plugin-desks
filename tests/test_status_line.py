@@ -67,6 +67,8 @@ class StatusLine(Case):
         self.run_("item.put", key="w1", waits={"for": "dana's review", "on": "people"})
         self.assertEqual(self.line(), ("waits", "Waits for dana's review"))
         self.assertIn("Waits for dana's review, ", self.row()["aside"])
+        self.it["note"] = "Waits for dana's review"  # the page still needs the line, for its age and colour
+        self.assertEqual(state.summary(self.it, sessions=self.w.store.data["sessions"])["line"]["of"], "waits")
 
     def test_a_session_that_shows_a_prompt_is_not_idle(self):
         self.w.session_status("S1", "Waiting")
