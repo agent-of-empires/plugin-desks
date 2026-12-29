@@ -374,7 +374,7 @@ Each desk has the same 14:
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.choices` | What a session can start with: aoe's profiles and the agents installed here; with `agent`, that agent's models. The setup's questions offer these. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
-| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. |
+| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
@@ -463,8 +463,8 @@ listings, long files in parts) and to read the brief once.
   doesn't tell the desk which sessions are sandboxed, and in a sandbox there are no desk commands.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
-  changed in your projects' repositories, else every 2 hours. An answer and a
-  session's question file wake it at once. Each message makes it read its whole conversation again, so what
+  changed in your projects' repositories, else every 2 hours. An answer, a
+  session's question file and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
   a session that went Idle without saying why, changed issues and PRs. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
@@ -488,10 +488,12 @@ listings, long files in parts) and to read the brief once.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed. They start folded under a line that counts them, names the PR and says how many you edited or skipped.
+  What gets posted is a file the desk writes with your answer: your edits in, skipped replies out.
 - **A drafted review on one card**: a review session's text and inline comments for a PR show the
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
-  commits after the one reviewed.
+  commits after the one reviewed, and says so when the session rewrote the draft after the card. A card can ask questions
+  beside the draft: the verdict is then the first of them.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.
