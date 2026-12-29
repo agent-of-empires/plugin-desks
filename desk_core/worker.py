@@ -469,12 +469,11 @@ class Worker:
 
     def awake(self, sid, row):
         """Whether a line of the desk's own may go to the session: aoe starts a stopped one again when it
-        gets a message. `row`: aoe's listing of it now, which holds no live status of a structured one."""
-        known = {(self.store.data["sessions"].get(sid) or {}).get("lastStatus")}
-        if not self.structured_row(sid, self.store.data["orch"]):
-            known.add((row or {}).get("status"))
-        known.discard(None)
-        return bool(row) and bool(known) and not known & {"Stopped", "Error"}
+        gets a message. `row`: aoe's listing of it now; neither it nor the last status seen may say so."""
+        row = row or {}
+        said = {row.get("status"), (self.store.data["sessions"].get(sid) or {}).get("lastStatus")}
+        return (bool(row.get("status")) and not (row.get("archived") or row.get("trashed"))
+                and not said & {"Stopped", "Error"})
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""

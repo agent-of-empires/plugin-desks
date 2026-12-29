@@ -234,6 +234,7 @@ class OwningSession(Watched):
                 ("Error as last seen", session(lastStatus="Error"), failed, False),
                 ("Stopped as listed now", lambda: self.listed[0].update(status="Stopped"), failed, False),
                 ("not listed", self.listed.clear, failed, False),
+                ("listed with no status", lambda: self.listed[0].pop("status"), failed, False),
                 ("someone else's PR", theirs, failed, False)):
             with self.subTest(name):
                 self.setUp()
@@ -241,6 +242,7 @@ class OwningSession(Watched):
                     change()
                 (ev,) = self.news(**news)
                 self.assertEqual((len(self.told), ev.get("sentTo")), (1, "S1") if sent else (0, None))
+                self.assertNotIn("member", ev["new"][0])
 
     def test_news_names_a_session_of_the_item(self):
         self.assertFalse(self.run_("item.put", key="w1", news="S9").get("ok"))

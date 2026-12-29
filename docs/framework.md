@@ -189,6 +189,7 @@ comment, failed CI and a conflict: one typed line in the desk's words with the P
 orchestrator gets the same entries as a `github` event with `sentTo`, with a later message (a change request still wakes
 it). Nothing is sent on a parked item, or to a session that is Stopped or Error (aoe would start it again): the event goes
 as below, without `sentTo`. So does one whose line the session does not take, and it wakes the orchestrator.
+
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next

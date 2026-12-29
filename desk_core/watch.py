@@ -254,7 +254,8 @@ def owner(w, it, repo, n, st):
     """The session that hears of the PR itself: the one the orchestrator named on the item ("news"),
     for the item's own PR when the maintainer opened it and the item is not parked; else None."""
     s = w.store.data["sessions"].get(it.get("news")) or {}
-    if it.get("parked") or not st.get("mine") or st.get("state") != "open" or follows(it)[0] != (repo, n):
+    own = (it.get("repo"), it.get("pr")) == (repo, n)  # not one of otherPrs, also while the item has no "pr"
+    if it.get("parked") or not st.get("mine") or st.get("state") != "open" or not own:
         return None
     return s["session"] if s.get("key") == it["key"] and w.session_is_live(s) else None
 
@@ -297,6 +298,7 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
 
 def fenced(x):
     """A new thing as the orchestrator gets it: a review's or comment's body under "untrusted"."""
+    x = {k: v for k, v in x.items() if k != "member"}  # only theirs() reads it
     if "text" not in x or x["what"] not in ("review", "comment", "review_comment"):
         return x
     return {**{k: v for k, v in x.items() if k != "text"}, "untrusted": {"text": x["text"]}}
