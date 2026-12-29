@@ -268,17 +268,6 @@ class Act(Shown):
         out = by_terminal(self.host, {"method": method, "desk": "build", **p})
         return out.get("error") or out
 
-    def test_the_look_for_new_work_is_set_on_the_desk_in_the_terminal_too(self):
-        def rows():
-            return [r for s in self.view(desk="build", key="desk")["sections"] for r in s["rows"]]
-        self.assertIn("[ Look for new work: on ]", [r["text"] for r in rows()])
-        self.act("look.set", repos="acme/*")
-        self.assertIn("Repositories to watch: acme/*", [r["text"] for r in rows()])
-        self.assertIn("[ Watch all repositories ]", [r["text"] for r in rows()])
-        self.act("look.set", on=False)
-        self.assertFalse(self.w.store.data["newWork"])
-        self.assertIn("[ Look for new work: off ]", [r["text"] for r in rows()])
-
     def test_an_answer_is_kept_with_where_it_came_from_and_undone(self):
         it = self.w.store.items[self.key]
         self.assertEqual(self.act(key=self.key, card=1, button="Start", text="Small", origin="dashboard"), {"ok": True})

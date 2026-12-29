@@ -78,11 +78,6 @@ that is no project, a label on a watched PR, a duty by the clock). When no repos
 be read it goes out every time. A start, a resume and the first look always send it. The code never
 picks work: it says what changed.
 
-The maintainer sets two things per desk (`look.set {on?, repos?}`, from the page or the terminal view).
-`newWork` off: no look, no refresh message (also on a start or a resume) and no `changed` or `loose_prs`
-event; everything else wakes the desk as before. `watchRepos` (`owner/repo` or `owner/*`, case ignored;
-empty: all) narrows the repositories above; the GitHub watch of an item's PRs is not narrowed.
-
 **Orchestrator lifecycle.** Created with `aoe add` (`--no-sandbox`, terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
@@ -220,8 +215,8 @@ The desk merges nothing.
 
 **The status line.** (`desk_core.state.status_line`) The overview, the rows of the page and of the terminal view and
 the card header show one line for an item that has not ended, the first of: its answer not read yet, its open card, its
-session's question, what somebody has to do on its PR, a session working, stopped or in error, what it waits for, its
-`note`, a session idle, its stage. Typed text is never shown over a fact, and there is no override of one. A row has
+session's question, what it waits for, what somebody has to do on its PR, a session working, stopped or in error, its
+`note`, a session idle (not one that shows a prompt), its stage. Typed text is never shown over a fact, and there is no override of one. A row has
 the stage beside the line only when the line is typed text.
 
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =

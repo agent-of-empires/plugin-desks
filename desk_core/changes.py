@@ -79,9 +79,7 @@ CHANGES = [
     (54, """\
 - {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
     (55, """\
-- The maintainer can turn "Look for new work" off for a desk, or list the repositories it watches. Off: no "Desk refresh" and no changed or loose_prs events, so give a duty by the clock a "due" on an item. A list: those events come from its repositories only. The PRs of your items are watched as before.""", None),
-    (56, """\
-- A row now shows one status line the desk works out: a card, an answer, a session's question, what a PR needs, a session working or stopped, a wait, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
+- A row now shows one status line the desk works out: a card, an answer, a session's question, a wait, what a PR needs, a session working or stopped, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

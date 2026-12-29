@@ -1211,11 +1211,6 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "notify") {
             if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
-          } else if (k === "look") {
-            const sent = JSON.parse(b.state || "{}") as { on?: boolean; repos?: string };
-            const has = p.ctx?.look;
-            const done = sent.on === undefined ? has?.repos.join(" ") === sent.repos : has?.on === sent.on;
-            if (said(k) || old || done) delete busy[k];
           } else if (k === "orch") {
             const own = (p.ctx?.orchSession?.own ?? {}) as Record<string, string | undefined>;
             let saved: Record<string, string>;

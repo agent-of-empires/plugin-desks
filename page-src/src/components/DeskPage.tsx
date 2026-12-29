@@ -17,30 +17,10 @@ import { OrchButton } from "./OrchButton";
 import { useRename } from "./Rename";
 import { LABEL, MORE, Row } from "./Row";
 import { StatusDot } from "./Status";
-import { Button, FIELD, Msg } from "./ui";
+import { Button, Msg } from "./ui";
 import { useUnsent } from "../useUnsent";
 
 const LINE = "border-surface-700/70";
-
-function Switch({ label, on, disabled, onClick }: { label: string; on: boolean; disabled: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={clsx(
-        "relative h-[22px] w-9 flex-none cursor-pointer rounded-full transition-colors after:absolute after:-inset-3 disabled:cursor-default disabled:opacity-60 phone:h-[26px] phone:w-11",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
-        on ? "bg-brand-500" : "bg-surface-600",
-      )}
-    >
-      <span className={clsx("absolute top-[3px] size-4 rounded-full bg-white phone:size-5", on ? "right-[3px]" : "left-[3px]")} />
-    </button>
-  );
-}
 
 /** Whether each new card on the desk sends a notification. */
 function Notifications({ d, p }: { d: Desk; p: Payload }) {
@@ -54,69 +34,23 @@ function Notifications({ d, p }: { d: Desk; p: Payload }) {
         label="Notifications"
         more={only ? <span className="text-status-warning">This aoe shows them on the dashboard only. Update aoe to get them on your phone.</span> : on ? "New cards, on your phone, once push notifications are on in aoe's settings" : "New cards, on your phone"}
         end={
-          <Switch label="Notifications about new cards, on your phone" on={on} disabled={d.ro || !d.s.connected || !!sent} onClick={() => void d.setNotify(!on)} />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label="Notifications about new cards, on your phone"
+            disabled={d.ro || !d.s.connected || !!sent}
+            onClick={() => void d.setNotify(!on)}
+            className={clsx(
+              "relative h-[22px] w-9 flex-none cursor-pointer rounded-full transition-colors after:absolute after:-inset-3 disabled:cursor-default disabled:opacity-60 phone:h-[26px] phone:w-11",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
+              on ? "bg-brand-500" : "bg-surface-600",
+            )}
+          >
+            <span className={clsx("absolute top-[3px] size-4 rounded-full bg-white phone:size-5", on ? "right-[3px]" : "left-[3px]")} />
+          </button>
         }
       />
-      {msg && <Msg className="pb-2">{msg}</Msg>}
-    </div>
-  );
-}
-
-/** Whether the desk looks for new work, and in which repositories. */
-function Look({ d, p }: { d: Desk; p: Payload }) {
-  const look = p.ctx!.look!;
-  const sent = d.s.busy.look;
-  const on = (sent && (JSON.parse(sent.state || "{}") as { on?: boolean }).on) ?? look.on;
-  const msg = d.s.msgs.look || p.ctx?.msgs?.look;
-  const saved = look.repos.join(" ");
-  // what is typed; undefined while the box is closed
-  const [text, setText] = useState<string>();
-  const off = d.ro || !d.s.connected || !!sent;
-  useUnsent(text !== undefined && text !== saved);
-  const save = () => {
-    if (off || text === undefined) return;
-    const repos = [...new Set(text.split(/[\s,]+/).filter(Boolean))].join(" ");
-    void d.setLook({ repos });
-    setText(undefined);
-  };
-  return (
-    <div data-look>
-      <Row
-        label="Look for new work"
-        more={on ? "New and changed issues and PRs reach the orchestrator" : "No refresh. A duty by the clock needs a due time on an item"}
-        end={<Switch label="Look for new work" on={on} disabled={off} onClick={() => void d.setLook({ on: !on })} />}
-      />
-      {on && (
-        <Row
-          label="Repositories to watch"
-          more={saved || "All the desk's repositories"}
-          open={text !== undefined}
-          disabled={d.ro}
-          onClick={() => setText(text === undefined ? saved : undefined)}
-        />
-      )}
-      {on && text !== undefined && (
-        // Ctrl/Cmd+Enter in here is not for the open card's button
-        <div className="grid gap-2 pb-3" onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
-          <input
-            value={text}
-            aria-label="Repositories to watch"
-            placeholder="owner/repo owner/*"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) save();
-              else if (e.key === "Escape") setText(undefined);
-            }}
-            className={`${FIELD} h-8 min-h-0! tap:h-11`}
-          />
-          <span className="flex gap-2">
-            <Button small main disabled={off || text === saved} onClick={save}>
-              Save
-            </Button>
-            <Button small onClick={() => setText(undefined)}>Cancel</Button>
-          </span>
-        </div>
-      )}
       {msg && <Msg className="pb-2">{msg}</Msg>}
     </div>
   );
@@ -393,7 +327,6 @@ export function DeskPage({ d }: { d: Desk }) {
                 <Row label="When they come" more="Together, on the clock, or right away" end={<Every key={desk} d={d} desk={desk} value={p.ctx.every} all={p.ctx.everyAll} />} />
               )}
               {p.ctx?.orchSession && !p.ctx.setup && <Orchestrator d={d} p={p} />}
-              {p.ctx?.look && !p.ctx.setup && <Look d={d} p={p} />}
               <Row label="Instructions" onClick={() => d.dispatch({ type: "page", page: "instructions" })} />
               {deskRow(d.s)?.own && (
                 <div>

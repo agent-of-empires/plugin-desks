@@ -16,22 +16,11 @@ ROWS = 50  # the issues and PRs read of one repository, the last updated first
 TOLD_MAX = 20  # of them in one event
 
 
-def listed(w, repo):
-    """Whether the maintainer's list of repositories to watch has this one; an empty list has all."""
-    want, r = [x.lower() for x in w.store.data["watchRepos"]], repo.lower()
-    return not want or any(r == x or x.endswith("/*") and r.startswith(x[:-1]) for x in want)
-
-
-def known(w, items):
-    """The repositories the look reads, by their lower-case name: the projects' and these items', those listed."""
-    return {r.lower(): r for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in items)] if r and listed(w, r)}
-
-
 def due(w):
     """One look: whether the refresh message goes out, now (True) or, for what changed, with the next message
     ("wait"). When nothing could be read it does, as before this look existed."""
     st, live = w.store.data["look"], [it for it in w.store.items.values() if it.get("state") not in ENDED]
-    repos = known(w, live)
+    repos = {r.lower(): r for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in live)] if r}
     # the watch tells what is new on these
     watched = {(repo.lower(), n) for it in live for repo, n in follows(it)}
     seen = st["repos"] = {k: v for k, v in (st.get("repos") or {}).items() if k in repos}
@@ -68,7 +57,7 @@ def read_loose(w):
     items = list(w.store.items.values())
     if low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
         return
-    repos = known(w, items)
+    repos = {r.lower() for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in items)] if r}
     q = json.dumps(f"is:pr is:open archived:false sort:updated author:{w.maintainer}")
     try:
         rows = w.gh.graphql(f"query{{search(type:ISSUE,first:100,query:{q}){{nodes{{... on PullRequest"

@@ -462,24 +462,6 @@ describe("the desk", () => {
     expect([box.getAttribute("aria-checked"), box.disabled]).toEqual(["true", true]);
   });
 
-  it("the look for new work is turned off, and its repositories saved", async () => {
-    const data = deskPayload();
-    const t = await setup(data);
-    const panel = await deskPage(t.user);
-    await t.user.click(panel.getByRole("button", { name: /^Repositories to watch/ }));
-    await t.user.type(panel.getByRole("textbox", { name: "Repositories to watch" }), "acme/*, a/b{Enter}");
-    expect(sent(t.calls, "look.set")).toEqual([{ repos: "acme/* a/b" }]);
-  });
-
-  it("the look for new work switch sends look.set", async () => {
-    const t = await setup(deskPayload());
-    const box = (await deskPage(t.user)).getByRole("switch", { name: "Look for new work" });
-    expect(box.getAttribute("aria-checked")).toBe("true");
-    await t.user.click(box);
-    expect(sent(t.calls, "look.set")).toEqual([{ on: false }]);
-    expect(box.getAttribute("aria-checked")).toBe("false");
-  });
-
   type Session = NonNullable<NonNullable<Payload["ctx"]>["orchSession"]>;
   /** The desk's page with its orchestrator's session as given; `again` is a change that was saved elsewhere. */
   const orchestrator = async (is: Partial<Session>, choices: Partial<Choices> = {}) => {

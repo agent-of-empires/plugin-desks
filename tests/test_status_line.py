@@ -61,6 +61,17 @@ class StatusLine(Case):
         self.it["note"] = None
         self.assertEqual(self.line(), ("stage", "Building"))
 
+    def test_a_wait_outranks_the_pr_job_and_a_stopped_session(self):
+        self.it["watch"] = red()
+        self.w.session_status("S1", "Stopped")
+        self.run_("item.put", key="w1", waits={"for": "dana's review", "on": "people"})
+        self.assertEqual(self.line(), ("waits", "Waits for dana's review"))
+        self.assertIn("Waits for dana's review, ", self.row()["aside"])
+
+    def test_a_session_that_shows_a_prompt_is_not_idle(self):
+        self.w.session_status("S1", "Waiting")
+        self.assertEqual(self.line(), ("stage", "Building"))
+
     def test_an_ended_item_has_no_line(self):
         self.run_("item.end", key="w1", **{"as": "done", "why": "merged"})
         self.assertNotIn("line", state.summary(self.item()))

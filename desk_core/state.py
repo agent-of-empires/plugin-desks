@@ -107,8 +107,8 @@ def card_ask(it):
 
 def status_line(it, sessions=None, labels=None):
     """The one status of an item that has not ended, from what the desk knows of it: {of, text, at?}, the first of
-    these that says something. Typed text (`note`, `stage`) is shown only where no fact does; an idle session ranks
-    under the note and over the stage. `of` tells the views which it is; "at" is since when."""
+    these that says something. A wait ranks over the PR job and the sessions, with its age. Typed text (`note`, `stage`)
+    is shown only where no fact does; an idle session ranks under the note and over the stage. `of` tells the views which it is; "at" is since when."""
     def line(of, text, at=None):
         return {"of": of, "text": text, **({"at": at} if at else {})}
     if it.get("state") == "answered":
@@ -117,6 +117,8 @@ def status_line(it, sessions=None, labels=None):
         return line("card", card_ask(it), it["card"].get("at"))
     if asks_note(it):
         return line("asks", asks_note(it), it["asks"].get("at"))
+    if it.get("waits"):
+        return line("waits", waits_note(it), it["waits"].get("since"))
     if job := pr_job(it):
         return line("pr", job)
     mine = {sid: s for sid, s in (sessions or {}).items() if s.get("key") == it.get("key") and session_state(s) != "archived"}
@@ -125,11 +127,9 @@ def status_line(it, sessions=None, labels=None):
     s = mine.get(it.get("session")) or next(iter(mine.values()), {})
     if s.get("lastStatus") in ("Stopped", "Error"):
         return line("session", "Session stopped" if s["lastStatus"] == "Stopped" else "Session in error", s.get("statusAt"))
-    if it.get("waits"):
-        return line("waits", waits_note(it), it["waits"].get("since"))
     if it.get("note"):
         return line("note", it["note"], it.get("stageAt"))
-    if s.get("lastStatus") in ("Idle", "Waiting"):
+    if s.get("lastStatus") == "Idle":  # not Waiting: that one shows a prompt
         return line("idle", "Session idle", s.get("statusAt"))
     stage = str(it.get("stage") or "")
     if stage:

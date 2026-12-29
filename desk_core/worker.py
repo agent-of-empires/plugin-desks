@@ -52,8 +52,6 @@ DEFAULT_PROFILE_RETRY = 300  # seconds before aoe is asked again for a default p
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
-WATCH_ENTRY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/(\*|[A-Za-z0-9._-]+)")  # an entry of the repositories to watch
-WATCH_MAX = 50
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
 # a question from the page: how long, and how the orchestrator answers it (the event carries it)
@@ -63,7 +61,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASK_TITLE = 80
 ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "look.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -673,8 +671,6 @@ class Worker:
             self.set_paused(params)
         elif method == "notify.set":
             self.set_notify(params)
-        elif method == "look.set":
-            self.set_look(params)
         elif method == "orch.set":
             self.set_orch_settings(params)
         elif method == "folds.set":
@@ -1250,8 +1246,7 @@ class Worker:
         log("desk paused" if want else "desk resumed: one catch-up refresh")
         if not want:
             self.orch.waited()
-            self.orch.note("The maintainer paused the desk for a while and resumed it"
-                           + ("; this refresh catches up." if self.store.data["newWork"] else "."))
+            self.orch.note("The maintainer paused the desk for a while and resumed it; this refresh catches up.")
         self.save()
         self.push()
         if not want:
@@ -1268,31 +1263,6 @@ class Worker:
         elif isinstance(on, bool):
             self.store.data["notify"] = on
             self.save()
-        self.push()
-
-    def set_look(self, params):
-        """What the desk looks at for new work: `on`, whether it looks at all, and `repos`, the repositories
-        it covers, as one text or a list; empty: all it knows."""
-        on, repos = params.get("on"), params.get("repos")
-        if not by_hand(params):
-            self.msg("look", not_signed_in(params, "Change what the desk looks at"))
-            return self.push()
-        if repos is not None:
-            if isinstance(repos, str):
-                repos = [x for x in re.split(r"[\s,]+", repos) if x]
-            if not isinstance(repos, list) or len(repos) > WATCH_MAX or not all(isinstance(x, str) and WATCH_ENTRY.fullmatch(x) for x in repos):
-                self.msg("look", f"Not changed: the repositories are owner/repo or owner/*, at most {WATCH_MAX}.")
-                return self.push()
-            self.store.data["watchRepos"] = list(dict.fromkeys(repos))
-        if isinstance(on, bool) and on != self.store.data["newWork"]:
-            self.store.data["newWork"] = on
-            if not on:  # what it saw goes: turned on again it looks afresh, with no burst of changes
-                for k in ("repos", "told"):
-                    self.store.data["look"].pop(k, None)
-                self.orch.st["pendingRefresh"] = False
-            log(f"look for new work: {'on' if on else 'off'}")
-        self.msgs.pop("look", None)
-        self.save()
         self.push()
 
     def set_orch_settings(self, params):
@@ -1368,7 +1338,7 @@ class Worker:
         global_orch, effective_orch, active_orch = orch_settings(self.settings), self.effective_orch_settings(), self.active_orch_settings()
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "notify": data["notify"], "look": {"on": data["newWork"], "repos": data["watchRepos"]}, "every": data["every"], "everyAll": self.host.phone.all, "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "every": data["every"], "everyAll": self.host.phone.all, "aside": bool(data.get("aside")),
                "orchSession": {"own": orch_overrides(data.get("orchestrator")),
                                "global": {k: (global_orch.get(k) or "") for k in DESK_ORCH_FIELDS},
                                "running": active_orch is not None,
@@ -1740,9 +1710,7 @@ class Worker:
         if self.orch_seen_status in ("Idle", "Waiting", "Error"):
             self.check_stall(self.store.data["orch"]["session"], orch=True)
         self.prune()
-        if not self.setting_up() and not self.store.data["newWork"]:
-            self.orch.nudge()  # what else waits for it still goes
-        elif not self.setting_up():
+        if not self.setting_up():
             look.read_loose(self)
             go = look.due(self)
             if go or not quiet:
@@ -1755,10 +1723,7 @@ class Worker:
 
     def loose_prs(self):
         """The maintainer's open PRs that no live item names (look.py)."""
-        if not self.store.data["newWork"]:
-            return []
-        rows = look.not_named(self, self.store.data["look"].get("loose") or {})
-        return [look.loose_line(x) for x in rows if look.listed(self, x["repo"])]
+        return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""

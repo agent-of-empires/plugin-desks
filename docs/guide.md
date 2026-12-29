@@ -490,8 +490,6 @@ listings, long files in parts) and to read the brief once.
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
   commits after the one reviewed.
-- **What it looks at**: on the desk's page and in the terminal view, *Look for new work* (on by default) and *Repositories to watch*
-  (`owner/repo` or `owner/*`; empty: all). Off, the desk is not woken to find work; answers, its sessions and its items' PRs still wake it.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.

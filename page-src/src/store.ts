@@ -96,8 +96,6 @@ export interface DeskStore {
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
-  /** turns the look for new work on or off, or sets its repositories */
-  setLook(change: { on?: boolean; repos?: string }): Promise<void>;
   /** This desk's changed orchestrator agent/model overrides; omitted fields stay as saved, blank clears.
    *  `base` is the saved pair they were based on, so the worker can refuse a stale confirmation. Resolves with the
    *  overrides the desk has once the save has settled. */
@@ -732,21 +730,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return;
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
-    },
-    async setLook(change) {
-      const { desk } = state;
-      const key = "look";
-      if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now(), state: JSON.stringify(change) } });
-      try {
-        await act("look.set", change);
-      } catch (e) {
-        dispatch({ type: "busy", key, busy: null, desk });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
-        return;
-      }
-      await follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
     },
     async readChoices(q) {
       const none: Choices = { agents: "failed", models: "failed", gone: {}, reading: false };
