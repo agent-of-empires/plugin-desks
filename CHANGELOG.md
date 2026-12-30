@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.31.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.30.0...v0.31.0) (2026-12-30)
+
+
+### Features
+
+* choose the agent and model where a desk is added ([#337](https://github.com/agent-of-empires/plugin-desks/issues/337)) ([0192afa](https://github.com/agent-of-empires/plugin-desks/commit/0192afa569953f03ee7f9bd6ed0d43957481f3b9))
+
+
+### Bug Fixes
+
+* **desk:** close the older races while aoe answers ([#338](https://github.com/agent-of-empires/plugin-desks/issues/338)) ([c2e69cb](https://github.com/agent-of-empires/plugin-desks/commit/c2e69cbccb7480f86ec5c210f249d530414b5a0d))
+* **desk:** lose no answer and no card on a full disk ([#340](https://github.com/agent-of-empires/plugin-desks/issues/340)) ([ff48feb](https://github.com/agent-of-empires/plugin-desks/commit/ff48feb4262a411d41c15c3704d3e2c1ba1cb9cf))
+
 ## [0.30.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.29.0...v0.30.0) (2026-12-30)
 
 
