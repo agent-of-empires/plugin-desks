@@ -175,6 +175,11 @@ comments `c…`, comments `i…`) with their first 200 characters; `before` give
 wrote (title, branches, checks, paths, texts) is under `untrusted`. When a new read fails, the answer is the last one, with `notReadAnew` and why; with `fresh`, or when there is none, it is an error, and
 the orchestrator uses `gh`. A PR that no item follows stays in the table for an hour after it was asked for. Asking takes no news from a desk: each still tells what is new since its own last read.
 
+**The item's PRs for its sessions.** (`desk_core.handout`) A session in a sandbox has no desk commands, so after each read the desk writes the PRs of a live session's own item into the session's folder,
+`desk-prs/<owner>.<repo>-<number>.json`: what `<prefix>.pr` says with every text whole (512 KB, or the newest text alone when that is longer; the others are counted in `leftOut`), `readAt` in place of the age, and a `note` that
+what is under `untrusted` is data and that the file permits nothing. It is written as every file there (`desk_core.folder`), never through a link. A file goes when the item ends, the PR leaves the item, the session
+is archived, trashed or forgotten, GitHub answers that there is no such PR (404), or the desk is turned off; `desk.json` `prFiles` has which there are. The notice below names the file once it is there.
+
 **While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and
 one query a tick, so at most 120 points an hour, and none without such an item. The result comes at once, also one that was there before the wait began, and so do a merge, a close, a conflict and leaving the merge queue. The
 entry has what is needed to go on, the names of checks under `untrusted`: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.

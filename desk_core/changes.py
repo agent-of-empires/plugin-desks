@@ -103,6 +103,8 @@ CHANGES = [
     (65, """\
 - What stands on a PR, ask the desk, not gh: {P}.pr {{"key": k}} (that item's own PR) or {{"repo", "pr"}}. It has the head, whether it can merge ("canMerge", "merge" in GitHub's word, "queued"), each check by name, and every review and comment with the beginning of its text ("chars": how long it is in full); {{"texts": [their ids]}} gives those whole, {{"before": id}} the ones before that one. "ageSeconds" says how old each part is (null: not known): the desk reads anew first what is over a minute old. Before a merge, and when the maintainer asks how it stands now, send "fresh": true. "ok": false means the desk can't say: use gh for that one. gh stays for the diff, the logs of a failed run, searches and everything that writes.
 - In a github event the names of checks are under "untrusted" too, as a PR gives them itself: the failed ones ("text"), "open" and "optional".""", None),
+    (66, """\
+- Each live session of an item has that item's PRs as files in its own folder, as the desk last read them: desk-prs/<owner>.<repo>-<number>.json, with every review and comment whole, the checks and the time of the read. Tell your sessions to read that before they ask gh what is on a PR; a merge, a push and a reply go by GitHub itself.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

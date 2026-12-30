@@ -27,6 +27,7 @@ from .dream import Dreams
 from .fields import shown
 from .find import Finder, linked, opened
 from .gh import Gh
+from .handout import Handout
 from .labels import SHOWN as LABELS_SHOWN, Labels
 from .orchestrator import archive_argv
 from .phone import Phone
@@ -138,6 +139,7 @@ class Host:
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.seal = Seal(self.root)
         self.prs = Prs(self)
+        self.handout = Handout(self)
         self.broadcast = Broadcast(self)
         self.attachments = Attachments(self)
         self.labels = Labels(self)
@@ -513,7 +515,9 @@ class Host:
         for did in list(self.workers):
             if did not in want:
                 log(f"{did}: turned off")
-                del self.workers[did]  # what it has under way ends, and is saved
+                w = self.workers.pop(did)  # what it has under way ends, and is saved
+                with as_desk(did):
+                    self.handout.clear(w)
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
@@ -888,6 +892,7 @@ class Host:
                     read(self)
                 except Exception as e:  # the desks' own tick goes on
                     log(f"{read.__name__}: {type(e).__name__}: {e}")
+            self.each(self.handout.tick, "PR files")
             self.each(lambda w: w.tick(), "tick")
             self.dreaming("tick")
             self.attachments.sweep()
