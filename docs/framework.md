@@ -429,7 +429,8 @@ line stands in them, the GitHub watch hands what others wrote on the maintainer'
 answers, never both (`turn`: they alternate): `{type: "dream", do, reviews: [{n, pr, cut?, untrusted: {by, text}}], discarded}`. The answer names the texts by number and gives
 new `lines` alone; `added` puts them under `dream.REVIEWS`, below the line `dream.WINS`. `dream.asked` holds the records themselves, and the card takes words, author, link and date from there: what the
 orchestrator read, also when a comment changed since. Once a desk is set up, only that goal proposes the line: any other `instructions.put`, and every night, is refused with it. `used` holds the comments that led to a suggestion, `heard` when
-it last asked about reviews. `forget` drops the texts when the line goes, `switched` when the switch is touched.
+it last asked about reviews, `me` the GitHub login whose pull requests they are from. `forget` drops the texts when the line goes, `whose` when another login is signed in, and `switched` when the
+switch is touched, also for a desk that is off or removed.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
 `desk.json.unreadable-<time>`, as one that does not parse is.

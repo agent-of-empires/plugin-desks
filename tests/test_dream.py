@@ -295,12 +295,12 @@ class Night(Desks):
         self.w.cfg["maintainer"] = "nate"
         self.w.store.data["instructions"] = dream.put(RULES, dream.GOALS, [dream.GOAL])
 
-    def wrote(self, *rows, kind="review_comment"):
+    def wrote(self, *rows, kind="review_comment", pr=None):
         """The watch reads comments: (number, pull request, login, text, what else GitHub says of it)."""
         self.now += timedelta(minutes=1)
-        for i, pr, by, text, *more in rows:
+        for i, num, by, text, *more in rows:
             row = {"id": i, "user": {"login": by}, "body": text, "created_at": dream.iso(self.now), "author_association": "MEMBER", **(more[0] if more else {})}
-            self.host.dreams.heard(self.w, {"title": f"Item {pr}"}, f"acme/widgets#{pr}", kind, [row])
+            self.host.dreams.heard(self.w, {"title": f"Item {num}"}, pr or f"acme/widgets#{num}", kind, [row])
 
     def noted(self):
         return [x["text"] for x in self.w.store.data["dream"].get("reviews", {}).values()]
@@ -417,6 +417,61 @@ class Night(Desks):
         self.assertNotIn("clean-up", json.dumps(self.w.store.data["dream"]))
         self.assertIn('"goal": "reviews"', commands.run(self.w, "build.instructions.put", {"text": with_goal, "why": "Shorter."})["error"])
         self.assertIsNone(self.w.proposal())
+
+    def review_night(self, first="acme/widgets#41", second="acme/widgets#44"):
+        self.w.orch_stopped, self.w.store.data["orch"]["session"] = lambda: False, "O1"
+        self.tick()  # a desk that starts anew
+        self.goal()
+        self.answers(1)
+        for i, pr in enumerate((first, second)):
+            self.wrote((i, 0, "dana", f"Please split this up, part {i}."), pr=pr)
+        self.tick(hours=24)
+
+    def test_the_switch_reaches_desks_that_are_off_or_removed(self):
+        away = {"off": lambda: self.set("build", False), "removed": lambda: self.host.handle("desk.remove", {"desk": "build", "origin": "dashboard"})}
+        back = {"off": lambda: self.set("build", True), "removed": lambda: self.host.handle("desk.restore", {"folder": next(p.name for p in (self.root / "removed").iterdir()), "origin": "dashboard"})}
+        for name in away:
+            with self.subTest(name):
+                self.review_night()
+                self.assertEqual(len(self.w.store.data["dream"]["asked"]["reviews"]), 2)
+                self.w.save()
+                away[name]()
+                (self.root / "notes" / "desk.json").write_text('{"dream": []}')  # one that can't be read stops nothing
+                self.host.handle("plugin.settings.changed", {"changed_keys": ["dream"]})
+                self.assertFalse([p for p in self.root.rglob("desk.json") if "split this up" in p.read_text()])
+                back[name]()
+                self.w = self.host.workers["build"]
+                self.assertEqual([e for e in [*self.w.orch.st["events"], *self.read()] if e["type"] == "dream"], [])
+
+    def test_an_open_question_ends_when_the_switch_was_turned_while_nobody_heard_it(self):
+        self.review_night()
+        with mock.patch.object(self.host.dreams, "on", return_value=False):
+            self.read()
+        self.assertEqual((self.asked, "asked" in self.w.store.data["dream"]), ([], False))
+        self.night(hours=24)
+        with mock.patch.object(self.host.dreams, "on", return_value=False):
+            self.assertIn("none like that is open", self.says({"nothing": "a quiet day"})["error"])
+
+    def test_what_was_noted_belongs_to_one_github_login(self):
+        self.review_night()
+        self.w.cfg["maintainer"] = ""  # after a restart, not known yet: nothing is asked, and nothing lost
+        self.assertEqual((self.read()[-1:], len(self.noted())), ([], 2))
+        self.w.cfg["maintainer"] = "sam"
+        self.read()
+        self.assertEqual((self.asked, self.noted()), ([], []))
+        self.assertNotIn("asked", self.w.store.data["dream"])
+        for name, then in (("the next look", self.tick), ("the next text", lambda: self.wrote((9, 50, "dana", "Too large for me.")))):
+            with self.subTest(name):
+                self.w.cfg["maintainer"] = "nate"
+                self.wrote((1, 41, "dana", "Please split this up."))
+                self.w.cfg["maintainer"] = "sam"
+                then()
+                self.assertNotIn("Please split this up.", self.noted())
+
+    def test_one_pull_request_in_two_spellings_is_one(self):
+        self.review_night("acme/widgets#41", "Acme/Widgets#41")
+        self.read()
+        self.assertEqual((self.asked, len(self.noted())), ([], 2))
 
     def test_answers_and_reviews_take_turns_and_never_meet(self):
         self.goal()

@@ -11,11 +11,12 @@ import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import rules
+from . import roster, rules
 from .config import INSTRUCTIONS_MAX
 from .errors import CommandError
 from .orchestrator import HEREDOC, fill
 from .rpc import HostError, log
+from .store import write_json
 from .times import iso, ts
 from .watch import MARKUP, MEMBERS, is_bot
 
@@ -449,6 +450,7 @@ class Dreams:
         for w in self.host.workers.values():
             self.shut(w, now)
             self.expire(w, now)
+            self.whose(w)
         due = [w for w in self.host.workers.values() if self.due(w, now) and not w.setting_up()]
         on = due and self.on()
         for w in due:
@@ -507,6 +509,7 @@ class Dreams:
         now, me, new = self.now(), (w.maintainer or "").lower(), {}
         if not rows or not me or not wants(w.instructions()):
             return
+        self.whose(w)
         had = w.store.data["dream"].get("reviews") or {}
         for r in rows:
             key = f"{ANCHOR[kind]}{int(r['id'])}"
@@ -519,12 +522,12 @@ class Dreams:
             if not text or PLAIN.fullmatch(text) or len(text.split()) < 3 and text.isascii():
                 had.pop(key, None)
             elif (had.get(key) or {}).get("text") != text:
-                new[key] = {"pr": pr, "anchor": key, "by": by, "title": seen(clip(it.get("title"), 80)), "text": text, "cut": cut, "at": iso(ts(at)), "noted": iso(now)}
+                new[key] = {"pr": pr.lower(), "anchor": key, "by": by, "title": seen(clip(it.get("title"), 80)), "text": text, "cut": cut, "at": iso(ts(at)), "noted": iso(now)}
         if new and self.on():
             d = w.store.data["dream"]  # aoe's answer let others in
             both = {k: x for k, x in {**(d.get("reviews") or {}), **new}.items() if ts(x["at"]) >= now - BACK}
             if wants(w.instructions()):
-                d["reviews"] = dict(sorted(both.items(), key=lambda x: x[1]["at"])[-TEXTS:])
+                d.update(reviews=dict(sorted(both.items(), key=lambda x: x[1]["at"])[-TEXTS:]), me=me)
 
     @staticmethod
     def expire(w, now):
@@ -575,12 +578,22 @@ class Dreams:
 
     def forget(self, w):
         """The instructions changed: a desk that looks at no reviews keeps none of their texts."""
-        d = w.store.data["dream"]
         if not wants(w.instructions()):
-            if (d.get("asked") or {}).get("reviews"):  # the open question holds texts too
-                self.shut(w, over=True)
-            for k in ("reviews", "heard", "turn"):
-                d.pop(k, None)
+            self.drop(w)
+
+    def whose(self, w):
+        """The texts are from the pull requests of one GitHub login: they go when another one is signed in."""
+        me, d = (w.maintainer or "").lower(), w.store.data["dream"]
+        if me and d.get("me") != me and (d.get("reviews") or (d.get("asked") or {}).get("reviews")):
+            self.drop(w)
+            w.save()
+
+    def drop(self, w):
+        d = w.store.data["dream"]
+        if (d.get("asked") or {}).get("reviews"):  # the open question holds texts too
+            self.shut(w, over=True)
+        for k in ("reviews", "heard", "turn", "me"):
+            d.pop(k, None)
 
     def shut(self, w, now=None, over=False):
         """Whether no question is open. One that nobody answered this night is taken back, and the same day waits for the next."""
@@ -594,10 +607,20 @@ class Dreams:
         w.save()
         return True
 
+    def closed(self, w):
+        """The same, for the orchestrator: the switch may have changed while the plugin was not running, and so may the GitHub login.
+        While that is unknown, a question about reviews waits."""
+        if w.store.data["dream"].get("asked") and not self.on():
+            self.shut(w, over=True)
+        self.whose(w)
+        return self.shut(w) or bool(w.store.data["dream"]["asked"].get("reviews") and not w.maintainer)
+
     def question(self, w):
         """The open question, for the events command: once."""
+        if self.closed(w):
+            return []
         d = w.store.data["dream"]
-        if self.shut(w) or d["asked"].get("given"):
+        if d["asked"].get("given"):
             return []
         a, text = d["asked"], w.instructions()
         if stamp(text) != a["text"] or w.proposal():
@@ -621,8 +644,8 @@ class Dreams:
         """What the orchestrator answers to the open question, and the note it gets."""
         if "goal" in p:
             return self.goal(w, p["goal"])
-        d = w.store.data["dream"]
-        if self.shut(w) or not d["asked"].get("given") or str(p.get("question")) != str(d["n"]):
+        closed, d = self.closed(w), w.store.data["dream"]
+        if closed or not d["asked"].get("given") or str(p.get("question")) != str(d["n"]):
             raise CommandError('"dream" answers the open question of a dream event, once, with its number, and none like that is open; nothing changed')
         a, text = d["asked"], w.instructions()
         if stamp(text) != a["text"] or w.proposal() or w.paused():
@@ -673,11 +696,22 @@ class Dreams:
             d["no"] = [*(d.get("no") or []), {"title": c["dream"], "diff": mark(c["diff"])}][-KEPT:]
 
     def switched(self, params):
-        """The switch was changed: every desk starts anew, also one that had stopped."""
+        """The switch was changed: every desk starts anew, also one that had stopped, is off or was removed."""
         if SETTING not in (params.get("changed_keys") or []) or params.get("project_path"):
             return
+        anew = lambda d: {k: d[k] for k in ("no", "count", "shown", "n", "used") if k in d}
         for w in self.host.workers.values():
-            d = w.store.data["dream"]
-            w.store.data["dream"] = {k: d[k] for k in ("no", "count", "shown", "n", "used") if k in d}
+            w.store.data["dream"] = anew(w.store.data["dream"])
             w.orch.withdraw("dream", None)
             w.save()
+        root = self.host.root
+        for file in [*root.glob("*/desk.json"), *root.glob(f"{roster.REMOVED}/*/desk.json")]:
+            at, name = file.parent.parent, file.parent.name
+            if at == root and name in self.host.workers or not (data := roster.store(at, name)):
+                continue
+            try:
+                data["dream"], orch = anew(data["dream"]), data["orch"]
+                orch["events"] = [e for e in orch["events"] if e.get("type") != "dream"]
+                write_json(file, data)
+            except (OSError, KeyError, TypeError, AttributeError) as e:  # an old store has no dream, or something else changed it
+                log(f"dream: {file} is left as it is: {type(e).__name__}: {e}")
