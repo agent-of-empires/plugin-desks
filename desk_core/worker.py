@@ -1201,9 +1201,13 @@ class Worker:
         if new is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
+            it = self.proposal()
+            dreamed = it and (it.get("card") or {}).get("dream")
             gone = self.withdraw_proposal()
+            if dreamed:  # the desk's own: nobody proposes it again, and dream mode waits while it is open
+                self.end(it, "dropped", "A Restore replaced the text it was made from.")
             self.event({"type": "rules_changed", "kind": "restore", "why": why, "version": new["id"],
-                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone else {})})
+                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone and not dreamed else {})})
             self.msg("instructions", "Restored. The orchestrator hears of it now." + (
                 " The change that waited on a card was made from the text before, so that card is withdrawn." if gone else ""))
         self.save()
