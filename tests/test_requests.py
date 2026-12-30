@@ -175,6 +175,7 @@ class Requests(Awake, Case):
         for name, looks, shown in (("one text in two files", [[("state.md", "DONE-x"), ("review/state.txt", "DONE-y"), ("state.txt", "DONE-x")]], "DONE-x"),
                                    ("answered in its file, then another file", [[ask], [("state.txt", "DONE-work"), ("review/state.txt", "DONE-review")]], "DONE-review"),
                                    ("another file only", [[ask], [("review/state.txt", "DONE-review")]], ask[1]),
+                                   ("a plan that waits for a yes", [[("state.txt", "PLAN-x: approve?")], [("state.txt", "HEAD abc")]], "PLAN-x: approve?"),
                                    ("a fact last", [[("state.txt", "DONE-work"), ("review/state.txt", "HEAD abc")]], "DONE-work")):
             with self.subTest(name):
                 self.setUp()
