@@ -961,11 +961,16 @@ def forget(w, p):
         raise CommandError("session: the aoe session id")
     if sid == o["session"]:
         raise CommandError("that is your own session")
+    w.host.listing.look()
+    if w.host.listing.holds(w):
+        raise CommandError("aoe lists none of the desks' sessions right now: nothing is forgotten until it does")
     held = (w.store.data["sessions"].get(sid) or w.store.data["trashed"].get(sid) or {}).get("key")
     if p.get("key") and held and p["key"] != held:
         raise CommandError(f"key: {sid} is a session of {held}, not {p['key']}; nothing changed")
     known = sid in w.store.data["sessions"] or sid in w.store.data["trashed"] or sid in o["old"]
     row = w.session_row(sid) if known else {}
+    if row is None:
+        raise CommandError("aoe did not list the sessions: nothing changed; try again")
     trashed = bool(row and row.get("trashed"))
     w.gone(sid, "in aoe's trash" if trashed else "forgotten by the orchestrator", trashed=trashed)
     o["old"] = [x for x in o["old"] if x != sid]

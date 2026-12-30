@@ -120,6 +120,10 @@ export interface DeskStore {
   moveDesk(desk: string, to: string): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(desk?: string): Promise<void>;
+  /** Look again, while aoe lists none of the desks' sessions */
+  lookAgain(): Promise<void>;
+  /** Start new ones, once that found none */
+  startNew(): Promise<void>;
   /** have aoe register this folder as a project, which a desk with none waits for */
   addProject(path: string): Promise<void>;
 }
@@ -451,6 +455,21 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
   const summary = (key: string) => arr(state.payload?.items).find((c) => c.key === key) || null;
 
+  // aoe lists none of the desks' sessions: look again, or start new orchestrators
+  const listed = async (action: "look" | "start") => {
+    const key = "look";
+    const was = JSON.stringify(state.desks?.noneListed);
+    if (!was || state.busy[key] || isReadOnly(state)) return;
+    dispatch({ type: "busy", key, busy: { at: Date.now(), action } });
+    try {
+      await act(`desks.${action}`, {});
+      await follow(key, () => JSON.stringify(state.desks?.noneListed) !== was, 15_000);
+    } catch {
+      // the line stays, and its buttons with it
+    }
+    dispatch({ type: "busy", key, busy: null });
+  };
+
   // an answer or Undo: busy until a push shows the item moved on (or the worker refused), also when another
   // desk is shown by then
   const send = async (key: string, method: string, params: Record<string, unknown>, pressed: string) => {
@@ -716,6 +735,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       if (waits()) dispatch({ type: "broadcast", is: { ...is, sending: false } });
     },
+    lookAgain: () => listed("look"),
+    startNew: () => listed("start"),
     async retryOrch(desk = state.desk) {
       const key = "retry";
       const busy = () => orchWay(state, desk)?.busy;

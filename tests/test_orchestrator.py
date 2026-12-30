@@ -1154,7 +1154,8 @@ class Status(Desk):
 
     def test_a_session_missing_from_the_listing_is_gone(self):
         self.started()
-        self.w.call = lambda m, p=None, **kw: {"sessions": []} if m == "sessions.list" else {}
+        self.w.host.listing.seen = {"mine"}
+        self.w.call = lambda m, p=None, **kw: {"sessions": [{"id": "mine"}]} if m == "sessions.list" else {}
         self.w.sync_sessions()
         self.assertIsNone(self.o["session"])
 
@@ -1332,6 +1333,10 @@ class Messages(Desk):
         self.started()
         self.clock.tick(minutes=5)
         self.refuse = {"kind": "session_not_found", "message": "session not found"}
+        self.w.orch.refresh()
+        self.assertEqual(self.o["session"], "O1")  # aoe still lists it
+        self.w.host.listing.seen, call = {"mine"}, self.w.call
+        self.w.call = lambda m, p=None, **kw: {"sessions": [{"id": "mine"}]} if m == "sessions.list" else call(m, p, **kw)
         self.w.orch.refresh()
         self.assertIsNone(self.o["session"])
 

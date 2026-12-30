@@ -29,6 +29,7 @@ from .find import Finder, linked, opened
 from .gh import Gh
 from .handout import Handout
 from .labels import SHOWN as LABELS_SHOWN, Labels
+from .listing import Listing
 from .orchestrator import archive_argv
 from .phone import Phone
 from .prs import Prs
@@ -145,6 +146,7 @@ class Host:
         self.prs = Prs(self)
         self.handout = Handout(self)
         self.broadcast = Broadcast(self)
+        self.listing = Listing(self)
         self.attachments = Attachments(self)
         self.labels = Labels(self)
         self.finder = Finder(self)
@@ -433,6 +435,7 @@ class Host:
         else:
             self.registry[did], self.enabled[did] = desk, on
             self.held.pop(did, None)
+            self.listing.turned(did, on)
         self.apply()
 
     def rename_desk(self, params):
@@ -542,6 +545,7 @@ class Host:
                 self.workers[did] = w
                 try:
                     with as_desk(did):
+                        self.listing.starts(w)
                         w.start()
                 except Exception as e:  # the other desks start, and the next tick makes it a new Worker
                     if self.workers.get(did) is not w:  # turned off meanwhile, and maybe on again
@@ -964,6 +968,8 @@ class Host:
         if method == "__start__":
             self.start()
         elif method == "__tick__":
+            if self.listing.before is not None:
+                self.listing.look()
             self.designing("tick")
             if self.held:
                 self.read_definitions(list(self.held))
@@ -1009,6 +1015,12 @@ class Host:
             self.restore_desk(params)
         elif method == "desks.message":
             self.message_desks(params)
+        elif method == "desks.look":
+            self.listing.press(params)
+            self.push_page()
+        elif method == "desks.start":
+            self.listing.start(params)
+            self.push_page()
         elif method == "draft.open":
             self.attachments.open(params)
         elif method == "draft.set":
@@ -1057,6 +1069,7 @@ class Host:
             (self.root / "compile-line.json").unlink()
         self.designing("load")
         self.broadcast.load()
+        self.listing.load()
         self.phone.load()
         self.read_roster()
         self.apply()
@@ -1152,6 +1165,7 @@ class Host:
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"readsWait": wait} if (wait := self.reads_wait()) else {}),
+                          **({"noneListed": none} if (none := self.listing.public()) else {}),
                           **({"message": message} if message else {}),
                           **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
@@ -1323,6 +1337,7 @@ class Host:
 
 def main(registry):
     sys.stdout.reconfigure(line_buffering=True)
+    os.environ["AOE_NO_AUTOSTART"] = "1"  # the desks ask the aoe that runs them, and never start another
     try:
         code = Host(registry).run()
     except KeyboardInterrupt:

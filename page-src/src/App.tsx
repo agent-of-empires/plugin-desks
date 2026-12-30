@@ -12,6 +12,7 @@ import { CardView, SessionGone } from "./components/Cards";
 import { DeskOff, Elsewhere } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
 import { OrchSaid } from "./components/OrchButton";
+import { NoneListed } from "./components/NoneListed";
 import { ReadsWait } from "./components/ReadsWait";
 import { HomeView } from "./components/Home";
 import { GroupView } from "./components/Labels";
@@ -348,6 +349,7 @@ export default function App({ store }: { store: DeskStore }) {
         <p ref={statusRef} data-said role="status" className="sr-only" />
         <div className="h-2 flex-none" />
         <UndoStatus d={d} />
+        <NoneListed d={d} />
         <ReadsWait d={d} />
         {s.unmoved && <Msg className="flex-none px-4 pb-1.5">{s.unmoved}</Msg>}
         {!all && news}

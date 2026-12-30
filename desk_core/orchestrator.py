@@ -49,7 +49,8 @@ NOTE_WORDS = 10
 # sessions.message.send refusals that mean the agent shows a prompt only the maintainer answers
 PROMPTED = ("agent_folder_not_trusted", "agent_bypass_not_accepted", "agent_waiting", "agent_blocked")
 UNSENT = "input_line_busy"  # text someone typed in its input box and has not sent
-GONE = ("session_not_found", "not_found", "session_trashed", "session_archived", "ignored")
+UNFOUND = ("session_not_found", "not_found")
+GONE = (*UNFOUND, "session_trashed", "session_archived", "ignored")
 WAITING = "It shows a prompt in its session: open it and answer"
 UNSENT_WHY = "Your unsent text in the orchestrator is holding the desk's messages. Send it or clear it."
 # reads of the history for the mode, a second apart: aoe reports the change in its event stream, and a startup
@@ -483,6 +484,7 @@ class Orchestrator:
         self.st, self.call, self.cfg, self.clock = state, call, cfg, clock
         self.desk = desk  # its title, prefix, plugin id and orchestrator title
         self.spawn = spawn
+        self.waits_for_list, self.missing = lambda: False, lambda sid: False  # aoe lists no session of the desks (listing.py)
         self.paused = lambda: False  # the worker's Pause (or a quota stop): no messages, no create
         self.save = lambda: None
         self.nothing_to_watch = lambda: None  # a reason no session can do anything, or None
@@ -604,6 +606,8 @@ class Orchestrator:
     def ensure(self):
         """A session to talk to: create one when there is none, or replace one created with
         settings the maintainer has since changed, at a quiet moment."""
+        if self.waits_for_list():
+            return
         self.retry_archives()
         if self.paused() or self.st.get("blocked") or self.creating or self.sending:
             return
@@ -1036,7 +1040,7 @@ class Orchestrator:
         return bool(self.st["session"] and self.assumed)
 
     def nudge(self):
-        if self.paused() or not self.st["session"] or self.creating or self.sending or self.checking or self.st.get("modeSet") is False:
+        if self.waits_for_list() or self.paused() or not self.st["session"] or self.creating or self.sending or self.checking or self.st.get("modeSet") is False:
             return  # a structured session is briefed only once its mode is auto
         if self.check_error():
             return
@@ -1074,7 +1078,8 @@ class Orchestrator:
             elif error.kind == UNSENT:
                 self.st.update({"status": "unsent", "reason": UNSENT_WHY})  # the next tick tries again
             elif error.kind in GONE:
-                self.gone(error.kind)
+                if error.kind not in UNFOUND or not self.missing(sid):
+                    self.gone(error.kind)
             elif error.kind in ("session_transient", "session_not_running", "timeout"):
                 log(f"orchestrator {kind} message not sent yet ({error}); the next status or tick sends it")
             else:

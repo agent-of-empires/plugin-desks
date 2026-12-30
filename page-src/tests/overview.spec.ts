@@ -667,3 +667,30 @@ test("while no pull request is read, a line says so on All and on a desk", async
     expect(errors).toEqual([]);
   }
 });
+
+test("while aoe lists none of the sessions, a line says so on All and on a desk; after a look that found none, new ones can be started", async ({ page }) => {
+  const line = (f: FrameLocator) => f.locator("[data-none-listed]");
+  const set = (x: object) => page.evaluate((y) => Object.assign((window as unknown as { __HARNESS: { desks: object } }).__HARNESS.desks, y), x);
+  for (const desk of [null, "build"])
+    for (const size of [PHONE, DESKTOP]) {
+      const { frame, errors } = await open(page, { ...size, desk, desks: { noneListed: { looks: 0 } } });
+      const [again, start] = ["Look again", "Start new ones"].map((name) => line(frame).getByRole("button", { name }));
+      await expect(line(frame)).toContainText("aoe shows none of your sessions right now, so Desks started no new orchestrators. Your cards are safe.");
+      await expect(line(frame)).toBeInViewport();
+      await expect(start).toHaveCount(0);
+      await again.click();
+      await expect(again).toHaveAttribute("aria-busy", "true");
+      await expect(start).toBeVisible();
+      expect(await fits(page)).toBe(true);
+      if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/none-listed-${desk || "all"}-${size.width}.png` });
+      await set({ fails: true }); // aoe did not answer: nobody knows
+      await start.click();
+      await expect(start).toHaveCount(0);
+      await again.click();
+      await set({ fails: false });
+      await start.click();
+      await expect(line(frame)).toHaveCount(0);
+      expect((await sentActions(page)).filter((a) => a.method?.startsWith("desks.")).map((a) => a.method)).toEqual(["desks.look", "desks.start", "desks.look", "desks.start"]);
+      expect(errors).toEqual([]);
+    }
+});

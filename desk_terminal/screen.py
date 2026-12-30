@@ -95,7 +95,7 @@ def folding(do):
 
 def lines(view, width, folds=None, compact=False):
     """A view's lines: {text, style, id?, do?, round?: the closed card that begins there}; the ones with `do` can be selected, and every line of that thing has its `id`.
-    compact: a line a row, cut to fit. folds: {folding(): whether it is open}, once that was chosen here.
+    compact: a line a row, cut to fit unless it is `whole`. folds: {folding(): whether it is open}, once that was chosen here.
     For a copy of the text: `in`, its indent; `gap`, what was dropped where it goes on from the line before; `pad`, the blanks before a note."""
     out, seen, width, owner = [], {}, width - 2, None
 
@@ -104,7 +104,7 @@ def lines(view, width, folds=None, compact=False):
         s = pad(text, room - cells(note) - 1) + " "
         return s + note, (len(fit(text, room - cells(note) - 1)), len(s))
 
-    def add(text, style, do=None, indent=0, more=False, blanks=None):
+    def add(text, style, do=None, indent=0, more=False, blanks=None, whole=False):
         nonlocal owner
         name = do and json.dumps(do, sort_keys=True)
         if do:
@@ -113,7 +113,7 @@ def lines(view, width, folds=None, compact=False):
         owner = name if do else owner if more else None
         indent = min(indent, width // 4)
         room = width - indent
-        for i, (gap, x) in enumerate([("", fit(text, room))] if compact else wrapped(text, room)):
+        for i, (gap, x) in enumerate([("", fit(text, room))] if compact and not whole else wrapped(text, room)):
             out.append({"text": " " * indent + x, "style": style, "in": indent, **({"id": owner} if owner else {}), **({"do": do} if do and i == 0 else {}),
                         **({"gap": gap} if i else {}), **({"pad": tuple(indent + n for n in blanks)} if blanks else {})})
     for s in view.get("sections") or []:
@@ -143,7 +143,7 @@ def lines(view, width, folds=None, compact=False):
                 text = f"{text} ({end})"
             first = len(out)
             add(live + text, r.get("style") or ("link" if do and ("url" in do or "page" in do) else None), do,
-                int(r.get("indent") or 0), bool(r.get("more")), blanks)
+                int(r.get("indent") or 0), bool(r.get("more")), blanks, bool(r.get("whole")))
             if r.get("round"):
                 out[first]["round"] = r["round"]
             if r.get("sub"):

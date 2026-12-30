@@ -473,6 +473,9 @@ export interface DeskRow {
 export interface DeskList {
   /** the desks read no pull requests until then: GitHub's request limit is low, or reached (`used`) */
   readsWait?: { until: string; used?: boolean };
+  /** aoe lists none of the desks' sessions, so they wait: how often the maintainer had it look again meanwhile, whether the last
+   *  of those looks found none, and why their last click was refused */
+  noneListed?: { looks: number; none?: boolean; said?: string };
   rows: DeskRow[];
   from: number;
   total: number;

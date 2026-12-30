@@ -125,7 +125,7 @@ class Media(Case):
         self.shot()
         before = self.shown()
         shutil.rmtree(self.w.aoe_dir / "artifacts" / "S1")
-        self.listed.clear()
+        self.purged()
         self.w.sync_sessions()
         self.assertIsNone(self.item().get("session"))
         self.assertEqual((before[0]["kind"], "full" in before[0], self.shown()), ("image", True, before))
@@ -175,7 +175,7 @@ class SessionGone(Case):
     def test_a_session_gone_from_aoe_leaves_the_item_and_its_card(self):
         self.started()
         self.run_("card.put", key="w1", body="Still wanted?", buttons=["Yes", "No"], session="S1")
-        self.listed.clear()
+        self.purged()
         self.w.sync_sessions()
         it = self.item()
         self.assertEqual((it["state"], it["card"]["n"], it.get("session")), ("open", 1, None))

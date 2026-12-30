@@ -153,6 +153,17 @@ def warned(w):
     return [{"text": text, "style": "warn", "open": {"desk": w.desk.id, "key": DESK}} for text, _, _ in warnings(w)]
 
 
+NONE_LISTED = "aoe shows none of your sessions right now, so Desks started no new orchestrators. Your cards are safe."
+
+
+def none_listed(host, did):
+    """That aoe lists no session of the desks (listing.py, NoneListed.tsx)."""
+    if not (x := host.listing.public()):
+        return []
+    return [{"rows": [{"text": NONE_LISTED, "style": "warn", "whole": True}, do(did, DESK, "Look again", "desks.look", "Look again?"),
+                      *([do(did, DESK, "Start new ones", "desks.start", "Start a new orchestrator for each desk?")] if x.get("none") else [])]}]
+
+
 def reads_wait(host):
     """While the desks read no PRs: until when, and why (ReadsWait.tsx)."""
     x = host.reads_wait()
@@ -300,7 +311,7 @@ def desk(host, did, asks, agent=None, probe=False):
     step = (w and w.setup_step()) or {}
     failed = step.get("state") == "failed"
     out = [{"rows": [{"text": d.name, "style": "title"}, {"text": "Didn't start" if failed else word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]},
-           *reads_wait(host)]
+           *none_listed(host, did), *reads_wait(host)]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},

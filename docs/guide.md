@@ -89,6 +89,11 @@ next to its `desk.json`. An update from a version with the switches *Build desk 
 desk on* in the plugin's settings takes their values over once. If a definition can't be read,
 that desk alone stops, and its page says what is wrong with which file.
 
+**When aoe shows none of your sessions,** Desks starts no new orchestrators and sends nothing, and a line over the page says so. It
+looks again every 30 seconds, or at once with **Look again**, and goes on by itself when they are back. If that finds none, **Start new
+ones** beside it starts a new orchestrator for each desk that is on, for when the sessions are really gone; turning one desk off and on does it for that desk.
+The work sessions stay with their cards, shown as stopped, and go on there if they come back.
+
 **Going back** to a version of the plugin without desks of your own: turn those desks off first. That version refuses their
 commands, while their orchestrators would run on. Their data stays.
 

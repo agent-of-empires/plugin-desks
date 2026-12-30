@@ -328,7 +328,9 @@ class Designer:
             if error.kind in PROMPTED:
                 x["state"] = "asks"
             elif error.kind in GONE:
-                self.failed(x, "Its session is gone.")
+                ids = self.host.listing.look()
+                if ids is not None and sid not in ids and self.host.listing.before is None:
+                    self.failed(x, "Its session is gone.")
             return
         x.pop("say")
         if x["state"] == "asks":
@@ -347,6 +349,8 @@ class Designer:
 
     # what it does ---------------------------------------------------------------------------------
     def tick(self):
+        if self.host.listing.before is not None:
+            return
         before = json.dumps(self.designs)
         for x in list(self.designs):  # a click can drop one while the host answers
             if x["state"] in OPEN:
@@ -363,9 +367,11 @@ class Designer:
         if not busy:
             return
         try:
-            rows = (self.host.call("sessions.list", {}) or {}).get("sessions") or []
+            rows = self.host.listing.rows()
         except HostError as e:
             return log(f"sessions.list: {e}")
+        if self.host.listing.before is not None:
+            return
         rows = {r.get("id"): r for r in rows}
         for x in busy:
             r = rows.get(x["session"]) or {"trashed": True}
