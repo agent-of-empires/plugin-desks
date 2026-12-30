@@ -206,12 +206,17 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                 reviews(st, got, me, new)
                 if st.get("mine"):
                     review_texts(st, got, me)
+                    w.host.dreams.heard(w, it, pr_id, "review", got)
                 note_you(st, got, me, "review")
             got = get("rc", f"repos/{repo}/pulls/{n}/comments?per_page=100&sort=created&direction=desc")
             comments(st, "review_comment", "rc", got, me, new)
+            if st.get("mine"):
+                w.host.dreams.heard(w, it, pr_id, "review_comment", got)
             note_you(st, got, me, "comment")
             got = pages(get, st, "ic", f"repos/{repo}/issues/{n}/comments?per_page=100")
             comments(st, "comment", "ic", got, me, new)
+            if st.get("mine"):
+                w.host.dreams.heard(w, it, pr_id, "comment", got)
             note_you(st, got, me, "comment")
             sift(st)
             ask_again(st, me, new)

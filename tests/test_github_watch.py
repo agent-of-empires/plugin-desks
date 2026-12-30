@@ -5,10 +5,11 @@ import hashlib
 import json
 import re
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from desk_core import look, picture, view, watch
+from desk_core import dream, look, picture, view, watch
 from desk_core.gh import Gh, GhError
 from desk_core.orchestrator import empty_state
 from desk_core.state import build
@@ -131,6 +132,20 @@ class Watched(Case):
             watch.tick(self.w)
         evs = [e for e in self.w.orch.take()["events"] if e["type"] == "github"]
         return evs
+
+    def test_dream_mode_hears_what_others_write_on_the_maintainers_own_pull_request(self):
+        now, member = datetime.now(timezone.utc).isoformat(), {"author_association": "MEMBER"}
+        said = lambda what: {"created_at": now, "submitted_at": now, **member, "body": f"Please split the {what}."}
+        self.gh.routes.update({f"{P}/pulls/12/reviews?per_page=100": [{**review(1, "carol", "COMMENTED"), **said("review")}],
+                               f"{P}/pulls/12/comments?per_page=100&sort=created&direction=desc": [{**comment(5, "carol", ""), **said("line")}],
+                               f"{P}/issues/12/comments?per_page=100": [{**comment(6, "carol", ""), **said("talk")}]})
+        for author, line, noted in (("bob", dream.GOAL, []), (self.w.maintainer, "", []), (self.w.maintainer, dream.GOAL, ["pullrequestreview-1", "discussion_r5", "issuecomment-6"])):
+            with self.subTest(author=author, line=line):
+                self.w.store.data["instructions"] = f"## Asking first\n- Ask.\n\n## Dream mode\n{line}\n"
+                self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": author}}
+                self.w.store.items["w1"]["watch"] = {}
+                self.poll()
+                self.assertEqual(list(self.w.store.data["dream"].get("reviews", {})), noted)
 
 
 def member(row):

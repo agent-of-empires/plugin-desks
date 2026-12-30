@@ -409,12 +409,12 @@ field. When the orchestrator reads an answer with Approve (`take_answer`), the t
 counts only with `diff: true`, which a page sends that shows the diff; one from before an update is told to reload. An answer to the cards of a label
 never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one
 that changes no line (a last newline, say) changes nothing and makes no card; such a card in an older store is dropped at start. A Restore withdraws the card, as it was made from the text
-before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
+before, and its `rules_changed` event names the item under `withdrawn`; a card from dream mode ends its item instead and is not named. A proposal in a store from before the cards (`proposed`) becomes a
 card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
-**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time) the host looks at each desk that is on, once. A desk that
+**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time, or the first three of the desk's working hours when they leave out 4:00) the host looks at each desk that is on, once. A desk that
 may dream gets a `dream` event that wakes nobody. The `events` reply builds the question from what is there then, puts it last and gives it
 once: `{type: "dream", do, items, discarded}`, with its rules in `do`. The orchestrator answers with `instructions.put {"dream": {"question": n, ...}}`, which
 counts once, for the open question, until the night ends; when only its form was wrong (`Slip`), it may answer once more. `checked` accepts the edits only when each quote stands in what the maintainer wrote
@@ -423,6 +423,13 @@ shows the whole sentence around a quote. Then `propose_rules` opens the card, wi
 `desk.json` `dream` keeps `{since, night, row, count, n, shown, stopped, no, asked}`: `since` is what the next dream starts from
 (at first, the first look after the update), and `row` has when each suggestion since the last yes was made. `asked` is the open
 question with what to go back to (`was`): when the night ends without an answer or the instructions changed meanwhile, the same day waits for the next night.
+
+*Reviews.* `instructions.put {"dream": {"goal": "reviews"}}` proposes the instructions with the line `dream.GOAL`; any other goal is refused with what to tell the maintainer. While that whole
+line stands in them, the GitHub watch hands what others wrote on the maintainer's own PRs to `Dreams.heard`, which keeps it in `dream.reviews` (60 texts, 7 days). A night asks about them or about
+answers, never both (`turn`: they alternate): `{type: "dream", do, reviews: [{n, pr, cut?, untrusted: {by, text}}], discarded}`. The answer names the texts by number and gives
+new `lines` alone; `added` puts them under `dream.REVIEWS`, below the line `dream.WINS`. `dream.asked` holds the records themselves, and the card takes words, author, link and date from there: what the
+orchestrator read, also when a comment changed since. Once a desk is set up, only that goal proposes the line: any other `instructions.put`, and every night, is refused with it. `used` holds the comments that led to a suggestion, `heard` when
+it last asked about reviews. `forget` drops the texts when the line goes, `switched` when the switch is touched.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
 `desk.json.unreadable-<time>`, as one that does not parse is.
