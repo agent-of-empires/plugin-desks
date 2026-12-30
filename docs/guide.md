@@ -661,7 +661,7 @@ readable by you alone and deleted when their item ends.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
 - **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
-  `DESK_DATA_DIR` overrides it.
+  `DESK_DATA_DIR` overrides it; a relative path is read from your home folder.
 
 ## Development
 

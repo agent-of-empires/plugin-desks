@@ -15,6 +15,8 @@ import time
 import tomllib
 from urllib.parse import urlsplit
 
+from desk_core.store import data_dir
+
 from .text import clean
 
 PLUGIN = "agent-of-empires.desks"
@@ -73,8 +75,7 @@ def view(desk=None, key=None, order=None, tab=None, own=False, **chosen):
 
 def signed(params):
     """The call as the worker takes it (desk_core/seal.py). The key stays here: ps shows a command line to everyone on the machine."""
-    folder = os.environ.get("DESK_DATA_DIR") or os.path.expanduser(f"~/.agent-of-empires/plugin-data/{PLUGIN}")
-    with open(os.path.join(folder, "terminal.key"), encoding="ascii") as f:
+    with open(data_dir(PLUGIN) / "terminal.key", encoding="ascii") as f:
         key = f.read()
     call = json.dumps({"params": params, "at": time.time(), "once": secrets.token_hex(8)}, ensure_ascii=False)
     return {"call": call, "sign": hmac.new(key.encode(), call.encode(), "sha256").hexdigest()}
