@@ -170,56 +170,85 @@ jobs:
         run: |
           set -euo pipefail
           archive="plugin-desks-$RELEASE_TAG.tar.gz"
-          endpoint="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+          repo="repos/$GITHUB_REPOSITORY"
+          endpoint="$repo/releases/$RELEASE_ID"
+          fail() {
+            echo "$*" >&2
+            exit 1
+          }
           verify_draft() {
             local draft remote_commit
             draft=$(gh api "$endpoint") || return
-            remote_commit=$(gh api -H 'Accept: application/vnd.github.sha' \
-              "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG") || return
-            if [[ "$remote_commit" != "$RELEASE_SHA" ]] || ! jq -e --arg tag "$RELEASE_TAG" \
-              --arg sha "$RELEASE_SHA" '.draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $sha' \
-              <<< "$draft" > /dev/null; then
-              echo "The tag and draft must still point to the tested commit for $RELEASE_TAG." >&2
-              return 1
+            remote_commit=$(gh api -H 'Accept: application/vnd.github.sha' "$repo/commits/refs/tags/$RELEASE_TAG") || return
+            if [[ "$remote_commit" != "$RELEASE_SHA" ]] || ! jq -e --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" \
+              '.draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $sha' <<< "$draft" > /dev/null; then
+              fail "The tag and draft must still point to the tested commit for $RELEASE_TAG."
             fi
-            printf '%s\n' "$draft"
+          }
+          list_assets() {
+            gh api --paginate "$endpoint/assets?per_page=100" | jq -cs 'add'
+          }
+          verify_asset() {
+            jq -er --arg name "$1" --arg digest "$2" '
+              select(.name == $name and .state == "uploaded" and .digest == $digest)
+              | .id | select(type == "number" and . > 0 and . == floor)'
           }
 
-          draft=$(verify_draft)
-          files=("$archive" "$archive.sha256")
-          names=$(printf '%s\n' "${files[@]}" | jq -R . | jq -s .)
-          jq -e --argjson names "$names" \
-            '[.assets[].name] as $attached | ($attached | unique | length) == ($attached | length)
-              and all($attached[]; . as $name | $names | index($name) != null)' <<< "$draft" > /dev/null
-          expected='[]'
-          for asset in "${files[@]}"; do
-            digest="sha256:$(sha256sum "$asset" | cut -d ' ' -f 1)"
-            previous=$(jq -c --arg name "$asset" '.assets[] | select(.name == $name)' <<< "$draft")
-            if [[ -n "$previous" ]]; then
-              id=$(jq -er --arg digest "$digest" 'select(.state == "uploaded" and .digest == $digest).id' <<< "$previous") || {
-                echo "Existing asset $asset does not match the verified archive. Leaving it unchanged." >&2
-                exit 1
-              }
-            else
-              encoded=$(jq -nr --arg name "$asset" '$name | @uri')
-              id=$(curl --fail-with-body --silent --show-error --request POST \
-                --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
-                --data-binary "@$asset" "https://uploads.github.com/$endpoint/assets?name=$encoded" \
-                | jq -er --arg name "$asset" 'select(.state == "uploaded" and .name == $name).id')
+          verify_draft
+          assets=$(list_assets)
+          jq -e --arg archive "$archive" '
+            all(.[]; .name == $archive or .name == ($archive + ".sha256")) and
+            (map(.name) | length == (unique | length))' <<< "$assets" > /dev/null ||
+            fail 'Unexpected or duplicate draft assets. No assets were changed.'
+
+          # Validate every existing asset before attempting any upload.
+          declare -A ids digests
+          for asset in "$archive" "$archive.sha256"; do
+            checksum=$(sha256sum "$asset")
+            digests[$asset]="sha256:${checksum%% *}"
+            existing=$(jq -c --arg name "$asset" '.[] | select(.name == $name)' <<< "$assets")
+            if [[ -n "$existing" ]]; then
+              ids[$asset]=$(verify_asset "$asset" "${digests[$asset]}" <<< "$existing") ||
+                fail "Existing asset $asset is invalid or does not match the archive. No assets were changed."
             fi
-            expected=$(jq -c --arg name "$asset" --argjson id "$id" \
-              '. + [{name: $name, id: $id, state: "uploaded"}]' <<< "$expected")
           done
-          stable=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name |
-              select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')
-          newest=$(printf '%s\n%s\n' "$stable" "$RELEASE_TAG" | sort -V | tail -n 1)
-          make_latest=false
-          if [[ "$newest" == "$RELEASE_TAG" ]]; then
-            make_latest=true
-          fi
-          draft=$(verify_draft)
-          jq -e --argjson expected "$expected" \
-            '([.assets[] | {name, id, state}] | sort_by(.name)) == ($expected | sort_by(.name))' <<< "$draft" > /dev/null
+
+          # Compare numeric version components across all published stable releases.
+          make_latest=$(gh api --paginate "$repo/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' |
+            python3 -c '
+          import re
+          import sys
+
+          def version(tag):
+              return tuple((len(part), part) for part in tag[1:].split("."))
+
+          current = version(sys.argv[1])
+          stable = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+          newest = max((version(tag) for tag in map(str.strip, sys.stdin) if stable.fullmatch(tag)), default=())
+          print("false" if newest > current else "true")
+          ' "$RELEASE_TAG")
+
+          for asset in "$archive" "$archive.sha256"; do
+            if [[ -z "${ids[$asset]:-}" ]]; then
+              encoded=$(jq -nr --arg name "$asset" '$name | @uri')
+              uploaded=$(curl --fail-with-body --silent --show-error --request POST \
+                --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
+                --data-binary "@$asset" "https://uploads.github.com/$endpoint/assets?name=$encoded")
+              ids[$asset]=$(verify_asset "$asset" "${digests[$asset]}" <<< "$uploaded") ||
+                fail "Upload of $asset did not return the expected asset."
+            fi
+          done
+
+          assets=$(list_assets)
+          jq -e --arg name "$archive" --argjson archive_id "${ids[$archive]}" \
+            --argjson checksum_id "${ids[$archive.sha256]}" \
+            --arg archive_digest "${digests[$archive]}" --arg checksum_digest "${digests[$archive.sha256]}" '
+              length == 2 and
+              any(.[]; .name == $name and .id == $archive_id and .state == "uploaded" and .digest == $archive_digest) and
+              any(.[]; .name == ($name + ".sha256") and .id == $checksum_id and .state == "uploaded" and .digest == $checksum_digest)
+            ' <<< "$assets" > /dev/null || fail 'The draft asset inventory changed before publication.'
+          # Tag rules must block updates and deletions through the publish request.
+          verify_draft
           gh api -X PATCH "$endpoint" -F draft=false -f make_latest="$make_latest" \
             | jq -e --arg tag "$RELEASE_TAG" 'select((.draft | not) and .tag_name == $tag).html_url'
