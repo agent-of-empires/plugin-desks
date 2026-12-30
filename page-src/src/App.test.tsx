@@ -1893,6 +1893,21 @@ describe("one page for every desk", () => {
     }
   });
 
+  it("All with nothing waiting: a question's row is there right after it was sent, not at the next regular look", async () => {
+    const t = twoDesks({ link: "all", calm: true });
+    await screen.findByRole("button", { name: "Ask the Review orchestrator" });
+    vi.useFakeTimers();
+    try {
+      t.more.progress = { review: { rows: [{ key: "m1", title: "What waits?", you: true, status: "You asked · answering", at: new Date().toISOString() }] } };
+      await act(() => t.store.askDesk("review", "What waits?").then(() => {}));
+      expect(deskBox("Review").queryByText("What waits?")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(deskBox("Review").getByText("What waits?")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("All: a question that did not go says why and keeps its text, also when the desk refused it", async () => {
     const t = twoDesks({ link: "all", calm: true });
     t.more.refuseAsk = "the plugin is restarting";
