@@ -1,16 +1,25 @@
 """One Desks program for a data folder: each keeps the desks in memory, so two would save over each other. The lock is the
 system's, which frees it however the program ends; the file stays, and holds nobody off by itself."""
 import fcntl
+import os
 
 from .rpc import log
 
 FILE = "in-use.lock"
 LOOK_EVERY = 0.5  # seconds between two tries for the folder
 SAY_AFTER = 10  # seconds until the page says so: a program that outlived its aoe ends before that, most of the time
-GIVE_UP = 90  # and until it is left to the other: one that waited on would have the desks when the other one is updated
+# A program whose aoe is gone ends with the job at hand, or after END_AFTER while that one waits (for a GitHub that can't be reached),
+# or END_MOST later when something keeps the desks' lock. So whoever has the folder for GIVE_UP has an aoe that lives.
+END_AFTER = 45
+END_MOST = 30
+GIVE_UP = 90  # until it is left to the other: one that waited on would have the desks as soon as the other one is stopped or updated
 
 SAID = "Desks is already running in another aoe on this computer. To use it here, stop the other aoe, then restart this one."
 STARTING = "the desks are still starting; try again in a few seconds"
+
+
+def leave():
+    os._exit(0)
 
 
 def take(root):

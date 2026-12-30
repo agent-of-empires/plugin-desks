@@ -63,7 +63,9 @@ plugin read holds back its desk the same way; one with broken content is moved a
 **One program for a data folder.** (`desk_core.alone`) Before it reads a desk the program takes a system lock (`flock`) on
 `in-use.lock` in the plugin's data folder, and has it until it ends. While another program has it, commands answer that the
 desks are still starting; after 10 seconds the page, the terminal view and each command say that Desks already runs in another
-aoe. That program reads and writes no desk and asks aoe and GitHub for nothing. After 90 seconds it no longer tries for the folder.
+aoe. That program reads and writes no desk and asks aoe and GitHub for nothing. After 90 seconds it no longer tries for the folder:
+it would have the desks as soon as the other aoe is stopped or updated, and that aoe's sessions are not in its list. A program whose own aoe is
+gone ends within 75 seconds, after the page actions it was sent, so it keeps nobody out for longer.
 
 **Worker.** One per desk that is on. Its store (`desk.json` under
 `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk id>/`, written atomically, mode 0600)

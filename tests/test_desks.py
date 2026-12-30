@@ -220,6 +220,14 @@ class OffAndOn(Desks):
         self.assertEqual((self.host.workers["build"].store.data["relays"], self.on_disk()["relays"]), ([], []))
         self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"].count("S1"), 1)
 
+    def test_a_desk_that_cannot_be_made_again_at_first_goes_on_with_its_store(self):
+        self.set("build", False)
+        with mock.patch.object(W.Worker, "__init__", side_effect=OSError(24, "Too many open files")):
+            self.set("build", True)
+        self.assertIn("Too many open files", self.host.held["build"])
+        self.host.handle("__tick__", {})
+        self.assertIs(self.host.workers["build"].store, self.old.store)
+
     def test_a_start_that_fails_late_leaves_the_worker_that_came_after_it(self):
         start, new = W.Worker.start, []
 

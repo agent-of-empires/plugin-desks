@@ -1,4 +1,5 @@
 """Two Desks programs on one data folder (desk_core/alone.py): the second one says so, and does nothing else."""
+import contextlib
 import json
 import os
 import signal
@@ -43,7 +44,8 @@ class Aoe:
                 self.replies[msg["id"]] = msg["result"]
                 continue
             self.asked.append((msg["method"], msg["params"]))
-            self.send(id=msg["id"], result={"sessions": [], "projects": [], "value": None})
+            with contextlib.suppress(ValueError, BrokenPipeError):  # aoe is gone
+                self.send(id=msg["id"], result={"sessions": [], "projects": [], "value": None})
 
     def command(self, name, **params):
         rid = f"c{len(self.replies)}"
@@ -113,6 +115,56 @@ class Alone(unittest.TestCase):
         self.assertFalse(json.loads((self.root / "build" / "definition.json").read_text())["enabled"])
         self.assertNotIn("elsewhere", page_of(late.shown())["desks"])
         self.assertIn("is off", late.command("build.state")["error"])
+
+    def orphan(self, hang):
+        """A program with a card, whose job at hand hangs when its aoe goes: how it left."""
+        left, go = [], threading.Event()
+        aoe = self.program()
+        until(aoe.host.started.is_set)
+        handle, w = aoe.host.handle, aoe.host.workers["build"]
+        aoe.host.handle = lambda method, params: hang(aoe.host.lock, go) if method == "__hang__" else handle(method, params)
+        w.store.items["w1"] = {"key": "w1", "title": "x", "state": "open", "card": {"n": 1, "body": "Go?", "buttons": [{"label": "Yes"}]}}
+
+        def leave():
+            file = self.root / "build" / "desk.json"
+            left.append(((json.loads(file.read_text())["items"].get("w1") or {}).get("answer") if file.exists() else None, aoe.host.lock.owner == threading.get_ident()))
+        p = mock.patch.object(alone, "leave", leave)
+        p.start()
+        self.addCleanup(p.stop)
+        aoe.host.jobs.put(("__hang__", {}))
+        return aoe, left, go
+
+    @mock.patch.multiple(alone, END_AFTER=0.1)
+    def test_a_program_whose_aoe_is_gone_ends_while_github_does_not_answer_and_saves_the_answers_first(self):
+        def waits(lock, go):
+            with lock.released():
+                go.wait(10)
+        aoe, left, go = self.orphan(waits)
+        real, slow = os.fsync, lambda fd: (time.sleep(0.4), real(fd))  # the end comes in the middle of the save
+        with mock.patch("desk_core.store.os.fsync", slow):
+            aoe.send(method="answer", params={"desk": "build", "key": "w1", "card": 1, "button": "Yes", "origin": "dashboard"})
+            aoe.to.close()
+            until(lambda: left)
+        self.assertEqual((left[0][0]["button"], left[0][1], len(left)), ("Yes", True, 1))
+        go.set()
+
+    @mock.patch.multiple(alone, END_AFTER=0.1, END_MOST=0.1)
+    def test_it_ends_also_when_something_keeps_the_state_lock(self):
+        aoe, left, go = self.orphan(lambda lock, go: go.wait(10))
+        aoe.to.close()
+        until(lambda: left)
+        self.assertEqual(left, [(None, False)])
+        go.set()
+        until(lambda: len(left) == 2 or not aoe.ended.is_alive())
+
+    def test_one_that_ends_by_itself_is_not_ended_again(self):
+        with mock.patch.multiple(alone, END_AFTER=5), mock.patch.object(alone, "leave") as leave:
+            aoe = self.program()
+            until(aoe.host.started.is_set)
+            aoe.to.close()
+            aoe.ended.join(10)
+            self.assertTrue(aoe.host.over.is_set())
+            leave.assert_not_called()
 
     def test_the_lock_goes_with_the_program_that_has_it(self):
         env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}

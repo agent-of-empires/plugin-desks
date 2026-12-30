@@ -663,7 +663,8 @@ readable by you alone and deleted when their item ends.
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
 - **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
   `DESK_DATA_DIR` overrides it; a relative path is read from your home folder. One Desks at a time uses it: in a second
-  aoe on the same computer, the page says that Desks runs in the other one.
+  aoe on the same computer, the page says that Desks runs in the other one. Do not share
+  the folder between the computer and a container: each may not notice the other there.
 
 ## Development
 

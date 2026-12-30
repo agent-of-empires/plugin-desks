@@ -132,6 +132,7 @@ class Host:
         self.started = threading.Event()
         self.folder = None  # the lock on the data folder, held until this program ends (alone.py)
         self.barred = ""  # why no command is taken yet, while the folder is not this program's
+        self.over = threading.Event()  # run() is through, or this program is about to end
         self.elsewhere = False  # another program keeps it: what comes in is dropped
         self.outbox = {}
         self.out_ready = threading.Condition()
@@ -533,6 +534,8 @@ class Host:
                 try:
                     w = Worker(self.registry[did], host=self, store=store)
                 except OSError as e:  # its cards may all be there still: never an empty desk in their place
+                    if store:
+                        self.left[did] = store
                     self.hold(did, f"The desk's file can't be read right now ({e.strerror or type(e).__name__}). Nothing in it was changed, and the "
                                    f"desk tries again within a minute. The file: {self.root / did / 'desk.json'}")
                     continue
@@ -647,7 +650,9 @@ class Host:
                 worker.orch.unwanted(*res, self.spawn)
 
     def route(self, method, params):
-        if self.elsewhere and method != "__eof__":
+        if method == "__eof__" and self.threaded:
+            threading.Thread(target=self.end_soon, daemon=True).start()
+        elif self.elsewhere:
             return
         if method == "draft.open":  # at once: the page's next request, which does not queue, has the pass
             return self.attachments.open(params)
@@ -780,7 +785,21 @@ class Host:
         return [*((m, m[0]) for m in (w.msgs.values() if w else ())),
                 *((x, x.get("msg")) for x in (self.said, self.refused.get(did, {}), self.unnamed.get(did, {})))]
 
+    def end_soon(self):
+        """aoe is gone. The program ends after the page actions that came before, and with the state lock: never within a save."""
+        if self.over.wait(alone.END_AFTER):
+            return
+        self.actions.put(("__end__", {}))
+        if not self.over.wait(alone.END_MOST):
+            alone.leave()
+
     def run(self):
+        try:
+            return self.work()
+        finally:
+            self.over.set()
+
+    def work(self):
         self.threaded, self.main_thread = True, threading.get_ident()
         self.jobs.put(("__start__", {}))
         self.folder = alone.take(self.root)
@@ -835,6 +854,10 @@ class Host:
         self.started.wait()
         while True:
             method, params = self.actions.get()
+            if method == "__end__":
+                with self.lock:
+                    self.over.set()
+                    alone.leave()
             self.job(method, params)
 
     def sender(self):
