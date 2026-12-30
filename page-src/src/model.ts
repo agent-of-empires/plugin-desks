@@ -521,8 +521,12 @@ export interface DeskState {
   viewed: string[];
   /** the token of this page's last desk.open or click on the set of desks; "" once it was answered */
   asked: string;
+  /** the list as the worker sent it, without `moves` */
+  sent: DeskList | null;
   /** the moves of a desk to another one's place that the worker has not answered, each under its token */
   moves: Move[];
+  /** why the last move was not made, for a while */
+  unmoved: string;
   /** the last click the worker answered with the desk it led to */
   led: string;
   /** the other desks as this page left them: what was typed, opened and selected */
@@ -604,7 +608,9 @@ export const initialState: DeskState = {
   bodies: {},
   viewed: [],
   asked: "",
+  sent: null,
   moves: [],
+  unmoved: "",
   led: "",
   kept: {},
   off: null,
@@ -689,7 +695,7 @@ export type Action =
   | { type: "step"; by: 1 | -1 }
   | { type: "asked"; by: string }
   | { type: "move"; move: Move }
-  | { type: "moved"; by: string }
+  | { type: "moved"; by?: string; why: string }
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
   | { type: "asking"; at: DeskState["asking"] }
@@ -778,17 +784,19 @@ function toDesk(s: DeskState, id: string, now = Date.now()): DeskState {
 
 export interface Move {
   id: string;
-  /** the desk whose place it takes */
+  /** the desk whose place it takes, and whether it comes right after that one or right before it: true also when done twice */
   to: string;
+  after: boolean;
   by: string;
 }
 /** The desks in the order this page gave them, until the worker has it. */
 function moved(desks: DeskList, moves: readonly Move[]): DeskList {
   const rows = [...arr(desks.rows)];
-  for (const { id, to } of moves) {
-    const at = rows.findIndex((r) => r.id === to);
+  for (const { id, to, after } of moves) {
     const from = rows.findIndex((r) => r.id === id);
-    if (at >= 0 && from >= 0) rows.splice(at, 0, ...rows.splice(from, 1));
+    if (from < 0 || !rows.some((r) => r.id === to)) continue;
+    const [row] = rows.splice(from, 1);
+    rows.splice(rows.findIndex((r) => r.id === to) + (after ? 1 : 0), 0, row);
   }
   return { ...desks, rows };
 }
@@ -1169,9 +1177,11 @@ function step(s: DeskState, a: Action): DeskState {
       return x?.n === a.n ? { ...s, read: { ...s.read, [a.n]: x } } : s;
     }
     case "move":
-      return { ...s, moves: [...s.moves, a.move], desks: s.desks && moved(s.desks, [a.move]) };
-    case "moved":
-      return { ...s, moves: s.moves.filter((m) => m.by !== a.by) };
+      return { ...s, moves: [...s.moves, a.move], desks: s.desks && moved(s.desks, [a.move]), unmoved: "" };
+    case "moved": {
+      const moves = s.moves.filter((m) => m.by !== a.by);
+      return { ...s, moves, desks: s.sent && moved(s.sent, moves), unmoved: a.why };
+    }
     case "asked":
       return { ...s, asked: a.by };
     // none: aoe's Desks row, while the page was open on a link
@@ -1198,7 +1208,7 @@ function step(s: DeskState, a: Action): DeskState {
       const f = a.body as Frame;
       const was = s;
       const moves = s.moves.filter((m) => f.desks?.named?.[m.by] === undefined);
-      s = { ...s, moves, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
+      s = { ...s, moves, sent: f.desks || s.sent, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
       s = messaged(reopened(reworded(s)));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone

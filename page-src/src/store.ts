@@ -455,21 +455,21 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const moveDesk = async (desk: string, to: string) => {
     if (desk === to || isReadOnly(state)) return;
     const by = `${me}.m${++asks}`;
-    dispatch({ type: "msg", key: "move", text: null });
-    dispatch({ type: "move", move: { id: desk, to, by } });
+    const ids = arr(state.desks?.rows).map((r) => r.id);
+    const after = ids.indexOf(desk) < ids.indexOf(to);
+    dispatch({ type: "move", move: { id: desk, to, after, by } });
     const open = () => state.moves.some((m) => m.by === by);
     let why: string | undefined;
     try {
-      await act("desk.move", { to, by }, desk);
+      await act("desk.move", { to, after, by }, desk);
       await follow(by, () => !open(), 15_000);
       why = open() ? "Not moved: the desk did not answer. Try again." : state.desks?.named?.[by];
     } catch (e) {
       why = "Could not send that: " + errText(e);
     }
     if (!why) return;
-    dispatch({ type: "moved", by });
-    dispatch({ type: "msg", key: "move", text: why });
-    setTimeout(() => state.msgs.move === why && dispatch({ type: "msg", key: "move", text: null }), 10_000);
+    dispatch({ type: "moved", by, why });
+    setTimeout(() => state.unmoved === why && dispatch({ type: "moved", why: "" }), 10_000);
     void poll();
   };
 

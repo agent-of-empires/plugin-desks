@@ -44,21 +44,22 @@ test(`desktop, ${waits ? "beside a card" : "nothing waits"}: a desk dragged by i
   await page.mouse.up();
   await expect.poll(() => order(frame)).toEqual(MOVED);
   await expect(deskTabs(page).getByRole("tab").nth(1)).toContainText("Release desk");
-  expect(await actions(page, "desk.move", "releases")).toEqual([{ to: "build", by: expect.any(String) }]);
+  expect(await actions(page, "desk.move", "releases")).toEqual([{ to: "build", after: false, by: expect.any(String) }]);
   await page.waitForTimeout(2500); // the worker's own order takes over
   expect(await order(frame)).toEqual(MOVED);
   await expect(line(frame, "releases")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("phone: a finger that rests moves the desk, one that moves at once scrolls, a tap opens it", async ({ page }) => {
+test("phone: a finger that rests moves the desk also when it drifts, one that moves at once scrolls or swipes, a tap opens it", async ({ page }) => {
   const { frame } = await open(page, { width: 390, height: 844, touch: true, desk: null, ...desks() });
   const touch = await finger(page);
   await line(frame, "releases").scrollIntoViewIfNeeded();
   const [from, to] = [await middle(line(frame, "releases")), await middle(line(frame, "review"))];
-  const go = async () => {
-    for (let i = 1; i <= 12; i++) await touch("touchMove", { x: from.x, y: from.y + ((to.y - from.y) * i) / 12 });
+  const go = async (drift = 0) => {
+    for (let i = 1; i <= 12; i++) await touch("touchMove", { x: from.x + (drift * i) / 12, y: from.y + ((to.y - from.y) * i) / 12 });
   };
+  const lifted = frame.locator("[data-lifted]");
   await touch("touchStart", from);
   await go();
   await touch("touchEnd");
@@ -67,12 +68,34 @@ test("phone: a finger that rests moves the desk, one that moves at once scrolls,
   const by = at.y - from.y;
   from.y += by;
   to.y += by;
+  // a swipe to the left that stops short lifts nothing
   await touch("touchStart", from);
+  await touch("touchMove", { x: from.x - 30, y: from.y });
   await page.waitForTimeout(250);
-  await go();
-  await shot(page, "sort-all-390");
+  await expect(lifted).toHaveCount(0);
   await touch("touchEnd");
-  await expect.poll(() => order(frame)).toEqual(["build", "releases", "review"]);
+  for (const drift of [0, -60, 60]) {
+    await page.evaluate(() => ((window as unknown as { __hints: unknown[] }).__hints.length = 0));
+    await touch("touchStart", from);
+    await page.waitForTimeout(250);
+    await go(drift);
+    await expect(lifted).toHaveCount(1);
+    if (!drift) await shot(page, "sort-all-390");
+    await touch("touchEnd");
+    await expect.poll(() => order(frame)).toEqual(["build", "releases", "review"]);
+    // aoe hears nothing of a finger that goes to the left
+    const sent = await page.evaluate(() => (window as unknown as { __hints: { method: string; phase?: string }[] }).__hints.map((h) => h.phase));
+    if (drift < 0) expect(sent).not.toContain("move");
+    if (drift === 60) break;
+    // and back, for the next one
+    [from.y, to.y] = [to.y, from.y];
+    await touch("touchStart", from);
+    await page.waitForTimeout(250);
+    await go(drift);
+    await touch("touchEnd");
+    await expect.poll(() => order(frame)).toEqual(["build", "review", "releases"]);
+    [from.y, to.y] = [to.y, from.y];
+  }
   await expect(frame.getByRole("main", { name: "All desks" })).toBeVisible();
   await tap(page, line(frame, "releases"));
   await expect(line(frame, "releases")).toHaveCount(0);

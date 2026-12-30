@@ -996,6 +996,21 @@ describe("the page's tabs", () => {
     expect([ALL, "build", "docs", "gone"].map(beside)).toEqual([[undefined, "build"], [ALL, "docs"], ["build", undefined], [undefined, undefined]]);
   });
 
+  it("a move that fails goes back without the worker, another one stays, and its message is on every desk", () => {
+    const rows = ["a", "b", "c"].map((id) => ({ id, title: id }));
+    const order = (s: DeskState) => s.desks!.rows!.map((r) => r.id).join("");
+    const move = (id: string, to: string, after: boolean): Action => ({ type: "move", move: { id, to, after, by: `${id}${to}` } });
+    const sent = { type: "entry", body: { v: 1, desks: list(rows) }, err: "", now: 0 } as Action;
+    const both = [sent, move("c", "a", false), move("a", "b", true)].reduce(reducer, { ...initialState, desk: ALL });
+    expect([order(both), order(reducer(both, sent))]).toEqual(["cba", "cba"]);
+    const failed = reducer(both, { type: "moved", by: "ca", why: "No." });
+    expect([order(failed), failed.unmoved]).toEqual(["bac", "No."]);
+    expect(reducer(failed, { type: "desk", id: "b" }).unmoved).toBe("No.");
+    // the worker has it already, and says so later
+    const had = { type: "entry", body: { v: 1, desks: list([rows[1], rows[0], rows[2]]) }, err: "", now: 0 } as Action;
+    expect(order(reducer(failed, had))).toBe("bac");
+  });
+
   it("one desk is a heading, and none leaves aoe's title", () => {
     expect(tabsOf(on("build", list(two.slice(0, 1))))).toEqual({ tabs: [{ id: "build", title: "Build desk", icon: "hammer" }], selected: "build" });
     expect(tabsOf(on(MANAGE, list(two.slice(0, 1)))).tabs.map((t) => t.title)).toEqual(["Manage desks"]);

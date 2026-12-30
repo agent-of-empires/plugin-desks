@@ -448,20 +448,17 @@ class Host:
         self.apply()
 
     def move_desk(self, params):
-        """The desk takes the place of the desk `to`: the order everywhere."""
+        """The desk goes right before the desk `to`, or right after it: the order everywhere. Done twice it changes nothing."""
         did, to, by = params.get("desk"), params.get("to"), params.get("by")
         by = by if isinstance(by, str) and 0 < len(by) <= 40 else None
-        if by in self.named:  # the page did not get the answer, and asks again: a second time would move it back
-            return self.push_page()
         ids, why = list(self.registry), None
-        if did not in ids or to not in ids:
+        if did not in ids or to not in ids or did == to:
             why = "Not moved: that desk is gone."
         elif not by_hand(params):
             why = not_signed_in(params, "Move a desk")
         else:
-            at = ids.index(to)
             ids.remove(did)
-            ids.insert(at, did)
+            ids.insert(ids.index(to) + (params.get("after") is True), did)
             try:
                 roster.save(self.root, ids)
             except OSError as e:

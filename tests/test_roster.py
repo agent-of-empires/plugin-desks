@@ -121,10 +121,10 @@ class FirstStart(Roster):
         self.host.start()
         self.do("desk.add", starters=["build"])
         self.do("desk.add", starters=["notes"])
-        move = {"desk": "notes", "to": "build", "by": "tab.m1"}
-        for _ in range(2):  # a request whose answer was cut off comes again
-            page = self.do("desk.move", **move)
-            self.assertEqual([r["id"] for r in page["desks"]["rows"]], ["notes", "build"])
+        for after, want in ((False, ["notes", "build"]), (True, ["build", "notes"]), (False, ["notes", "build"])):
+            for _ in range(2):  # a request whose answer was cut off comes again
+                page = self.do("desk.move", desk="notes", to="build", after=after, by="tab.m1")
+                self.assertEqual([r["id"] for r in page["desks"]["rows"]], want)
         self.assertEqual((list(self.host.workers), roster.read(self.root), page["desks"]["named"]), (["notes", "build"], ["notes", "build"], {"tab.m1": ""}))
         self.do("desk.set", desk="notes", enabled=False)
         self.do("desk.set", desk="notes", enabled=True)

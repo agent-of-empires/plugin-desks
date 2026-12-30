@@ -38,10 +38,11 @@ const scrolls = (path: EventTarget[], by: 1 | -1) =>
 const atOf = (e: TouchEvent): At => ({ x: e.touches[0].clientX, y: e.touches[0].clientY, time: e.timeStamp });
 const selecting = () => document.getSelection()?.isCollapsed === false;
 
-/** Listens before aoe's script, which passes touches on: on a desk it gets none, on All none that goes to the left. */
+/** Keeps touches from aoe's script, which passes them on: on a desk it gets none, on All none that goes to the left. */
 export function watchSwipes(store: DeskStore) {
   type Follow = ReturnType<typeof swipeFrom>;
   let touch: { from: At; onAll: boolean; scrolls: (1 | -1)[]; follow?: Follow; done?: boolean } | null = null;
+  let kept: TouchEvent | null = null;
   const options = { capture: true, passive: true };
   addEventListener(
     "touchstart",
@@ -67,7 +68,7 @@ export function watchSwipes(store: DeskStore) {
       const at = atOf(e);
       if (touch.onAll) {
         const [dx, dy] = [at.x - touch.from.x, at.y - touch.from.y];
-        if (touch.done || dx < 0) e.stopPropagation();
+        if (touch.done || dx < 0) kept = e;
         // from here it is aoe's, whose sidebar follows the finger
         else if (dx > SLOP && dx > Math.abs(dy)) return void (touch = null);
       }
@@ -81,4 +82,6 @@ export function watchSwipes(store: DeskStore) {
     },
     options,
   );
+  // stopped last before the document, where aoe's script listens: a desk that is dragged (DeskList.tsx) hears it too
+  document.documentElement.addEventListener("touchmove", (e) => e === kept && e.stopPropagation(), { passive: true });
 }

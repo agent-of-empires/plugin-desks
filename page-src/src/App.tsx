@@ -343,7 +343,7 @@ export default function App({ store }: { store: DeskStore }) {
         <div className="h-2 flex-none" />
         <UndoStatus d={d} />
         <ReadsWait d={d} />
-        {s.msgs.move && <Msg className="flex-none px-4 pb-1.5">{s.msgs.move}</Msg>}
+        {s.unmoved && <Msg className="flex-none px-4 pb-1.5">{s.unmoved}</Msg>}
         {!all && news}
         <div id="desk" className={clsx("flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0", arming && "pointer-events-none")}>
           {!desk ? (
