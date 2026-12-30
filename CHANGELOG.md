@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.27.0...v0.28.0) (2026-12-30)
+
+
+### Features
+
+* dream mode suggests one instruction change a night ([#305](https://github.com/agent-of-empires/plugin-desks/issues/305)) ([539eaf6](https://github.com/agent-of-empires/plugin-desks/commit/539eaf666d10a7c6b9c7ecf6a6fd1d476208a5b4))
+* send a PR's news straight to the session that owns it ([#283](https://github.com/agent-of-empires/plugin-desks/issues/283)) ([e510c64](https://github.com/agent-of-empires/plugin-desks/commit/e510c6419665a081ebe55bfcd96a9cad187071be))
+
+
+### Bug Fixes
+
+* **desk:** keep the final drafts path on the card's record ([#303](https://github.com/agent-of-empires/plugin-desks/issues/303)) ([442c7ab](https://github.com/agent-of-empires/plugin-desks/commit/442c7ab5e7ddd8cb57cd0796c28e02e724102b67))
+
 ## [0.27.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.26.0...v0.27.0) (2026-12-29)
 
 

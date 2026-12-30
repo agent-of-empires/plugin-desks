@@ -1,6 +1,6 @@
 id = "agent-of-empires.desks"
 name = "Desks"
-version = "0.27.0"
+version = "0.28.0"
 api_version = 74
 aoe_version = ">=1.30.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
@@ -293,7 +293,7 @@ id = "desk"
 # Read "Settings" in AGENTS.md before adding one. Which desks are on is no setting: each desk's page turns it on and
 # off (its definition.json).
 
-# Settings for the orchestrators' own terminal sessions only, one per desk that is on; work
+# Settings for the orchestrators' own terminal sessions, one per desk that is on, and dream mode; work
 # sessions take theirs from the orchestrator's own aoe add. The manifest has no setting groups,
 # so these share the "Orchestrator" label prefix. All optional: blank keeps the desks' defaults.
 # A change replaces each running orchestrator when it is next idle. Each orchestrator is titled
@@ -320,3 +320,10 @@ key = "orchestrator_acp"
 label = "Orchestrator session: use the ACP view"
 description = "Start the orchestrator and the sessions it suggests in aoe's structured (ACP) view instead of the terminal. Off: the terminal view. The desk designer follows it too. A view change replaces an orchestrator at its next Idle or Stopped moment, so one that waits on an approval stays until it is answered."
 type = "bool"
+
+[[settings]]
+key = "dream"
+label = "Dream mode"
+description = "At night, between 4:00 and 7:00, each desk's orchestrator looks back at the day's answers and may suggest one change to its instructions. The suggestion waits on a card; nothing changes without your yes. Your computer has to be awake at that time. It works with every agent and costs about one more turn of the orchestrator a night. When you wrote nothing and chose nothing twice, nothing is asked."
+type = "bool"
+default = true

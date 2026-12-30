@@ -79,11 +79,12 @@ def events(w, p):
     for (by, it), a in zip(read, answers):  # one press on cards that share a label
         if rest := by and [x["key"] for b, x in read if b == by and x is not it]:
             a["with"] = rest[:WITH_MAX]
-    rest = [e for e in out["events"] if e.get("type") != "answer"]
+    rest = [e for e in out["events"] if e.get("type") not in ("answer", "dream")]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
     res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
                       for x in w.to_purge()]  # as things stand now, not kept with the batch
+    res["events"] += w.host.dreams.question(w)  # the last, and never again
     if not res["changes"]:
         del res["changes"]
     if res["answers"]:
@@ -672,7 +673,8 @@ def open_card(w, item, c, looked=None):
     w.keep_media(item, looked)
     w.show_media(item["key"])
     w.host.make(w.desk.id, item["key"])
-    w.host.phone.card(w, item)
+    if not c.get("dream"):  # made at night, and it waits for the morning
+        w.host.phone.card(w, item)
 
 
 def drop_card(w, p):
@@ -923,6 +925,8 @@ def forget(w, p):
 
 
 def instructions_put(w, p):
+    if "dream" in p:
+        return {"ok": True, "note": w.host.dreams.answer(w, p["dream"])}
     entry, problem = instructions_entry(p)
     if problem:
         raise CommandError(problem)

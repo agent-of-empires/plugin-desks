@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import attachments, card as cards
-from . import commands, due, folder as folders, look, media, requests, roster, rules, stall, state, watch
+from . import commands, dream, due, folder as folders, look, media, requests, roster, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, is_repo, orch_effective, orch_overrides, orch_settings,
@@ -48,6 +48,7 @@ FOLDERS_SHOWN = 6  # to choose a project from
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
+LINE_GAP = 60  # seconds between two looks at what a session writes, after one that woke the orchestrator
 DEFAULT_PROFILE_RETRY = 300  # seconds before aoe is asked again for a default profile it could not name
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
@@ -62,7 +63,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASK_TITLE = 80
 ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "desk.schedule", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -113,7 +114,7 @@ def not_signed_in(params, what):
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
 
 
-RULES_TITLE, APPROVE = "Change to the desk instructions", "Approve"
+RULES_TITLE, APPROVE = "Change to the desk instructions", rules.APPROVE
 
 
 def by_hand(params):
@@ -220,6 +221,7 @@ class Worker:
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
+        self._last_paused = self.paused()  # effective paused state at the last tick, for schedule transitions
 
     @property
     def maintainer(self):
@@ -427,6 +429,12 @@ class Worker:
         it["lastFeed"] = iso(now())
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
+        elif c.get("dream") and not c.get("rules"):
+            self.host.dreams.answered(self, c, a.get("button"))
+            if a.get("button"):
+                self.end(it, "done", f"{a['button']}: {c['dream']}")
+            out["note"] = "the desk saw to it: nothing to do" if a.get("button") else (
+                "words alone change nothing here: Dream mode on the plugin's settings page, off and on again, starts it. Tell them, and end the item")
         return out
 
     def final_path(self, key, n):
@@ -664,8 +672,8 @@ class Worker:
                *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
-               # never -y: in the terminal view every session runs in a mode that judges each action
-               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") and not acp else []),
+               # never -y; only a named claude gets its mode flag, which another agent refuses
+               *(["--extra-args", "--permission-mode auto"] if tool == "claude" and not acp else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
@@ -702,8 +710,151 @@ class Worker:
         """Run the aoe CLI with the lock given up; done(code, out, err) runs on the main loop."""
         self.host.spawn(argv, done, self)
 
+    def _schedule(self):
+        return self.store.data.get("schedule")
+
+    def _parse_hhmm(self, value):
+        if not isinstance(value, str):
+            return None
+        value = value.strip()
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+            return None
+        h, m = int(value[:2]), int(value[3:])
+        return h * 60 + m
+
+    def _local_now(self):
+        return now().astimezone()
+
+    _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    _WEEKDAY_ABBR = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+    def _parse_days(self, value):
+        """Days as 0..6 (Monday..Sunday): accept a list of ints or weekday names, or a comma-separated string."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            parts = [p.strip() for p in value.split(",") if p.strip()]
+        elif isinstance(value, (list, tuple)):
+            parts = list(value)
+        else:
+            return None
+        if not parts:
+            return None
+        out = []
+        for part in parts:
+            if isinstance(part, bool):
+                return None
+            if isinstance(part, int):
+                if 0 <= part <= 6:
+                    out.append(part)
+                    continue
+                return None
+            if isinstance(part, str):
+                p = part.strip().lower()
+                if p.isdecimal():
+                    n = int(p)
+                    if 0 <= n <= 6:
+                        out.append(n)
+                        continue
+                    return None
+                # full or abbreviated name
+                for i, name in enumerate(self._WEEKDAYS):
+                    if p == name or p == self._WEEKDAY_ABBR[i]:
+                        out.append(i)
+                        break
+                else:
+                    return None
+                continue
+            return None
+        return out if out else None
+
+    def in_schedule_window(self, sched=None, dt=None):
+        """Whether `dt` (local) falls inside the working window of `sched`."""
+        sched = sched if sched is not None else self._schedule()
+        if not isinstance(sched, dict):
+            return True
+        if dt is None:
+            dt = self._local_now()
+        days = sched.get("days")
+        if not isinstance(days, list) or not days:
+            return True
+        if dt.weekday() not in days:
+            return False
+        start = self._parse_hhmm(sched.get("start"))
+        end = self._parse_hhmm(sched.get("end"))
+        if start is None or end is None or start >= end:
+            return False
+        # seconds of the minute count as part of it: 09:00:30 is inside
+        mins = dt.hour * 60 + dt.minute
+        return start <= mins < end
+
+    def schedule_paused_until(self):
+        """The next window start (ISO, UTC) when the desk is paused by its schedule; None otherwise."""
+        sched = self._schedule()
+        if not isinstance(sched, dict):
+            return None
+        if self.store.data.get("paused"):
+            return None  # a manual pause takes precedence; no scheduled resume
+        hold = self.store.data.get("scheduleHoldUntil")
+        if hold:
+            try:
+                if ts(hold) > now():
+                    return None  # a hold keeps the desk running
+            except Exception:
+                pass
+        if self.in_schedule_window(sched):
+            return None
+        local = self._local_now()
+        raw_days = sched.get("days")
+        days = [d for d in (raw_days if isinstance(raw_days, list) else []) if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6]
+        start = self._parse_hhmm(sched.get("start"))
+        if not days or start is None:
+            return None
+        sh, sm = divmod(start, 60)
+        best = None
+        # two weeks cover every weekday twice, so a weekly window skipped by a daylight-saving gap is
+        # found on its next occurrence instead of leaving the desk with no next start
+        for offset in range(0, 15):
+            d = local.date() + timedelta(days=offset)
+            if d.weekday() not in days:
+                continue
+            naive = datetime(d.year, d.month, d.day, sh, sm)
+            # both occurrences of an ambiguous (fall-back) start are kept; a start in a daylight-saving
+            # gap does not exist, so use the first valid instant inside the window instead
+            cands = [naive.replace(fold=fold).astimezone() for fold in (0, 1)
+                     if naive.replace(fold=fold).astimezone().astimezone().replace(tzinfo=None) == naive]
+            if not cands:
+                lo = min(naive.replace(fold=fold).astimezone() for fold in (0, 1)).astimezone(timezone.utc)
+                for mins in range(1, 241):
+                    t = (lo + timedelta(minutes=mins)).astimezone()
+                    if t.date() == d and self.in_schedule_window(sched, t):
+                        cands = [t]
+                        break
+            for cand in cands:
+                if cand > local and (best is None or cand < best):
+                    best = cand
+        if best is not None:
+            return iso(best.astimezone(timezone.utc))
+        # never let a missing next-window time mean the desk runs outside its hours
+        return iso(now() + timedelta(days=1))
+
     def paused(self):
-        return self.store.data.get("paused")
+        manual = self.store.data.get("paused")
+        if manual:
+            return manual
+        sched = self._schedule()
+        if not isinstance(sched, dict):
+            return None
+        hold = self.store.data.get("scheduleHoldUntil")
+        if hold:
+            try:
+                if ts(hold) > now():
+                    return None  # held running
+            except Exception:
+                pass
+        if self.in_schedule_window(sched):
+            return None
+        return self.schedule_paused_until() or iso(now() + timedelta(days=1))
 
     def call(self, method, params=None, **kw):
         return self.host.call(method, params, **kw)
@@ -767,6 +918,8 @@ class Worker:
             self.media_made(**params["made"])
         elif method == "desk.pause":
             self.set_paused(params)
+        elif method == "desk.schedule":
+            self.set_schedule(params)
         elif method == "notify.set":
             self.set_notify(params)
         elif method == "orch.set":
@@ -996,23 +1149,31 @@ class Worker:
         """The item of the change to the instructions that is not decided yet: one at a time, as each holds the full text."""
         return next((it for it in self.store.items.values() if it.get("rules") and it.get("state") not in ENDED), None)
 
-    def propose_rules(self, text, why):
-        """A change from a desk command, which any agent on the machine can run: a card that only this makes. Its Approve
-        puts the text it holds in use (decided); no other card has one."""
+    def propose_rules(self, text, why, dreamed=None):
+        """A change from a desk command, which any agent on the machine can run, or `dreamed`, its title: a card that only this
+        makes. Its Approve puts the text it holds in use (decided); no other card has one."""
         it = self.proposal() or {**commands.new_item(self, {"title": RULES_TITLE}), "rules": True}
         commands.open_card(self, it, {"body": why or "No reason given.", "buttons": [{"label": APPROVE}, {"label": "Discard"}],
-                                      "rules": text, "diff": rules.diff(self.instructions(), text)})
+                                      "rules": text, "diff": rules.diff(self.instructions(), text),
+                                      **({"dream": dreamed} if dreamed else {})})
+        why = dreamed or why
         log(f"instructions: a change proposed{': ' + why if why else ''}")
         return it
+
+    def open_silent(self, title, card):
+        """A card of the desk's own, with no notification."""
+        commands.open_card(self, commands.new_item(self, {"title": title}), dict(card))
 
     def decided(self, it, c, a):
         """The orchestrator read the answer to a proposed change, so it can't be taken back any more. True: its text is in
         use now. Words alone decide nothing: the next change comes on the same item."""
-        pressed = a.get("button")
+        pressed, what = a.get("button"), c.get("dream") or c["body"]
         if pressed == APPROVE:
-            self.save_rules(c["rules"], a.get("from") or "you", "approved", f"Approved: {c['body']}")
+            self.save_rules(c["rules"], a.get("from") or "you", "approved", f"{dream.FROM if c.get('dream') else 'Approved: '}{what}")
         if pressed:
-            self.end(it, "done" if pressed == APPROVE else "dropped", f"{'In use' if pressed == APPROVE else 'Discarded'}: {c['body']}")
+            self.end(it, "done" if pressed == APPROVE else "dropped", f"{'In use' if pressed == APPROVE else 'Discarded'}: {what}")
+        if c.get("dream"):
+            self.host.dreams.answered(self, c, pressed)
         return pressed == APPROVE
 
     def withdraw_proposal(self):
@@ -1041,9 +1202,13 @@ class Worker:
         if new is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
+            it = self.proposal()
+            dreamed = it and (it.get("card") or {}).get("dream")
             gone = self.withdraw_proposal()
+            if dreamed:  # the desk's own: nobody proposes it again, and dream mode waits while it is open
+                self.end(it, "dropped", "A Restore replaced the text it was made from.")
             self.event({"type": "rules_changed", "kind": "restore", "why": why, "version": new["id"],
-                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone else {})})
+                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone and not dreamed else {})})
             self.msg("instructions", "Restored. The orchestrator hears of it now." + (
                 " The change that waited on a card was made from the text before, so that card is withdrawn." if gone else ""))
         self.save()
@@ -1338,16 +1503,94 @@ class Worker:
             self.msg("pause", not_signed_in(params, "Pause and resume work"))
             return self.push()
         want = bool(params.get("paused"))
-        if want == bool(self.paused()):
-            return self.push()
-        self.store.data["paused"] = iso(now()) if want else None
-        log("desk paused" if want else "desk resumed: one catch-up refresh")
-        if not want:
+        manual = self.store.data.get("paused")
+        # no-op only when the manual state already is what is asked and the desk is not held by the schedule
+        if want:
+            if manual:
+                return self.push()
+        else:
+            if not manual and self.schedule_paused_until() is None:
+                return self.push()
+        if want:
+            self.store.data["paused"] = iso(now())
+            self.store.data["scheduleHoldUntil"] = None  # a manual pause overrides the schedule
+            log("desk paused")
+        else:
+            self.store.data["paused"] = None
+            sched = self._schedule()
+            if isinstance(sched, dict) and not self.in_schedule_window(sched):
+                # resuming during an off window keeps the desk running until the next window opens
+                self.store.data["scheduleHoldUntil"] = self.schedule_paused_until()
+            else:
+                self.store.data["scheduleHoldUntil"] = None
+            log("desk resumed: one catch-up refresh")
             self.orch.waited()
             self.orch.note("The maintainer paused the desk for a while and resumed it; this refresh catches up.")
+        self._last_paused = self.paused()
         self.save()
         self.push()
         if not want:
+            if self.threaded:
+                self.jobs.put(("__refresh__", {"desk": self.desk.id}))
+            else:
+                self.refresh(force=True)
+
+    def set_schedule(self, params):
+        """Working hours: None disables it; otherwise {days, start, end}."""
+        if not by_hand(params):
+            self.msg("schedule", not_signed_in(params, "Change the working hours"))
+            return self.push()
+        params = params if isinstance(params, dict) else {}
+        # the cached state catches a transition since the last tick; paused() catches one since then
+        before = bool(self._last_paused) or bool(self.paused())
+        # disable
+        if params.get("enabled") is False or ("schedule" in params and params.get("schedule") in (None, False)):
+            old = self._schedule()
+            self.store.data["schedule"] = None
+            self.store.data["scheduleHoldUntil"] = None
+            self._after_schedule_change(before, changed=old is not None)
+            return
+        # build from a schedule object or top-level fields
+        sched = params.get("schedule")
+        if not isinstance(sched, dict):
+            sched = {"days": params.get("days"), "start": params.get("start"), "end": params.get("end")}
+        # days may arrive as weekday names or a comma-separated string
+        days = self._parse_days(sched.get("days"))
+        if days is None:
+            self.msg("schedule", "Working hours: days must be a non-empty list of weekdays (0=Monday .. 6, or Mon..Sun).")
+            return self.push()
+        days = sorted(set(days))
+        start = sched.get("start")
+        end = sched.get("end")
+        smin = self._parse_hhmm(start)
+        emin = self._parse_hhmm(end)
+        if smin is None or emin is None or smin >= emin:
+            self.msg("schedule", "Working hours: start and end must be HH:MM with start before end.")
+            return self.push()
+        old = self._schedule()
+        new_sched = {"days": days, "start": f"{smin // 60:02d}:{smin % 60:02d}", "end": f"{emin // 60:02d}:{emin % 60:02d}"}
+        changed = old != new_sched
+        self.store.data["schedule"] = new_sched
+        # enabling/changed schedule: drop a stale hold
+        if changed:
+            self.store.data["scheduleHoldUntil"] = None
+        self._after_schedule_change(before, changed=changed)
+
+    def _after_schedule_change(self, before, changed=True):
+        """Save a schedule change; when it lets the desk run again, catch up as a manual resume does."""
+        self.msgs.pop("schedule", None)  # a successful change clears an earlier refusal
+        if not changed:
+            # an unchanged resubmission leaves the last tick's state alone, so a window that opened
+            # since then still catches up on the next tick
+            return self.push()
+        after = self.paused()
+        self._last_paused = after
+        self.save()
+        self.push()
+        if before and not after:
+            log("desk resumed by schedule: one catch-up refresh")
+            self.orch.waited()
+            self.orch.note("The desk's working hours changed; this refresh catches up.")
             if self.threaded:
                 self.jobs.put(("__refresh__", {"desk": self.desk.id}))
             else:
@@ -1434,7 +1677,8 @@ class Worker:
         self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
         data = self.store.data
         global_orch, effective_orch, active_orch = orch_settings(self.settings), self.effective_orch_settings(), self.active_orch_settings()
-        ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
+        ctx = {"rev": self.rev, "paused": self.paused(), "schedule": self.store.data.get("schedule"),
+               "schedulePausedUntil": self.schedule_paused_until(), "scheduleHoldUntil": self.store.data.get("scheduleHoldUntil"), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "layout": data["listLayout"], "notify": data["notify"], "every": data["every"], "everyAll": self.host.phone.all, "aside": bool(data.get("aside")),
                "orchSession": {"own": orch_overrides(data.get("orchestrator")),
@@ -1539,6 +1783,30 @@ class Worker:
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         self.release()  # should a timer be lost
+        self.watch_lines()  # first: a refresh ends the tick
+        # a hold that ran out no longer keeps the desk running
+        hold = self.store.data.get("scheduleHoldUntil")
+        before = self._last_paused  # effective paused state at the previous tick
+        if hold:
+            try:
+                if ts(hold) <= now():
+                    self.store.data["scheduleHoldUntil"] = None
+            except Exception:
+                self.store.data["scheduleHoldUntil"] = None
+        after = self.paused()
+        self._last_paused = after
+        # the schedule turned the desk from paused to running: catch up as a manual resume does
+        if before and not after:
+            log("desk resumed by schedule: one catch-up refresh")
+            self.orch.waited()
+            self.orch.note("The desk's working hours started; this refresh catches up.")
+            self.save()
+            self.push()
+            if self.threaded:
+                self.jobs.put(("__refresh__", {"desk": self.desk.id}))
+            else:
+                self.refresh(force=True)
+            return
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
             self.refresh(force=True, quiet=True)
             return
@@ -1587,6 +1855,27 @@ class Worker:
         for it in self.store.items.values():
             self.check_drafts(it)
 
+    def watch_lines(self):
+        """The new lines in the state files of its sessions, also of one that works, for the tick's nudge."""
+        for sid, s in self.store.data["sessions"].items():
+            if self.session_is_live(s) and not 0 <= time.time() - s.get("lineAt", 0) < LINE_GAP:
+                self.tell_lines(sid, s)
+
+    def tell_lines(self, sid, s):
+        """What the session wrote since the last look is an event, urgent unless it is only a plan; the caller wakes the
+        orchestrator. One event for a session: the lines it has not read yet come with the new ones."""
+        got = requests.new(self.session_dir(sid), s)
+        if not got:
+            return
+        urgent = not requests.is_plan(got)
+        if urgent:
+            s["lineAt"] = time.time()
+        for e in self.orch.st["events"]:
+            if e.get("type") == "session_line" and e.get("session") == sid:
+                got, urgent = requests.join(e["untrusted"], got), urgent or bool(e.get("now")) and not e.get("told")
+        self.event({"type": "session_line", "key": s.get("key"), "session": sid, "untrusted": got},
+                   wake=None if urgent else False, urgent=urgent)
+
     @staticmethod
     def may_repeat(s):
         """The session goes on from what it asked: a file it writes from now is told, also with the content it had."""
@@ -1621,24 +1910,29 @@ class Worker:
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        asked = self.asked(sid, s) if status in ("Idle", "Waiting") else None
-        if asked:
-            ev["untrusted"], turned = asked, True
-        self.event(ev, wake=bool(asked) or status != "Idle")
+        if status in ("Idle", "Waiting") and self.session_is_live(s):
+            self.tell_lines(sid, s)
+            turned = self.show_line(sid, s) or turned
+        # a line it was not told of, such as a plan: it waits for an answer now
+        self.event(ev, wake=status != "Idle" or any(e.get("type") == "session_line" and e.get("session") == sid and not e.get("told")
+                                                    for e in self.orch.st["events"]))
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
         if turned:
             self.push()
 
-    def asked(self, sid, s):
-        """The line in the session's state files that says why it stopped, new since the last one: on the event and
-        on its item until it works again. Only shown: nothing acts on it."""
-        got = requests.newest(self.session_dir(sid), s) if self.session_is_live(s) else None
+    def show_line(self, sid, s):
+        """What the session stopped with, new since its last stop: on its item until it works again; a question there gives
+        way only to another, or to what its own file says of the work since. Only shown: nothing acts on it."""
+        found = requests.stopped(self.session_dir(sid), s)
         it = self.store.items.get(s.get("key") or "")
-        if got and it and it.get("state") not in ENDED:
-            it["asks"] = {"text": got["request"], "session": sid, "at": iso(now())}
-        return got
+        for got in found if it and it.get("state") not in ENDED else ():
+            was = it.get("asks") or {}
+            over = requests.SAYS if was.get("file") == got["file"] else requests.ASKS
+            if was.get("session") != sid or not requests.ASKS.match(was["text"]) or over.match(got["text"]):
+                it["asks"] = {**got, "session": sid, "at": iso(now())}
+        return bool(found)
 
     def orch_status(self, status):
         """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane (or an ACP one's history) for a stall."""
@@ -2242,4 +2536,3 @@ class Worker:
             self.orch.gone(f"session {kind}")
         self.save()
         self.push()
-
