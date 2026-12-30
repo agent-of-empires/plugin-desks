@@ -65,6 +65,48 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     expect(errors).toEqual([]);
   });
 
+  test(`${size.name}: Escape closes the Agent field and goes back to its row; without the default's name it says Default`, async ({ page }) => {
+    const { frame } = await open(page, { ...size, ...NEW, extra: { choices: [{ agents: "failed", models: "failed", base: null }] } });
+    const field = frame.getByRole("button", { name: /^Agent/ });
+    await field.click();
+    await expect(frame.getByText("The list of agents could not be read.")).toBeVisible();
+    await expect(field).toHaveText(/orchestrators\. .*Default$/);
+    await expect(frame.locator("[data-runs-on]")).not.toContainText(/claude|the agent's own/);
+    await frame.getByRole("group", { name: "Orchestrator models" }).getByRole("button", { name: "Default" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveAttribute("aria-expanded", "false");
+    await expect(field).toBeFocused();
+  });
+
+  test(`${size.name}: an add takes its agent and model along, and leaves others chosen meanwhile`, async ({ page }) => {
+    const { frame } = await open(page, { ...size, meta: [DESK_META[1], { id: "docs", title: "Docs desk", icon: "rocket", own: true }], on: ["review"], desk: "review", desks: { starters: STARTERS }, extra: { changeDelay: 600 } });
+    const toManage = async () => {
+      await deskTabs(page).getByRole("tab", { name: /^All/ }).click();
+      await frame.getByRole("button", { name: "Manage desks" }).click();
+    };
+    await toManage();
+    const all = frame.getByRole("main", { name: "Manage desks" });
+    const field = all.getByRole("button", { name: /^Agent/ });
+    const models = all.getByRole("group", { name: "Orchestrator models" });
+    await field.click();
+    await all.getByRole("group", { name: "Orchestrator agents" }).getByRole("button", { name: "pi", exact: true }).click();
+    await models.getByRole("button", { name: "aoe large" }).click();
+    await all.getByRole("button", { name: "Add a desk of your own" }).click();
+    await all.getByLabel("Name").fill("Release desk");
+    await all.getByLabel("What it does for you").fill("Prepares a release.");
+    await field.click();
+    await all.getByRole("button", { name: "Design the desk" }).click();
+    await models.getByRole("button", { name: "aoe free" }).click(); // before the add is answered
+    await expect(all.getByLabel("Name")).toHaveCount(0);
+    await expect(field).toHaveText(/pi · aoe free$/);
+    await all.getByRole("button", { name: "Add the Build desk" }).click();
+    await expect(frame.getByRole("heading", { name: "Build desk", level: 1 })).toBeAttached();
+    await toManage();
+    await all.getByRole("button", { name: "Add a desk of your own" }).click();
+    await expect(field).toHaveText(/Default: claude$/);
+    expect((await changes(page)).map(([, q]) => (q as { model?: string }).model)).toEqual(["aoe-large", "aoe-free"]);
+  });
+
   test(`${size.name}: a row has one status, and its menu pauses the desk and opens its settings`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, desk: "manage", desks: { starters: STARTERS } });
     const row = frame.locator('[data-desk="build"]');

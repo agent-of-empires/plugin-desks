@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ALL, arr, isShut, MANAGE, pauseOf } from "../model";
-import { clearForm, clearRunsOn, formOf, runsOn, typed } from "../newDesk";
+import { clearForm, formOf, runsOn, typed } from "../newDesk";
 import { useSpeech } from "../speech";
 import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
@@ -113,8 +113,9 @@ function useAdd(d: Desk) {
     }),
     send: async (id: string, params: { starters: string[]; forms?: object[] }) => {
       setSent(id);
-      const done = await d.changeDesks("desk.add", { ...params, ...runsOn(d) });
-      if (done) clearRunsOn(d);
+      const runs = runsOn(d);
+      const done = await d.changeDesks("desk.add", { ...params, ...runs });
+      if (done) d.dispatch({ type: "added", runs, desk: MANAGE }); // the desk that was added may be shown by now
       return done;
     },
   };

@@ -167,6 +167,20 @@ class Draft(Designs):
         self.assertEqual(argv[1:] if argv[1] == "add" else argv[3:], [
             "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--no-sandbox", "--tool", "claude",
             "--extra-args", "--permission-mode auto --model opus", "-l"])
+        self.ended()
+        self.assertEqual(self.designs(), [(1, "working")])
+        at = self.aoe / "artifacts" / "D1"
+        brief = (at / "brief.md").read_text()
+        for part in (FORM["purpose"], "The first question asks which repositories", "{P}.card.put", "{maintainer}", "{key}", "nothing on GitHub"):
+            self.assertIn(part, brief)
+        self.assertNotIn("{{", brief)
+        self.assertEqual(sorted(p.name for p in at.iterdir()), ["brief.md", "build.json", "notes.json"])
+        (line,) = self.told()
+        self.assertIn(str(at / "brief.md"), line)
+        # the examples are drafts that would pass, but for their names
+        for did in ("build", "notes"):
+            d = json.loads((at / f"{did}.json").read_text())
+            self.host.designer.made({}, {**d, "title": "Another"})
 
     def test_the_agent_chosen_in_the_form_designs_the_desk_and_then_runs_it(self):
         self.settings = {"orchestrator_agent": "claude", "orchestrator_model": "opus"}
@@ -204,20 +218,6 @@ class Draft(Designs):
         self.do("design.approve", n=x["n"], rev=self.all()["design"]["rev"])
         (did,) = set(self.host.workers) - before
         return did
-        self.ended()
-        self.assertEqual(self.designs(), [(1, "working")])
-        at = self.aoe / "artifacts" / "D1"
-        brief = (at / "brief.md").read_text()
-        for part in (FORM["purpose"], "The first question asks which repositories", "{P}.card.put", "{maintainer}", "{key}", "nothing on GitHub"):
-            self.assertIn(part, brief)
-        self.assertNotIn("{{", brief)
-        self.assertEqual(sorted(p.name for p in at.iterdir()), ["brief.md", "build.json", "notes.json"])
-        (line,) = self.told()
-        self.assertIn(str(at / "brief.md"), line)
-        # the examples are drafts that would pass, but for their names
-        for did in ("build", "notes"):
-            d = json.loads((at / f"{did}.json").read_text())
-            self.host.designer.made({}, {**d, "title": "Another"})
 
     def test_the_icons_offered_are_the_ones_the_page_has(self):
         page = (Path(__file__).parents[1] / "page-src/src/icons.ts").read_text()

@@ -526,7 +526,7 @@ function onRequest({ data: m }) {
         if (H.openDelay) setTimeout(apply, H.openDelay);
         else apply();
       }
-      if (/^(desk\.(add|remove|restore)|design\..*)$/.test(m.params.method)) changeDesks(m.params.method, m.params.params);
+      if (/^(desk\.(add|remove|restore)|design\..*)$/.test(m.params.method)) setTimeout(() => changeDesks(m.params.method, m.params.params), H.changeDelay || 0);
       if (m.params.method === "notify.set" && p) {
         p.ctx.notify = m.params.params.on;
         p.ctx.rev += 1;

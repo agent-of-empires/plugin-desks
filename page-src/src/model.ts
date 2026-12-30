@@ -754,6 +754,8 @@ export type Action =
   | { type: "toggle"; key: string; open: boolean }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "draft"; key: string; text: string; desk?: string }
+  /** a desk was added with these: the agent and model chosen for it go, unless others were chosen meanwhile */
+  | { type: "added"; runs: { agent?: string; model?: string }; desk: string }
   | { type: "msg"; key: string; text: string | null; desk?: string }
   | { type: "busy"; key: string; busy: Busy | null; desk?: string }
   | { type: "listing"; action?: "look" | "start" }
@@ -1161,7 +1163,7 @@ function holdsOf(was: DeskState["holds"], bodies: Record<string, unknown>, now: 
 }
 
 export function reducer(s: DeskState, a: Action): DeskState {
-  if ((a.type === "msg" || a.type === "busy" || a.type === "draft") && a.desk && a.desk !== s.desk) {
+  if ((a.type === "msg" || a.type === "busy" || a.type === "draft" || a.type === "added") && a.desk && a.desk !== s.desk) {
     const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
     return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
   }
@@ -1388,6 +1390,10 @@ function step(s: DeskState, a: Action): DeskState {
       return s.page === a.page ? s : { ...s, page: a.page };
     case "draft":
       return { ...s, drafts: a.text ? { ...s.drafts, [a.key]: a.text } : without(s.drafts, a.key) };
+    case "added": {
+      const same = (["agent", "model"] as const).every((k) => (s.drafts[`new:${k}`] || "") === (a.runs[k] || ""));
+      return same ? { ...s, drafts: without(s.drafts, "new:agent", "new:model") } : s;
+    }
     case "form":
       return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
     case "reply": {

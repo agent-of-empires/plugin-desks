@@ -4,7 +4,7 @@ import type { useChoices } from "./useChoices";
 
 const listOf = <T,>(x: Listed<T>, option: (x: T) => Option) => (Array.isArray(x) ? x.map(option) : []);
 
-/** The two lists an orchestrator's agent and model are chosen from. `glob`: the ones of aoe's settings; `saved`: the desk's own.
+/** The two lists an orchestrator's agent and model are chosen from. `glob`: the ones of aoe's settings, "" while they aren't known; `saved`: the desk's own.
  *  agent_and_model() in places.py has the same for the terminal. */
 export function agentLists(
   lists: ReturnType<typeof useChoices>,
@@ -22,7 +22,7 @@ export function agentLists(
     agent: {
       plural: "agents",
       value: agent,
-      blank: { value: "", name: `Default: ${glob.agent}`, ...marked(glob.agent) },
+      blank: { value: "", name: glob.agent ? `Default: ${glob.agent}` : "Default", ...marked(glob.agent) },
       saved: saved.agent,
       listed: lists.agents,
       options: agents,
@@ -33,7 +33,7 @@ export function agentLists(
     model: {
       plural: "models",
       value: model,
-      blank: { value: "", name: `Default: ${shared ? (models.find((m) => m.value === shared)?.name ?? shared) : "the agent's own"}` },
+      blank: { value: "", name: plain ? `Default: ${shared ? (models.find((m) => m.value === shared)?.name ?? shared) : "the agent's own"}` : "Default" },
       saved: agent === saved.agent ? saved.model : "",
       listed: lists.models,
       options: models,
@@ -42,7 +42,7 @@ export function agentLists(
         lists.models === "unasked"
           ? `aoe could not ask ${plain} for its models. Open this list again in a few minutes.`
           : `aoe has no models for ${plain} yet: it learns them when ${plain} first runs in the structured view.`,
-      free: `The model's name as ${plain} takes it`,
+      free: `The model's name as ${plain || "the agent"} takes it`,
       again: lists.again,
     } satisfies Omit<List, "pick">,
     /** why the agent can't be used */

@@ -213,8 +213,10 @@ class App:
         elif params["method"] == "answer":
             draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
         elif do["act"] == "do":
+            pair = ("agent", "model") if params["method"] == "desk.add" else ()  # one chosen meanwhile keeps the other
+            stay = pair if any(draft.fields.get(x, "") != params.get(x, "") for x in pair) else ()
             for to, name in (do.get("fields") or {}).items():
-                if draft.fields.get(name) == params[to]:
+                if name not in stay and draft.fields.get(name) == params[to]:
                     draft.fields.pop(name, None)
                     draft.baseFields.discard(name)
             if params["method"] == "orch.set":  # the base is this form's; another action leaves what is typed in it
