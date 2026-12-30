@@ -1,7 +1,7 @@
 id = "agent-of-empires.desks"
 name = "Desks"
 version = "0.28.0"
-api_version = 74
+api_version = 75
 aoe_version = ">=1.30.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
 
@@ -24,6 +24,7 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   or after 3 minutes when it named none or could not be asked. The count starts anew with the plugin.
 # notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
 #   phone from plugin API 51 on; an older one shows it on the dashboard only. From API 54 on aoe shows no toast for it.
+# search.provide: Cmd+K finds the cards (desks.find below; plugin API 75). The worker gets what is typed there, and keeps and logs none of it.
 capabilities = [
   "runtime.worker",
   "session.read",
@@ -38,6 +39,7 @@ capabilities = [
   "speech.input",
   "acp.capabilities.read",
   "acp.capabilities.probe",
+  "search.provide",
 ]
 
 [runtime]
@@ -95,6 +97,12 @@ timeout_ms = 10000
 [[provider_calls]]
 name = "desks.act"
 timeout_ms = 15000
+
+# the cards that fit what is typed in aoe's search (desk_core/find.py); it changes nothing
+[[provider_calls]]
+name = "desks.find"
+timeout_ms = 2000
+max_bytes = 131072
 
 [[provider_calls]]
 name = "desk.brief"
@@ -270,7 +278,8 @@ timeout_ms = 10000
 # this file alone, so a desk made later can't have a row of its own: the desks are tabs on the page. The
 # page's state is capped at 64 KiB, which the desks that open pages show get first. split_view (api_version >= 43): the orchestrator's
 # session opens in a pane beside or below the desk. web_images (api_version >= 64): the https images of a card's text load,
-# in a release that aoe pins. terminal (api_version >= 61): the row Desks above the sessions in aoe's terminal interface.
+# in a release that aoe pins. terminal (api_version >= 61): the row Desks above the sessions in aoe's terminal interface;
+# "page" tells the program that aoe can open it on a card. search (api_version >= 75): what answers aoe's search.
 [[ui]]
 slot = "page"
 id = "desks"
@@ -278,10 +287,11 @@ title = "Desks"
 icon = "layout-grid"
 entry = "page/desk.html"
 deep_link = true
+search = "desks.find"
 placement = "sidebar"
 split_view = true
 web_images = true
-terminal = [".aoe-build/bin/desk-terminal"]
+terminal = [".aoe-build/bin/desk-terminal", "page"]
 
 # The other way in besides the sidebar row: a section on the dashboard overview with a row per
 # desk that needs the maintainer (api_version >= 13). The home pane is not a page, so it has no placement.

@@ -49,6 +49,8 @@ WAITS = {"paused": "The desk is paused: your question waits until you resume it.
          "waits": "Its orchestrator shows a prompt in its session: your question waits until you answer that."}
 CLOSED = {"replaced": "replaced by the next card", "withdrawn": "withdrawn", "ended": "the item ended", "set aside": "set aside"}
 
+CARD_GONE = "This card is not there any more: a finished one goes after 14 days."
+
 
 def tabs(host, need):
     """The terminal's tab strip: Needs you (every desk) first, then one tab per desk in registry order.
@@ -78,6 +80,8 @@ def view(host, params):
     tab = p.get("tab") if isinstance(p.get("tab"), str) else None
     if p.get("key") is None:
         sections = listed(host, p.get("order") == "time", tab)
+        if go := host.handed(p.get("view") is True):
+            more = {"go": go}
     elif p.get("desk") == ALL and key.startswith(LABEL):
         rows = host.labels.groups().get(key[len(LABEL):], [])
         press = host.labels.public(key[len(LABEL):])
@@ -96,9 +100,11 @@ def view(host, params):
     elif w and isinstance(p["key"], str) and p["key"] in w.store.items:
         page = slots.link(w.desk, p["key"])
         it = w.store.items[p["key"]]
-        sections = card(w, it, page)
+        n = p.get("round") if isinstance(p.get("round"), int) else None
+        sections = card(w, it, page, n)
         # hold: which answer the orchestrator does not hear of for how many ms, while u takes it back with no confirm
-        more = {**form(it), **({"hold": {"at": it["answer"]["at"], "ms": hold}} if (hold := state.hold_ms(it)) else {})}
+        more = {**form(it), **({"hold": {"at": it["answer"]["at"], "ms": hold}} if (hold := state.hold_ms(it)) else {}),
+                **({"round": {"n": n, "kept": any(h.get("n") == n for h in it.get("history") or [])}} if n else {})}
     else:
         sections = [{"rows": [{"text": "This item is not there any more."}]}]
     return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]],
@@ -331,7 +337,8 @@ def asking(host, w):
 
 
 # one card ------------------------------------------------------------------------------------
-def card(w, it, href):
+def card(w, it, href, n=None):
+    """n: the closed card to go to, which may be older than those listed."""
     f = state.full(it, w.store.data["sessions"], w.desk)
     c, page = f.get("card") or {}, {"page": href}
     stage = next((s[1] for s in w.desk.stages if s[0] == str(it.get("stage") or "").lower()), it.get("stage"))
@@ -375,7 +382,8 @@ def card(w, it, href):
         {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
          + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
         for s in sessions] + ([{"text": "Work session gone", "style": "dim"}] if it.get("sessionGone") else [])})
-    history = (it.get("history") or [])[-state.HISTORY_SHOWN:]  # not f's, which cuts the answers to a line
+    every = it.get("history") or []  # not f's, which cuts the answers to a line
+    history = [h for i, h in enumerate(every) if i >= len(every) - state.HISTORY_SHOWN or n and h.get("n") == n]
     old = {h["n"]: h for h in history if h.get("n") is not None}
     news = [x for x in f["feed"] if x.get("text") and not recorded(x, old.get(x.get("card")))]
     out.append({"title": "Updates", "rows": [r for x in reversed(news) for r in update(x)]})
@@ -499,7 +507,7 @@ def update(x):
 
 
 def record(h):
-    out = [{"text": " · ".join(x for x in (f"Card {h.get('n')}", when(h.get("at")), CLOSED.get(h.get("closed"))) if x), "style": "head"},
+    out = [{"text": " · ".join(x for x in (f"Card {h.get('n')}", when(h.get("at")), CLOSED.get(h.get("closed"))) if x), "style": "head", "round": h.get("n")},
            *text_rows(h.get("body"))]
     out += [{"text": f"{q['header']}: {q['text']}"} for q in h.get("questions") or []]
     if h.get("answer"):

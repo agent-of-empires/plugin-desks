@@ -323,8 +323,11 @@ class WorkerContract(Started):
         self.page(host, lambda p: not [i for i in p["items"] if i["state"] not in ("done", "dropped")])
 
         # host requests the worker does not serve get method-not-found with the same id
-        host.send({"jsonrpc": "2.0", "id": "h-1", "method": "provider.nothing", "params": {}})
-        self.assertEqual(host.wait_reply("h-1")["error"]["code"], -32601)
+        for rid, method in (("h-1", "provider.nothing"), ("h-2", "plugin.new")):
+            host.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": {}})
+            self.assertEqual(host.wait_reply(rid)["error"]["code"], -32601)
+        host.send({"jsonrpc": "2.0", "id": "h-3", "method": "plugin.page.terminal_link", "params": {"page_id": "desks", "link": "build.w1"}})
+        self.assertEqual(host.wait_reply("h-3")["result"], {})
         host.send({"jsonrpc": "2.0", "method": "something.new", "params": {}})
 
         proc.stdin.close()

@@ -47,15 +47,18 @@ import {
   replyWhere,
   watchAttention,
   resolveSel,
+  roundsOf,
   selOf,
   stageLabel,
   stateWord,
   subgroups,
+  toFind,
   tooMany,
   undoable,
   unanswered,
   type DeskState,
   unsent,
+  wentTo,
 } from "./model";
 import type { CardReply, DeskList, DeskRow, FormAnswer, Frame, Item, Payload } from "./types";
 
@@ -186,6 +189,35 @@ describe("one page, several desks", () => {
     expect(s.payload).toBeNull(); // looked for in what comes next
     expect(reducer(s, { type: "link", link: null }).desk).toBe(ALL); // aoe's Desks row
     expect(reducer(s, { type: "context", ctx: { readOnly: true, link: null } }).desk).toBe("review");
+  });
+
+  it("a link to a closed card opens its item, also again and also one the page has to ask for", () => {
+    const link = (s: DeskState, l: string) => reducer(s, { type: "link", link: `build.${l}` });
+    const start = entry(onBuild, shows("build"));
+    let s = link(start, "w2.3");
+    expect([selOf(s).key, s.view, s.went]).toEqual(["w2", "card", { desk: "build", link: "w2.3", key: "w2", n: 3, seq: 1 }]);
+    const round = { n: 3, body: "Old?" };
+    s = reducer(s, { type: "found", seq: 1, got: { key: "w2", n: 3, round } });
+    const item = { key: "w2", history: [{ n: 2 }, { n: 4 }] };
+    expect(roundsOf(item, wentTo(s)).map((h) => h.n)).toEqual([2, 3, 4]);
+    expect(wentTo(reducer(s, { type: "select", key: "w1" }))).toBeNull();
+    expect(link(s, "w2.3").went).toMatchObject({ seq: 2, n: 3 });
+    expect(reducer(link(s, "w2.3"), { type: "found", seq: 1, got: { gone: true } }).went?.gone).toBeUndefined(); // the first one's answer
+
+    // one that the list had no room for: no other card stands in its place, and it is asked for by the key the worker gives
+    s = link(start, "acme~old~7.2");
+    expect([selOf(s).entry, toFind(s.went, s)]).toEqual([null, true]);
+    s = reducer(s, { type: "found", seq: 1, got: { key: "acme/old#7", n: 2, round } });
+    expect([selOf(s).key, selOf(s).entry, s.went?.known]).toEqual(["acme/old#7", null, true]);
+    s = entry(s, build({ ...s.payload, items: [...s.payload!.items!, { key: "acme/old#7", title: "Old", state: "done" }] }));
+    expect([selOf(s).entry?.item.title, wentTo(s)?.n]).toEqual(["Old", 2]);
+    // the whole was the key; and one that is gone
+    expect(reducer(link(start, "v1.2"), { type: "found", seq: 1, got: { key: "v1.2" } }).went).toMatchObject({ key: "v1.2", n: undefined });
+    expect(reducer(link(start, "zz.2"), { type: "found", seq: 1, got: { gone: true } }).went?.gone).toBe("card");
+    // the worker could not be asked: no other card in its place, and one that is here opens all the same
+    const unread = reducer(link(start, "zz.2"), { type: "found", seq: 1, got: null });
+    expect([selOf(unread).entry, wentTo(unread)?.gone, toFind(unread.went, unread)]).toEqual([null, "unread", false]);
+    expect(selOf(reducer(link(start, "w2.3"), { type: "found", seq: 1, got: null })).entry?.key).toBe("w2");
   });
 
   it("a push that repeats the link leaves the reader where they are", () => {
