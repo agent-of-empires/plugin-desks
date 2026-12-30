@@ -351,6 +351,23 @@ class Asked(Two):
         self.gh.fail = set()
         self.assertEqual(self.ask(1)["texts"][-1]["untrusted"]["text"], "The last word.")
 
+    def test_a_row_is_only_for_the_login_that_read_it(self):
+        self.ask()
+        self.gh.fail = {path for path in self.gh.routes if path.startswith(f"{P}/pulls/12") or path == TALK}
+        self.gh.login = "https://github.com/bob"
+        self.assertIn("HTTP 502", self.ask(90)["error"])
+        self.assertIn("HTTP 502", self.ask(1)["error"])
+        self.gh.fail = set()
+        self.assertEqual((self.ask(1)["ok"], self.asked[1]), (True, [200] * 4))  # none asked with a tag of the other's
+        self.host.prs.save()
+        self.gh.viewer = None
+        self.start()  # until GitHub said who it is, what is on the disk is nobody's
+        self.assertFalse(self.host.prs.known(REPO, 12))
+        self.gh.viewer = "https://ghe.example/bob"
+        self.assertFalse(self.host.prs.known(REPO, 12))
+        self.gh.viewer = self.gh.login
+        self.assertTrue(self.host.prs.known(REPO, 12))
+
     def test_a_push_between_the_two_reads_is_read_once_more_or_said(self):
         now, before = self.gh.routes[f"{P}/pulls/12"], {**self.gh.routes, f"{P}/pulls/12": {**self.gh.routes[f"{P}/pulls/12"]}}
         now["head"] = {"sha": "h2", "ref": "x"}

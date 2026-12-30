@@ -150,7 +150,7 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 
 **The GitHub watch.** (`desk_core.watch`) On each tick the host reads the PRs of every desk's live items
 (their `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, none for a paused desk, at most 6 PRs a tick for each running desk, the longest unread first. **A PR is read once for all the desks that follow it**
-(`desk_core.prs`): what GitHub sent stays in a row for each PR, in memory and in `.prs/<owner>~<name>~<number>.json` in the data folder, slimmed to the fields a desk uses, with GitHub's tags.
+(`desk_core.prs`): what GitHub sent stays in a row for each PR, in memory and in `.prs/<owner>~<name>~<number>.json` in the data folder, slimmed to the fields a desk uses, with GitHub's tags and the login that read it: for another login, or on another GitHub, it is read anew.
 What is new to a desk is told from its own store as ever, so a row that is lost, damaged or of another version costs one more read (4 requests) and no news, and a version before
 the rows goes on from the same stores. A row goes when no live item follows its PR.
 The folder and its files are the owner's alone; a row over 4 MB, or over 64 MB with the others, has no file and is read again after a restart.

@@ -63,7 +63,7 @@ class Prs:
 
     def row(self, repo, n):
         """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, textsOf: the state the PR
-        was in then, usedAt}"""
+        was in then, usedAt, viewer: the login that read it}"""
         key = (repo.lower(), n)
         if key not in self.rows:
             try:
@@ -109,7 +109,12 @@ class Prs:
 
     def note(self, repo, n, pic, at):
         """Its checks and merge state, as one GraphQL answer had them; its review threads when that asked for them."""
-        row = self.row(repo, n)
+        row, viewer = self.row(repo, n), self.host.gh.viewer
+        if row.get("viewer") != viewer:  # what another login may see says nothing about this one
+            used = {k: row[k] for k in ("usedAt",) if k in row}
+            self.forget(repo, n)
+            row = self.row(repo, n)
+            row.update({**used, "viewer": viewer})
         if at < row.get("picAt", 0) <= time.time():
             return
         rest = {k: v for k, v in pic.items() if k not in ("threads", "threadsMore")}
@@ -192,7 +197,7 @@ class Prs:
     def known(self, repo, n):
         """Whether it can be given whole, with the times it was read: once it is over, as it was then or later."""
         row = self.row(repo, n)
-        return self.has(repo, n) and agree(row) and row.get("textsOf") == state_of(body_of(row))
+        return self.has(repo, n) and row.get("viewer") == self.host.gh.viewer and agree(row) and row.get("textsOf") == state_of(body_of(row))
 
     def keep(self, followed):
         """The rows of PRs that no item follows any more go, their files too; one a desk asked for stays a while."""

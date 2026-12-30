@@ -67,6 +67,7 @@ class Gh:
         self.fast = None  # {perMinute, left, reset, at}: others use the quota unusually fast
         self.marks = {}  # a count's reset -> what was left of it when last looked at, for `fast`
         self.used = 0  # what the desk itself used
+        self.viewer = None  # the page of the login that read last (picture.read)
         self.lists = {}  # path -> (when, etag, body): what get_shared last read
         # around each gh process the worker gives up its lock, so page actions never wait on GitHub
         self.waiting = contextlib.nullcontext

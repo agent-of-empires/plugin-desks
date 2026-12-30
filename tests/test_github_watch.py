@@ -31,6 +31,7 @@ class WatchGh:
         self.fail = set()
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer
+        self.viewer, self.login = None, "https://github.com/alice"  # as the desk knows it, and as GitHub says it
         self.mine = []  # the maintainer's open PRs, as a search gives them
         self.lists = {}
 
@@ -61,7 +62,7 @@ class WatchGh:
             raise GhError("HTTP 504", 504)
         if "{search(" in query:
             return {"search": {"nodes": [{"number": n, "title": f"PR {n}", "repository": {"nameWithOwner": r}} for r, n in self.mine]}}
-        out = {}
+        out = {"viewer": {"url": self.login}}
         for alias, owner, name, n in re.findall(r'(p\d+):repository\(owner:"(.*?)",name:"(.*?)"\)\{pullRequest\(number:(\d+)', query):
             now = self.routes.get(f"repos/{owner}/{name}/pulls/{n}", pr())
             head, state = now["head"]["sha"], "MERGED" if now["merged_at"] else now["state"].upper()

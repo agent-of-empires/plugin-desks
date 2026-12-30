@@ -37,7 +37,7 @@ def query(prs, ours=()):
         part = (THREADS % (100, f",before:{json.dumps(at)}") if what == "threads" else commit if at
                 else MERGE + (ASKED + THREADS % (FEW, "") if (repo, n) in ours else "") + commit)
         out.append(f"p{i}:repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{n}){{{part}}}}}")
-    return "query{" + "\n".join(out) + "}"
+    return "query{viewer{url} " + "\n".join(out) + "}"  # the login's own page: which one it is, and on which GitHub
 
 
 def read(gh, prs, ours=()):
@@ -53,6 +53,7 @@ def read(gh, prs, ours=()):
             for repo, n, *_ in want:  # half its checks would be a wrong word
                 raw.pop((repo, n), None)
             break
+        gh.viewer = (data.get("viewer") or {}).get("url") or gh.viewer
         more = []
         for i, (repo, n, what, _) in enumerate(want):
             pr = (data.get(f"p{i}") or {}).get("pullRequest")
