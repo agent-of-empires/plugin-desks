@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.29.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.28.0...v0.29.0) (2026-12-30)
+
+
+### Features
+
+* a session's line wakes the orchestrator while it works ([#298](https://github.com/agent-of-empires/plugin-desks/issues/298)) ([da9bd6a](https://github.com/agent-of-empires/plugin-desks/commit/da9bd6a12e1e69d3e93a339afac8f4293e54ab85))
+* add optional per-desk working-hours schedule with auto-pause ([#257](https://github.com/agent-of-empires/plugin-desks/issues/257)) ([192b1ba](https://github.com/agent-of-empires/plugin-desks/commit/192b1ba0f663b57c91fc5a6706d8c4feaacbc479))
+* **dream:** ask a desk with working hours when its day starts ([#311](https://github.com/agent-of-empires/plugin-desks/issues/311)) ([de85b7d](https://github.com/agent-of-empires/plugin-desks/commit/de85b7d25fa9f0556b9cf55085624efd8196b511))
+* **dream:** look at the reviews on your own pull requests too ([#312](https://github.com/agent-of-empires/plugin-desks/issues/312)) ([272a8e6](https://github.com/agent-of-empires/plugin-desks/commit/272a8e6b8fd241eb144147e5cc1b668b5f3e0b15))
+* find any card from aoe's search, also by an old answer ([#317](https://github.com/agent-of-empires/plugin-desks/issues/317)) ([f2880b6](https://github.com/agent-of-empires/plugin-desks/commit/f2880b61e9e383f489318a5299d2baafbeec2dad))
+* sort the desks by dragging ([#315](https://github.com/agent-of-empires/plugin-desks/issues/315)) ([6ed479c](https://github.com/agent-of-empires/plugin-desks/commit/6ed479cc9d7ef60661e57b2d8f75ef6aab9a7c85))
+* **tui:** desk tabs, q quit and ? help ([#296](https://github.com/agent-of-empires/plugin-desks/issues/296)) ([89a01aa](https://github.com/agent-of-empires/plugin-desks/commit/89a01aa65c1960ec2ee334ba3ff7290ffd83b8ee))
+
+
+### Bug Fixes
+
+* **desk:** keep a session's PLAN or DONE line when a fact follows ([#310](https://github.com/agent-of-empires/plugin-desks/issues/310)) ([384e6bb](https://github.com/agent-of-empires/plugin-desks/commit/384e6bbf1810cabff7cad8b1891dd360a57d4195))
+* **desk:** stop assuming Claude in suggested starts and sign-in hint ([#301](https://github.com/agent-of-empires/plugin-desks/issues/301)) ([4678df6](https://github.com/agent-of-empires/plugin-desks/commit/4678df6d65c1ec868f2660e7a03acd8806795d3d))
+* **dream:** keep code blocks on list lines, and end a card a Restore took ([#309](https://github.com/agent-of-empires/plugin-desks/issues/309)) ([faab86f](https://github.com/agent-of-empires/plugin-desks/commit/faab86f4a3e5b5571fe17ff2be9e0e7dd1f2efb4)), refs [#308](https://github.com/agent-of-empires/plugin-desks/issues/308)
+* **dream:** keep noted reviews to the switch and the GitHub login ([#316](https://github.com/agent-of-empires/plugin-desks/issues/316)) ([6b92109](https://github.com/agent-of-empires/plugin-desks/commit/6b9210922e37488698cc14ee9baec54c369d862f))
+* **page:** keep the Ask box's buttons in one row ([#313](https://github.com/agent-of-empires/plugin-desks/issues/313)) ([ed8846b](https://github.com/agent-of-empires/plugin-desks/commit/ed8846ba29e81a65268c229c53b7f8ae85986c27))
+* **watch:** keep a comment's path with its text ([#320](https://github.com/agent-of-empires/plugin-desks/issues/320)) ([5cfd208](https://github.com/agent-of-empires/plugin-desks/commit/5cfd2087e00caf028f5394221d8d5e06ecc2ff81))
+
 ## [0.28.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.27.0...v0.28.0) (2026-12-30)
 
 
