@@ -26,6 +26,7 @@ COMMANDS = {
     "events": of(number="ack"),
     "choices": of("agent"),
     "state": of("key cursor", number="limit", flag="concise", list_="states"),
+    "pr": {**KEY, **of("repo before", number="pr", flag="fresh", list_="texts")},
     "view.set": of("memory", list_="order"),
     "item.put": {**KEY, **ITEM, **of("news", flag="parked", list_="settled")},
     "item.update": of("key text", number="card"),

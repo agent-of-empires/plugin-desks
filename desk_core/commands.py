@@ -12,9 +12,9 @@ import shlex
 from datetime import datetime, timezone
 
 from . import attachments, card as cards
-from . import changes, dream, due, fields, media, rules, sandbox_disk, watch
+from . import changes, dream, due, fields, media, prs, rules, sandbox_disk, watch
 from . import folder as folders
-from .config import REPO_RE, plain_folder
+from .config import QUOTA_LAST, REPO_RE, plain_folder
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
 from .state import session_state
@@ -207,12 +207,65 @@ def state(w, p):
         "items": items, **({"more": more} if more else {}), **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
-        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None, **({"readsWait": wait} if (wait := watch.reads_wait(w)) else {})},
+        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None, **({"readsWait": wait} if (wait := watch.reads_wait(w)) else {"onlyCards": watch.iso_at(until)} if (until := watch.low(w)) else {})},
         "pending": len(o["events"]) + len(o["notes"]),
     }
     if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
         return {k: out[k] for k in ("ok", "items", "more", "viewing", "paused", "pending") if k in out}
     return out
+
+
+def which_pr(w, p):
+    """The PR a command names: an item's own, or one of "repo" and "pr"."""
+    it = w.item(p) if p.get("key") else {}
+    if p.get("pr") in (None, ""):
+        if not it or not watch.follows(it):
+            raise CommandError(f"{it['key']} has no PR" if it else 'pr: send "key", an item with a PR, or "repo" and "pr"')
+        repo, n = watch.follows(it)[0]
+    else:
+        repo, n = str(p.get("repo") or it.get("repo") or "").strip(), num_of(p["pr"], "pr")
+    if not prs.REPO.fullmatch(repo):
+        raise CommandError("repo: owner/repo")
+    return repo, n
+
+
+def pr(w, p):
+    """One PR as the desks read it last, read anew first when that is over a minute old, or in any case with "fresh": how it stands,
+    and the beginning of each text on it, the newest of them ("before": the ones before that one). "texts": these whole. Its age is
+    in every answer; one that can't be given, or not anew when asked "fresh", is an error that says why."""
+    repo, n = which_pr(w, p)
+    ids, table = p.get("texts"), w.host.prs
+    if ids is not None and (not ids or not all(isinstance(x, str) for x in ids)):
+        raise CommandError('texts: ids from the answer without it, such as ["r12", "c34"]')
+    table.use(repo, n)
+    old, why = any(a is None or a > prs.FRESH for a in table.age(repo, n).values()), ""
+    if old or p.get("fresh"):
+        asked = p.get("fresh") or any(watch.carded(x[1]) for x in watch.followed(w.host).get((repo.lower(), n), ()))
+        until = watch.low(w, QUOTA_LAST) if asked else watch.low(w)
+        why = f"GitHub's requests run short until {watch.iso_at(until)}" if until else table.read(repo, n, every=bool(p.get("fresh")))
+    age = table.age(repo, n)
+    if (why and p.get("fresh")) or not table.has(repo, n) or age["checks"] is None:
+        raise CommandError(f"The desk can't say how {repo}#{n} stands now: {why or 'it changed while it was read'}. Use gh for this one.")
+    row = table.row(repo, n)
+    all_, out = prs.texts(row), {"ok": True, "pr": f"{repo}#{n}", "ageSeconds": age, **({"notReadAnew": why} if why else {})}
+    if ids is not None:
+        by_id, room, got = {x[0]["id"]: x for x in all_}, prs.TEXTS_MAX, []
+        gone = [i for i in ids if i not in by_id]
+        for i in (i for i in ids if i in by_id):
+            room -= len(by_id[i][2])
+            if room < 0 and got:
+                break
+            got.append(prs.fenced(*by_id[i]))
+        left = [i for i in ids if i in by_id][len(got):]
+        return {**out, "texts": got, **({"left": left} if left else {}), **({"gone": gone} if gone else {})}
+    at = next((i for i, x in enumerate(all_) if x[0]["id"] == p["before"]), None) if p.get("before") else len(all_)
+    if at is None:
+        raise CommandError(f"before: no text {p['before']!r} on this PR; read it from the start without it")
+    shown = all_[max(0, at - prs.SHOWN):at]
+    lines = [{**prs.fenced(about, path, watch.clip(watch.plain(text), prs.BEGIN)), **({"chars": len(text)} if len(text) > prs.BEGIN else {})}
+             for about, path, text in shown]
+    return {**out, **prs.stands(row), "texts": lines, **({"earlier": at - len(shown)} if at > len(shown) else {}),
+            **({"note": "only the newest 100 review comments are here"} if len((row["parts"]["rc"]["body"]) or []) >= prs.FULL_PAGE else {})}
 
 
 def choices(w, p):
@@ -268,8 +321,8 @@ def num_of(v, what="num"):
         n = int(str(v).lstrip("#"))
     except (TypeError, ValueError):
         raise CommandError(f"{what} {v!r} is not a number") from None
-    if n <= 0:
-        raise CommandError(f"{what} must be positive")
+    if not 0 < n < 2 ** 31:  # one GitHub can't take would spoil the query it shares with other PRs
+        raise CommandError(f"{what} must be positive, and a number GitHub gives")
     return n
 
 
@@ -956,7 +1009,7 @@ def instructions_put(w, p):
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
-    "choices": (choices, 30000),
+    "choices": (choices, 30000), "pr": (pr, 30000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
     "card.put": (put_card, 10000), "card.drop": (drop_card, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),

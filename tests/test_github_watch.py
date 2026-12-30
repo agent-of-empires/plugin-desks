@@ -27,7 +27,7 @@ class WatchGh:
     def __init__(self):
         self.routes = {}
         self.reads = []  # (path, 200 | 304)
-        self.rate, self.refused, self.fast = {}, {}, None
+        self.rate, self.points, self.refused, self.fast = {}, {}, {}, None
         self.fail = set()
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer
@@ -63,11 +63,12 @@ class WatchGh:
             return {"search": {"nodes": [{"number": n, "title": f"PR {n}", "repository": {"nameWithOwner": r}} for r, n in self.mine]}}
         out = {}
         for alias, owner, name, n in re.findall(r'(p\d+):repository\(owner:"(.*?)",name:"(.*?)"\)\{pullRequest\(number:(\d+)', query):
-            head = self.routes.get(f"repos/{owner}/{name}/pulls/{n}", pr())["head"]["sha"]
+            now = self.routes.get(f"repos/{owner}/{name}/pulls/{n}", pr())
+            head, state = now["head"]["sha"], "MERGED" if now["merged_at"] else now["state"].upper()
             runs = self.routes.get(f"repos/{owner}/{name}/commits/{head}/check-runs?per_page=100") or {}
             commit = {"checkSuites": {"nodes": runs.get("suites") or []},
                       "statusCheckRollup": {"contexts": {"nodes": runs.get("check_runs") or []}}}
-            out[alias] = {"pullRequest": {"headRefOid": head, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewThreads": {"totalCount": 0, "nodes": []},
+            out[alias] = {"pullRequest": {"state": state, "headRefOid": head, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewThreads": {"totalCount": 0, "nodes": []},
                                           "commits": {"nodes": [{"commit": commit}]}, **self.merge.get(int(n), {})}}
         return out
 
@@ -148,7 +149,7 @@ class Watched(Case):
     def poll(self, advance=watch.WATCH_EVERY):
         self.clock += advance
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         evs = [e for e in self.w.orch.take()["events"] if e["type"] == "github"]
         return evs
 
@@ -362,7 +363,7 @@ class Watch(Watched):
             ("ci", None, "failure"), ("review", "carol", "CHANGES_REQUESTED"), ("review_comment", "carol", None), ("comment", "dave", None)])
         self.assertEqual({k: ev["new"][2][k] for k in ("id", "line", "untrusted")},
                          {"id": 6, "line": 10, "untrusted": {"path": "src/a.py", "text": "Rename this."}})
-        self.assertEqual(ev["new"][0]["text"], "test")
+        self.assertEqual(ev["new"][0]["untrusted"], {"text": "test"})
         full = build(self.w.store.data, "w1")["focus"]["watch"]
         self.assertEqual({k: full[k] for k in ("pr", "state", "ci", "approved", "changes")},
                          {"pr": 12, "state": "open", "ci": "failure", "approved": 0, "changes": 1})
@@ -373,21 +374,21 @@ class Watch(Watched):
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "dave", "Nice.")]
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         (e,) = self.w.store.data["orch"]["events"]
         self.assertNotIn("now", e)  # a comment waits for the batch
         self.w.orch.take()
         self.gh.routes[f"{P}/commits/h1/check-runs?per_page=100"] = checks(("test", "completed", "success"))
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         (e,) = self.w.store.data["orch"]["events"]
         self.assertEqual((e["new"][0]["state"], "now" in e, "quiet" in e), ("success", False, True))
         self.w.orch.take()
         self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         (e,) = self.w.store.data["orch"]["events"]
         self.assertEqual((e["new"], "quiet" in e), ([{"what": "merged", "url": f"https://github.com/{REPO}/pull/12", "by": "bob"}], True))
 
@@ -449,17 +450,10 @@ class Watch(Watched):
         self.poll()
         self.assertFalse(self.item()["card"].get("outdated"))
 
-    def test_the_quota_floor_and_pause_stop_the_reads_and_a_low_quota_reads_less_often(self):
-        self.gh.rate = {"remaining": 100, "reset": 4e9}
+    def test_the_last_requests_and_pause_stop_the_reads(self):
+        self.gh.rate = {"remaining": 299, "reset": 4e9}
         self.poll()
         self.assertEqual(self.gh.reads, [])
-        self.gh.rate = {"remaining": 2000, "reset": 4e9}  # under twice the floor: every 10 minutes
-        self.poll()
-        self.gh.reads.clear()
-        self.poll()
-        self.assertEqual(self.gh.reads, [])
-        self.poll()
-        self.assertTrue(self.gh.reads)
         self.gh.rate = {}
         self.w.store.data["paused"] = "2026-12-14T00:00:00Z"
         self.gh.reads.clear()
@@ -704,7 +698,7 @@ class Findings(Watched):
             if isinstance(x, dict):
                 return [y for k, v in x.items() if k != "untrusted" for y in outside(v)]
             return [y for v in x for y in outside(v)] if isinstance(x, list) else [x] if "Theirs" in str(x) else []
-        self.assertEqual(outside([[x for x in new if x["what"] != "ci"], whole, concise]), [])
+        self.assertEqual(outside([new, whole, concise]), [])
 
     def test_a_thread_is_settled_also_when_no_review_was_ever_read(self):
         self.gh.fail = {f"{P}/pulls/12/reviews?per_page=100"}
@@ -779,6 +773,21 @@ class OtherPrs(Watched):
         self.run_("item.put", key="w1", otherPrs=[])
         self.assertEqual(watch.line(self.item())["state"], "merged")
         self.assertNotIn("next", watch.line(self.item()))
+
+    def test_one_pr_in_two_spellings_is_read_and_told_once(self):
+        self.poll()
+        self.run_("item.put", key="w1", otherPrs=[f"{REPO.upper()}#12", "#13"])
+        self.gh.reads.clear()
+        self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "dave", "Any update?")]
+        self.assertEqual([x["untrusted"]["text"] for e in self.poll() for x in e["new"]], ["Any update?"])
+        self.assertEqual({p.split("/")[1] for p, _ in self.gh.reads}, {REPO.split("/")[0]})
+        lower = self.gh.routes
+        for i, (own, other) in enumerate(((REPO.upper(), REPO), (REPO, REPO.upper()), (REPO, REPO))):  # spelled anew: nothing known is lost
+            self.run_("item.put", key="w1", repo=own, otherPrs=[f"{other}#13"])
+            for n in (12, 13):
+                lower.setdefault(f"{P}/issues/{n}/comments?per_page=100", []).append(comment(20 + i, "dave", f"And {n}?"))
+            self.gh.routes = {k.replace(REPO, r): v for r in (own, other) for k, v in lower.items()}
+            self.assertEqual([x["untrusted"]["text"] for e in self.poll() for x in e["new"]], ["And 12?", "And 13?"])
 
     def test_a_card_about_another_pr_follows_that_prs_head(self):
         self.gh.routes[f"{P}/pulls/13"] = pr(head="c" * 40)
@@ -1072,6 +1081,133 @@ class Merge(Watched):
         self.assertEqual((self.item()["watch"]["ci"], self.item()["watch"]["error"]), ("pending", "HTTP 504"))
 
 
+class OnChecks(Watched):
+    """An item that waits on checks: its PRs are looked at every minute, and the event says all of it."""
+    CI = f"{P}/commits/h1/check-runs?per_page=100"
+
+    def wait(self, key="w1"):
+        self.run_("item.put", key=key, waits={"for": "CI", "on": "checks"})
+
+    def look(self, advance=60):
+        self.clock += advance
+        before = self.gh.queries
+        with mock.patch("time.time", return_value=self.clock):
+            watch.look_at_checks(self.w.host)
+        self.asked = self.gh.queries - before
+        self.at_once = [bool(e.get("now")) for e in self.w.orch.st["events"]]
+        return [e for e in self.w.orch.take()["events"] if e["type"] == "github"]
+
+    def test_the_result_comes_within_a_minute_and_leaves_nothing_to_ask(self):
+        self.poll()
+        self.look()
+        self.assertEqual(self.asked, 0)  # nothing waits on checks
+        self.wait()
+        self.assertEqual((self.look(), self.asked), ([], 1))
+        self.assertEqual((self.look(30), self.asked), ([], 0))
+        self.assertEqual([(self.look(s), self.asked)[1] for s in (-400, 30, 30)], [1, 0, 1])  # the clock was set back
+        reads = len(self.gh.reads)
+        self.gh.routes[self.CI] = checks(("test", "completed", "failure"), *((f"lint {i:03}", "in_progress", None) for i in range(60)))
+        self.gh.merge = {12: {"mergeStateStatus": "BLOCKED", "reviewDecision": "REVIEW_REQUIRED", "isInMergeQueue": True}}
+        (ev,) = self.look()
+        self.assertEqual(self.at_once, [True])
+        self.assertEqual(ev["new"], [{"what": "ci", "state": "failure", "head": "h1", "untrusted": {"text": "test", "open": ", ".join(f"lint {i:03}" for i in range(60))},
+                                      "canMerge": False, "merge": "blocked", "review": "review_required", "queued": True}])
+        self.gh.routes[self.CI] = checks(("test", "completed", "success"))
+        self.gh.merge = {}
+        (ev,) = self.look()
+        self.assertEqual((self.at_once, ev["new"]), ([True], [{"what": "ci", "state": "success", "head": "h1", "canMerge": True, "merge": "clean"}]))
+        self.assertEqual((self.look(), len(self.gh.reads)), ([], reads))
+
+    def test_a_result_from_before_the_wait_is_told_once_for_each_wait(self):
+        self.gh.routes[self.CI] = checks(("test", "completed", "success"))
+        self.poll()
+        for name, again in (("the first wait", False), ("another one", True)):
+            with self.subTest(name):
+                if again:
+                    self.run_("item.put", key="w1", waits={})
+                    self.look()
+                    self.item()["waits"] = {"for": "CI", "on": "checks", "since": "2026-12-20T10:00:00Z"}
+                else:
+                    self.wait()
+                self.assertEqual([x["state"] for e in [*self.look(), *self.look(), *self.poll()] for x in e["new"]], ["success"])
+
+    def test_a_push_and_a_merge_are_read_at_once_and_the_result_is_that_heads(self):
+        self.poll()
+        self.wait()
+        self.look()
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.gh.routes[f"{P}/commits/h2/check-runs?per_page=100"] = checks(("test", "completed", "success"))
+        (ev,) = self.look()
+        self.assertEqual([(x["what"], x["head"]) for x in ev["new"]], [("pushed", "h2"), ("ci", "h2")])
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", "h2", merged=True)
+        (ev,) = self.look()
+        self.assertEqual((self.at_once, [x["what"] for x in ev["new"]]), ([True], ["merged"]))
+        self.assertEqual((self.look(), self.asked), ([], 0))
+
+    def test_a_push_waits_to_be_read_while_requests_run_short(self):
+        self.poll()
+        self.wait()
+        self.item().pop("card", None)
+        self.gh.rate = {"remaining": 1400, "limit": 5000, "reset": 4e9}
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.gh.reads.clear()
+        self.assertEqual((self.look(), self.asked, self.gh.reads), ([], 1, []))
+        self.gh.rate = {}
+        self.assertEqual([x["what"] for e in self.look() for x in e["new"]][:1], ["pushed"])
+
+    def test_the_names_of_open_checks_are_marked_in_every_result(self):
+        self.poll()
+        self.wait()
+        self.look()
+        self.gh.routes[self.CI] = checks(("lint", "in_progress", None))
+        self.gh.merge = {12: {"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}}
+        (ev,) = self.look()
+        self.assertEqual(ev["new"], [{"what": "conflict", "untrusted": {"open": "lint"}, "canMerge": False, "merge": "dirty"}])
+
+    def test_one_query_for_all_desks_and_at_most_ten_prs_in_it(self):
+        for n in range(20, 32):
+            self.run_("item.put", title=f"#{n}", repo=REPO, pr=n, waits={"for": "CI", "on": "checks"})
+        self.run_("item.put", title="the same in other words", repo=REPO.upper(), pr=20, waits={"for": "CI", "on": "checks"})
+        with mock.patch.object(picture, "read", side_effect=lambda gh, prs, ours=(): (seen.append((prs, ours)), ({}, None))[1]):
+            seen = []
+            for _ in range(2):
+                self.look(30)
+        self.assertEqual([len(prs) for prs, _ in seen], [10, 10])
+        self.assertEqual([ours for _, ours in seen], [(), ()])  # no review threads
+        self.assertEqual({n for prs, _ in seen for _, n in prs}, set(range(20, 32)))
+        self.assertTrue(all(len({n for _, n in prs}) == len(prs) for prs, _ in seen))
+
+    def test_a_desk_turned_off_during_the_look_hears_nothing(self):
+        self.poll()
+        self.wait()
+        self.gh.routes[self.CI] = checks(("test", "completed", "success"))
+        read = picture.read
+        with mock.patch.object(picture, "read", side_effect=lambda *a: (read(*a), self.w.host.workers.clear())[0]):
+            self.assertEqual(self.look(), [])
+
+    def test_an_auto_merge_gets_the_time_between_two_usual_reads(self):
+        self.gh.routes[self.CI] = checks(("test", "completed", "success"))
+        self.poll()
+        self.wait()
+        self.gh.merge = {12: {"autoMergeRequest": {"enabledAt": "2026-12-15T10:00:00Z"}, "mergeStateStatus": "BLOCKED", "reviewDecision": "APPROVED"}}
+        told = [x["what"] for _ in range(3) for e in self.look() for x in e["new"]]
+        self.assertEqual(told, ["ci"])
+
+    def test_near_the_limit_or_after_a_failed_look_the_usual_pace_is_kept(self):
+        self.poll()
+        self.wait()
+        for name, change in (("requests", {"rate": {"remaining": 299, "limit": 5000, "reset": 1e9}}), ("points", {"points": {"remaining": 1400, "limit": 5000, "reset": 1e9}}),
+                             ("a refusal", {"refused": {"graphql": {"at": 0, "until": 1e9}}})):
+            with self.subTest(name), mock.patch.multiple(self.gh, **change):
+                self.look()
+                self.assertEqual(self.asked, 0)
+        with mock.patch.object(self.gh, "rate", {"remaining": 1400, "limit": 5000, "reset": 1e9}):  # it costs none of these
+            self.look()
+            self.assertEqual(self.asked, 1)
+        self.gh.fail = {"graphql"}
+        self.assertEqual([(self.look(), self.asked)[1] for _ in range(6)], [1, 0, 0, 0, 0, 1])
+
+
 class CiWord(unittest.TestCase):
     """The shapes are agent-of-empires PRs' on 2026-12-15."""
 
@@ -1143,7 +1279,7 @@ class CiWord(unittest.TestCase):
             gh = mock.Mock(graphql=lambda q: answers.pop(0) if answers else {"p0": {"pullRequest": more}, "p1": {"pullRequest": more}})
             self.assertEqual(picture.read(gh, [(REPO, 12)], {(REPO, 12)}), ({}, None))
 
-    def test_review_threads_past_the_first_hundred_are_read(self):
+    def test_review_threads_past_the_first_page_are_read(self):
         def page(rows, cursor):
             threads = {"totalCount": 101, "nodes": rows, "pageInfo": {"hasPreviousPage": bool(cursor), "startCursor": cursor}}
             return {"p0": {"pullRequest": {"headRefOid": "h", "reviewThreads": threads}}}
@@ -1152,7 +1288,8 @@ class CiWord(unittest.TestCase):
         pics, _ = picture.read(gh, [(REPO, 12)], {(REPO, 12)})
         pic = pics[(REPO, 12)]
         self.assertEqual((len(pic["threads"]), pic["threads"][-1]["by"], pic["threadsMore"]), (101, "dana", False))
-        self.assertIn('before:"abc"', queries[1])
+        self.assertIn("reviewThreads(last:20)", queries[0])
+        self.assertIn('reviewThreads(last:100,before:"abc")', queries[1])
         self.assertNotIn("statusCheckRollup", queries[1])
 
 
