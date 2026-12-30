@@ -67,8 +67,8 @@ class Labels:
         if not (isinstance(by, str) and 0 < len(by) <= 40 and isinstance(label, str) and isinstance(picked, list)) or by == self.said.get("by"):
             return
         at, sent, missed, whys = now(), [], [], []
-        if not by_hand(params):
-            whys, picked = [not_signed_in(params, "Answers go")], []
+        if why := self.host.refusal(params, "Answers go", "Not sent"):
+            whys, picked = [why], []
         elif state.size(params.get("text")) * len(picked) > TEXTS_MAX:
             whys, picked = [f"Nothing sent: your reply is too long for {cards(len(picked))} at once. Shorten it, or tick fewer."], []
         for did in dict.fromkeys(x[0] for x in picked):
@@ -81,8 +81,13 @@ class Labels:
                     missed.append(title)
                 else:
                     sent.append((did, key, n, title))
+            gave = [x for x in sent if x[0] == did]
+            if gave and (why := w.answers_kept([w.store.items[key] for _, key, _, _ in gave])):
+                whys.append(why)
+                missed += [title for *_, title in gave]
+                sent = [x for x in sent if x[0] != did]
             if w:
-                w.answers_kept()
+                w.push()
         why = whys[0] if len({*whys}) == 1 else "They changed, or were answered already."
         self.said = {"by": by, "n": len(sent), "note": "" if not whys else f"Sent to {len(sent)} of {cards(len(picked))}. Not to {names(missed)}: {why}" if sent else why}
         if sent:
@@ -106,7 +111,8 @@ class Labels:
             elif it and any(h.get("n") == n and h.get("closed") == "answered" for h in it.get("history") or []):
                 read.append(title)
         for did in {*back}:
-            self.host.workers[did].answers_kept()
+            self.host.workers[did].save()
+            self.host.workers[did].push()
         note = (f"Taken back: {len(back)} of {cards(len(press['sent']))}." if back else "Nothing taken back.") + (
             f" The orchestrator had read {names(read)}." if read else "") + (f" The desk is off: {names(off)}." if off else "")
         self.said = {"by": by, "back": len(back), "note": note if read or off else ""}

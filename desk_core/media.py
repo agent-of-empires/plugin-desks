@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import folder as folders
 from .rpc import log
+from .space import short
 
 READ_MAX = 25 * 1024 * 1024  # a session's file
 KEEP_MAX = 200 * 1024 * 1024  # all the copies of one desk
@@ -409,7 +410,7 @@ def room(root, size, shown):
         if total > KEEP_MAX and not any(f"{f.parent.name}/{f.name}.".startswith(f"{s}.") for s in shown if s):
             f.unlink()
             total -= n
-    return total <= KEEP_MAX
+    return total <= KEEP_MAX and short(root) is None
 
 
 def put(root, rel, data, shown):

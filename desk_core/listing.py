@@ -13,7 +13,6 @@ import json
 from . import roster
 from .rpc import HostError, log
 from .store import write_json
-from .worker import by_hand, not_signed_in
 
 TRIES = 3  # answers a look asks for while others change what it is about
 LEFT = ("aoe listed none of the desks' sessions, and the maintainer started new orchestrators. The work sessions stay attached to their items, "
@@ -185,7 +184,7 @@ class Listing:
     def start(self, params):
         """Start new ones: an orchestrator for each desk that is on, unless this look finds a session after all, or fails. Only after
         Look again found none: a page that is behind may still show the button."""
-        self.said = None if by_hand(params) else not_signed_in(params, "Start new orchestrators")
+        self.said = self.host.refusal(params, "Start new orchestrators") or None
         hold = self.before
         if self.said or hold is None or not self.none:
             return

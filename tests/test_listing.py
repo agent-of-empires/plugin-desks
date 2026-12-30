@@ -10,6 +10,7 @@ from desk_core import worker as W
 from desk_core.rpc import HostError
 from desk_terminal.screen import lines
 from tests.test_desks import Desks
+from tests.test_space import left
 
 
 def row(sid, **kw):
@@ -414,6 +415,15 @@ class NoneListed(Desks):
         self.during(back)  # the press's own answer is still the empty one
         self.assertIsNone(self.press("desks.start"))
         self.assertEqual((self.made(), self.orchs(), self.host.listing.away), ([], ["O1", "O2"], set()))
+
+    def test_with_the_disk_almost_full_it_looks_but_starts_no_new_ones(self):
+        self.held()
+        with left(40):
+            self.assertEqual(self.press("desks.look"), {"looks": 2, "none": True})
+            self.assertEqual(self.press("desks.start"), {"looks": 2, "none": True, "said": "Nothing changed: the disk is full. Free some space, then try again."})
+            self.assertEqual((self.made(), self.orchs(), (self.root / "away.json").exists()), ([], ["O1", "O2"], False))
+        self.press("desks.start")
+        self.assertEqual((len(self.made()), (self.root / "away.json").exists()), (2, True))
 
     def test_nothing_starts_until_the_missing_ones_are_saved(self):
         self.held()

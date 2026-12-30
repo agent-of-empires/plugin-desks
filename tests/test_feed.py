@@ -296,17 +296,17 @@ class Questions(Case):
             self.w.handle("ask", {"key": it["key"], "text": "And now?", "id": "c", "origin": "dashboard", "desk": "build"})
         self.assertEqual([x["text"] for x in it["feed"]], ["What is queued?", "And now?"])
 
-    def test_a_repeat_saves_the_question_whose_save_failed(self):
+    def test_a_repeat_asks_the_question_whose_save_failed(self):
         def saved():
             return [[x["text"] for x in it["feed"]] for it in json.loads(self.w.store.path.read_text())["items"].values()]
         self.w.save()
         for q, after in (({"text": "Queued?"}, [["Queued?"]]), ({"text": "And now?"}, [["Queued?", "And now?"]])):
             q = {**q, "id": q["text"], "origin": "dashboard", "desk": "build", "key": next(iter(self.w.store.items), None)}
-            with mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+            with mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left")):
                 self.w.handle("ask", q)
             self.assertNotEqual(saved(), after)
             self.w.handle("ask", q)
-            self.assertEqual(saved(), after, "saved by the repeat, and once")
+            self.assertEqual(saved(), after, "by the repeat, and once")
 
     def test_a_question_of_the_desk_that_is_refused_makes_no_item(self):
         self.assertIn("signed-in", self.ask_desk("?", origin="token"))

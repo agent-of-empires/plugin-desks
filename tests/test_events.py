@@ -5,6 +5,7 @@ import json
 import shutil
 import time
 from pathlib import Path
+from unittest import mock
 
 from desk_core import commands
 from desk_core.orchestrator import MAX_EVENTS
@@ -12,6 +13,8 @@ from desk_core.store import Store
 from desk_core.worker import Worker
 from desks.build import DESK
 from tests.base import CONTEXT, Case
+
+FULL = OSError(28, "No space left on device")
 
 
 class Queue(Case):
@@ -120,10 +123,9 @@ class Batches(Case):
 
     def test_a_failed_save_loses_no_answer(self):
         self.ask("Go")
-        real, self.w.store.save = self.w.store.save, lambda: (_ for _ in ()).throw(OSError(28, "No space left"))
-        with self.assertRaises(OSError):
-            self.w.provider_call("provider.build.events", {})
-        self.w.store.save = real
+        with mock.patch.object(self.w.store, "save", side_effect=FULL):
+            out = self.w.provider_call("provider.build.events", {})
+        self.assertIn("Do not send it again", out["notSaved"])
         self.assertEqual(self.got(), (1, [("Go", True)]))
 
     def test_an_unacknowledged_batch_survives_a_restart(self):
@@ -201,13 +203,16 @@ class RelayAfterTheReply(Case):
         self.assertEqual(self.told, [("S1", "card-1")])
 
     def test_nothing_goes_to_the_session_before_the_read_is_saved(self):
-        real, self.w.store.save = self.w.store.save, lambda: (_ for _ in ()).throw(OSError(28, "No space left"))
-        with self.assertRaises(OSError):
+        self.w.last_refresh = self.w.last_sync = time.time()
+        with mock.patch.object(self.w.store, "save", side_effect=FULL), mock.patch("desk_core.worker.log") as log:
             self.run_("events")
-        self.assertEqual(self.told, [])
-        self.w.store.save = real
-        self.w.relay()
-        self.assertEqual(self.told, [("S1", "card-1")])
+            with mock.patch.object(self.w, "watch_files") as rest, mock.patch.object(self.w, "push") as push:
+                self.w.tick()
+                self.w.tick()
+            self.assertEqual((self.told, rest.call_count, push.call_count), ([], 2, 2), "the tick goes on, and the page with it")
+        self.assertEqual(sum("not saved" in c.args[0] for c in log.call_args_list), 1)
+        self.w.tick()
+        self.assertEqual((self.told, self.w.unsaved), ([("S1", "card-1")], ""))
 
 
 # what a desk at 1fd8dee keeps: no batch, sent or relays

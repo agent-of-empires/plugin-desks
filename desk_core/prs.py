@@ -9,6 +9,7 @@ import time
 from . import picture
 from .gh import GhError, short_reason
 from .rpc import log
+from .space import short
 from .store import write_text
 
 FOLDER = ".prs"  # no desk's folder: a desk id begins with a letter
@@ -218,6 +219,8 @@ class Prs:
 
     def save(self):
         """The rows that changed. When a row was last looked at is not worth a write: after a restart it is only read again."""
+        if short(self.host.root) is not None:
+            return
         for key in sorted(self.changed):
             if REPO.fullmatch(key[0]) and key in self.rows:
                 try:

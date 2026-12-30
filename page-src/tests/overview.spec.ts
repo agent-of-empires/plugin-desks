@@ -658,6 +658,15 @@ test("while every desk is still to be set up, All says which one waits at a prom
   await expect(all.getByRole("region", { name: "Review desk" })).toContainText("Paused");
 });
 
+test("with the disk almost full, a banner says so on All and on a desk", async ({ page }) => {
+  for (const desk of [null, "build"]) {
+    const { frame, errors } = await open(page, { ...PHONE, desks: { diskLeft: 40 }, desk });
+    await expect(frame.getByText("The disk is almost full (40 MB free), so Desks takes no answers right now.")).toBeInViewport();
+    expect(await fits(page)).toBe(true);
+    expect(errors).toEqual([]);
+  }
+});
+
 test("while no pull request is read, a line says so on All and on a desk", async ({ page }) => {
   const wait = { desks: { readsWait: { until: new Date(Date.now() + 36e5).toISOString() } } };
   for (const desk of [null, "build"]) {

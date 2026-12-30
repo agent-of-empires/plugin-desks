@@ -9,6 +9,7 @@ from desk_core.gh import GhError
 from tests.helpers import REPO, by_terminal
 from tests.test_designer import Designs
 from tests.test_github_watch import P, WatchGh, Watched, comment, pr
+from tests.test_space import left
 
 TALK = f"{P}/issues/12/comments?per_page=100"
 FILE = "acme.widgets-12.json"
@@ -118,6 +119,13 @@ class Files(Watched):
         with mock.patch.object(self.gh, "get_cached", side_effect=GhError("Not Found", 404)):
             self.tick()
         self.assertEqual((self.names(), self.w.store.data["prFiles"]), ([], {}))
+        self.tick()
+        self.assertEqual(self.names(), [FILE])
+
+    def test_almost_full_no_file_is_written_until_there_is_room(self):
+        with left(40):
+            self.tick()
+            self.assertEqual(self.names(), [])
         self.tick()
         self.assertEqual(self.names(), [FILE])
 

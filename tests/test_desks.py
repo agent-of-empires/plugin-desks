@@ -146,6 +146,21 @@ class Unread(Desks):
         self.assertEqual([it["title"] for it in self.host.workers["build"].store.items.values()], ["First"])
 
 
+    def test_a_desk_whose_file_is_damaged_waits_and_the_file_stays(self):
+        self.host.start()
+        file = self.root / "build" / "desk.json"
+        for text in ('{"items": {"x"', "null", "[]", "[" * 100_000):
+            file.write_text(text)
+            self.restart()
+            self.host.handle("__tick__", {})
+            self.assertEqual(self.on(), ["notes"])
+            self.assertEqual(self.page("build")["why"], f"The desk's file is damaged. Nothing in it was changed. The file: {file}")
+            self.assertEqual((file.read_text(), [f.name for f in file.parent.iterdir() if "unreadable" in f.name]), (text, []))
+        file.unlink()
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.on(), ["build", "notes"])
+
+
 class OffAndOn(Desks):
     """The Build desk turned off, and mostly on again, while something of it still waits for aoe or GitHub."""
 

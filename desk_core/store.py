@@ -91,6 +91,10 @@ def set_aside(path, why):
         print(f"desk: {path} is unreadable: {why}; could not move it ({e})", file=sys.stderr, flush=True)
 
 
+class Damaged(ValueError):
+    """The store's file was read and is no store: it stays as it is."""
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -99,18 +103,17 @@ class Store:
         self.closed = False  # no save from here on: its desk was removed, or another store has its place
 
     def load(self):
-        """The store, or a fresh one when there is none. A file that does not parse (cut short,
-        hand-edited) is moved aside, not fatal: the worker starts empty and logs where it went. One that can't be
-        read at all is an OSError: what it holds may be whole."""
+        """The store, or a fresh one when there is none. A file that does not parse (cut short, hand-edited) is Damaged,
+        and one that can't be read at all an OSError: what it holds may be whole."""
         try:
             with open(self.path) as f:
                 data = json.load(f)
         except FileNotFoundError:
             data = {}
-        except ValueError as e:
-            data = self.set_aside(f"it does not parse ({e})")
+        except (ValueError, RecursionError) as e:
+            raise Damaged(f"it does not parse ({type(e).__name__}: {e})") from None
         if not isinstance(data, dict):
-            data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
+            raise Damaged(f"it holds a {type(data).__name__}, not an object")
         if data.get("version") == 1:
             data = self.set_aside("it is of version 1, from before the first release")
         data.pop("rulesSeen", None)  # from when the page gave notice of a change to the instructions

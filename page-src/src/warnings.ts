@@ -20,6 +20,19 @@ export interface Warning {
   action?: WarningAction;
 }
 
+/** With the disk almost full no desk takes an answer: over every page. */
+export const diskFull = (left?: number): Warning[] =>
+  left === undefined
+    ? []
+    : [
+        {
+          key: "disk-full",
+          text: `The disk is almost full (${left} MB free), so Desks takes no answers right now.`,
+          detail: "Your cards are safe, and what you type stays in its box. Free some space on the computer aoe runs on, and Desks goes on by itself.",
+          severity: 5,
+        },
+      ];
+
 export function warningsOf(d: Desk): Warning[] {
   const { s } = d;
   const p = s.payload;

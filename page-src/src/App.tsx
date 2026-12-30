@@ -29,7 +29,7 @@ import { ImagesCtx } from "./links";
 import { askBox } from "./drafts";
 import { ALL, allNew, arr, askedAbout, askedText, askKey, askOf, CARD_GONE, CARD_UNREAD, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, roundsOf, selOf, titleOf, wentTo, type Action, type DeskState } from "./model";
 import type { DeskStore } from "./store";
-import { warningsOf } from "./warnings";
+import { diskFull, warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
 import { UndoRow, UndoStatus } from "./components/UndoBanner";
 import { useAnswered } from "./components/timing";
@@ -350,6 +350,7 @@ export default function App({ store }: { store: DeskStore }) {
         <div className="h-2 flex-none" />
         <UndoStatus d={d} />
         <NoneListed d={d} />
+        <WarningBanner warnings={diskFull(s.desks?.diskLeft)} />
         <ReadsWait d={d} />
         {s.unmoved && <Msg className="flex-none px-4 pb-1.5">{s.unmoved}</Msg>}
         {!all && news}
