@@ -151,6 +151,23 @@ class Beside(Designs):
         self.host.designer.tick()
         self.assertEqual((self.designs(), self.host.designer.designs[0]["session"]), ([(1, "working")], "D3"))
 
+    def test_a_design_started_over_or_dropped_while_the_settings_are_read_makes_one_session_or_none(self):
+        call = self.host.call
+        for method, made in (("design.redo", 1), ("design.drop", 0)):
+            with self.subTest(method):
+                left = [True]
+
+                def beside(m, p=None, **kw):
+                    out = call(m, p, **kw)
+                    if m == "config.get" and self.host.designer.designs and left:
+                        left.clear()
+                        self.host.handle(method, {"n": self.host.designer.designs[-1]["n"], "origin": "dashboard", "by": "tab.1"})
+                    return out
+                self.host.call = beside
+                self.ran.clear()
+                self.do("desk.add", starters=[], forms=[FORM])
+                self.assertEqual((left, len(self.ran)), ([], made))
+
     def test_a_running_that_came_while_the_line_went_counts(self):
         self.during_the_first_send(
             lambda: self.host.handle("session.status.changed", {"session_id": "D1", "to": "Running"}))

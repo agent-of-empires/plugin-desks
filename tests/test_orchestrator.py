@@ -754,6 +754,24 @@ class Mode(Desk):
         self.w.sync_sessions()
         self.assertEqual((self.o["session"], self.o["modeSet"], self.o["briefed"], self.sent()), ("O1", False, False, []))
 
+    def test_a_history_read_while_another_session_takes_its_place_says_nothing_of_that_one(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"CurrentModeChanged": {"current_mode_id": "auto"}}]
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+        self.w.orch.refresh()
+        for nth in (1, 2):  # an Idle counts once a second read repeats it
+            with self.subTest(nth):
+                self.o["session"], reads = "O1", []
+
+                def run(args, timeout=60):
+                    if "history" in args:
+                        reads.append(args)
+                        if len(reads) == nth:
+                            self.o["session"] = "N1"
+                    return 0, '{"highest_seq": 2}' if "status" in args else self.history if "history" in args else "", ""
+                self.w.run_aoe = run
+                self.w.sync_sessions()
+                self.assertEqual((self.o["session"], self.w.orch.host_status, self.o["modeSet"], self.sent()), ("N1", None, False, []))
+
     def test_a_late_startup_frame_that_takes_the_mode_back_is_set_to_auto_again(self):
         frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
         reads = iter([frame("auto"), frame("bypassPermissions"), frame("auto"), frame("auto")])
