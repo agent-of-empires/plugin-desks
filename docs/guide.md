@@ -434,8 +434,9 @@ notification of its own. Most nights bring no suggestion, and that is fine. The 
 - **Every agent.** The question goes to the desk's own orchestrator, whatever agent it runs on, a custom one and a start command of your own
   too. It comes with a message the orchestrator gets anyway, at least every two hours, as the last thing on its list. It starts no
   session and wakes nobody.
-- **What it costs.** The question has up to about 4,000 tokens, mostly your own words. The answer comes on top, and the orchestrator reads its
-  conversation once more, as at every step it takes. Question and answer then stay in the conversation until the agent shortens it.
+- **What it costs.** About one more turn of the orchestrator a night. The question has up to about 4,000 tokens, mostly your own words.
+  The answer comes on top, and the orchestrator reads its conversation once more, as at every step it takes. Question and answer
+  then stay in the conversation until the agent shortens it.
 - **Nothing is asked** when you wrote nothing and chose nothing twice. Nor for a desk with fewer than five answered cards since the last
   time (at most a week back), that you have not answered for two days, that is paused or not set up, that has a change to its instructions still open, whose
   orchestrator is held up by a usage limit or an error, whose instructions have no heading with the word *ask*, or while the disk is
@@ -443,7 +444,7 @@ notification of its own. Most nights bring no suggestion, and that is fine. The 
 - **What it uses.** What you wrote and what you chose on two cards, with the cards' titles, at most 12 KB, with what looks like a key left out.
   The orchestrator knows its instructions already.
 - **Small changes.** At most ten lines added and ten removed. Sections on asking first, headings and fenced code stay as they
-  are. The same choice on two cards can only add a line; to change or remove one, Claude has to quote what you wrote, and the card
+  are. The same choice on two cards can only add a line; to change or remove one, the orchestrator has to quote what you wrote, and the card
   says how many lines go. When only buttons speak for a new line, the card says that too. Every seventh time it may only shorten the instructions (by up to 40 lines), without the day's
   cards and without a quote. Above 200 lines, every change has to make them shorter.
 - **The orchestrator judges its own work.** So the desk checks every suggestion itself: your words have to be yours, and the change small.

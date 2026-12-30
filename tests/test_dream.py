@@ -139,10 +139,28 @@ class Night(Desks):
     def test_instructions_changed_meanwhile_keep_the_day_for_the_next_night(self):
         since, key = self.w.store.data["dream"]["since"], self.answers()
         self.night()
-        self.w.store.data["instructions"] = RULES + "- More.\n"
+        self.w.store.data["instructions"] = RULES.replace("# Desk", "# My desk")  # no bullet
         self.says({**GOOD, "evidence": [{"card": f"{key}/1", "quote": "me both sizes, please"}]})
         self.assertIsNone(self.card())
         self.assertEqual(json.loads(self.w.store.path.read_text())["dream"]["since"], since)
+
+    def test_a_slip_of_form_has_one_more_try_and_a_second_keeps_the_day(self):
+        since, key = self.w.store.data["dream"]["since"], self.answers()
+        good = {**GOOD, "evidence": [{"card": f"{key}/1", "quote": "me both sizes, please"}]}
+        self.night()
+        self.assertIn('does not stand in the instructions once: "- Show images.". Correct that and answer once more', self.says({**good, "edits": [{"old": "- Show images.", "new": "x"}]})["note"])
+        self.says({k: v for k, v in good.items() if k != "why"})
+        self.assertFalse(self.says(good)["ok"])
+        self.assertEqual((self.w.store.data["dream"]["since"], self.w.store.data["dream"]["count"]), (since, None))
+        self.night(hours=23)
+        self.says({**good, "title": ""})
+        self.assertIsNone(self.card())
+        self.assertIn("it waits on a card", self.says(good)["note"])
+        self.press("Discard")
+        self.answers()
+        self.night()
+        self.assertIn("That was it for tonight", self.says({**GOOD, "evidence": []})["note"])  # not of form: no second try
+        self.assertFalse(self.says(good)["ok"])
 
     def test_a_desk_turned_off_and_on_while_aoe_answers_is_left_alone(self):
         self.answers()
@@ -165,7 +183,7 @@ class Night(Desks):
                 ("paused", 5, 24, data(paused="2026-05-04T10:00:00Z")), ("another agent", 5, 24, data(orchestrator={"agent": "codex"})),
                 ("a choice made once", 5, 24, lambda: [i["history"][0].update(answer={"at": i["history"][0]["at"], "answers": [{"header": "Size", "picks": [k]}]}) for k, i in self.w.store.items.items()]),
                 ("only buttons and a plain ok", 5, 24, lambda: [i["history"][0]["answer"].update(text="ok") for i in self.w.store.items.values()]),
-                ("no section on asking", 5, 24, data(instructions="# Desk\n- Merge.\n")), ("a limit", 5, 24, lambda: setattr(self.w, "orch_stopped", lambda: True)), ("low disk", 5, 24, lambda: setattr(self.w, "disk", lambda: {"low": True})),
+                ("no section on asking", 5, 24, data(instructions="# Desk\n- Merge.\n")), ("a limit", 5, 24, lambda: setattr(self.w, "orch_stopped", lambda: True)), ("a seventh with nothing to learn", 5, 24, lambda: (self.w.store.data["dream"].update(count=6), [i["history"][0]["answer"].pop("text") for i in self.w.store.items.values()])), ("low disk", 5, 24, lambda: setattr(self.w, "disk", lambda: {"low": True})),
                 ("before the night", 5, 22, None), ("the morning", 5, 28, None)):
             with self.subTest(name):
                 self.setUp()

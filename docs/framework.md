@@ -413,7 +413,7 @@ with `before: true` the text it replaced in place of the one in use (`instructio
 **Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time) the host looks at each desk that is on, once. A desk that
 may dream gets a `dream` event that wakes nobody. The `events` reply builds the question from what is there then, puts it last and gives it
 once: `{type: "dream", do, items, discarded}`, with its rules in `do`. The orchestrator answers with `instructions.put {"dream": {"question": n, ...}}`, which
-counts once, for the open question, until the night ends. `checked` accepts the edits only when each quote stands in what the maintainer wrote
+counts once, for the open question, until the night ends; when only its form was wrong (`Slip`), it may answer once more. `checked` accepts the edits only when each quote stands in what the maintainer wrote
 or chose on that card and the change is small, leaves what `kept` names as it is, and adds nothing that looks like an address or a key. The card
 shows the whole sentence around a quote. Then `propose_rules` opens the card, with `dream` (its title), which `phone.py` is not told of.
 `desk.json` `dream` keeps `{since, night, told, seen, row, count, n, shown, stopped, no, asked}`: `since` is what the next dream starts from,

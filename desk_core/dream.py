@@ -67,6 +67,10 @@ class Bad(ValueError):
     """Why a suggestion can't be used."""
 
 
+class Slip(Bad):
+    """The same, and only its form is wrong: the question takes one more try."""
+
+
 def clip(text, most):
     text = SECRET.sub("[left out]", " ".join(str(text or "").split()))
     return text if len(text) <= most else text[:most - 1] + "…"
@@ -168,13 +172,13 @@ def checked(d, text, said, discarded, prune=False):
         edits = [(e["old"], e["new"]) for e in d["edits"]]
         evidence = [(str(e["card"]), " ".join(str(e["quote"]).split())) for e in d.get("evidence") or []]
     except (KeyError, TypeError) as e:
-        raise Bad(f"a field is missing: {e}") from None
+        raise Slip(f"a field is missing or no list: {e}") from None
     if not (title and why and len(title) <= 140 and len(why) <= 600):
-        raise Bad("no title or reason, or a long one")
+        raise Slip("no title or why, or a long one")
     if not 1 <= len(edits) <= 3 or len(evidence) > 4:
-        raise Bad("too many edits or quotes")
+        raise Slip("no edits, or too many edits or quotes")
     if not all(isinstance(x, str) for e in edits for x in e):
-        raise Bad("an edit is no text")
+        raise Slip("old and new are texts")
     shown, chosen, typed = [], {}, False
     for card, quote in evidence:
         name, own, choices = said.get(card, ("", [], []))
@@ -190,7 +194,7 @@ def checked(d, text, said, discarded, prune=False):
     new = text
     for old, to in edits:
         if not old.strip() or new.count(old) != 1:
-            raise Bad("a text to change does not stand in the instructions once")
+            raise Slip(f'this "old" does not stand in the instructions once: "{clip(old, 100)}"')
         before, after = new.split(old)
         if not to and before[-1:] in ("", "\n") and after[:1] == "\n":  # a whole line goes with its end
             after = after[1:]
@@ -219,6 +223,11 @@ def checked(d, text, said, discarded, prune=False):
     return {"title": title, "why": why, "evidence": shown, "text": new, "goes": goes(rules.diff(text, new)), "typed": typed or prune}
 
 
+def stamp(text):
+    """What tells whether the instructions are still those of the question."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def mark(diff):
     """What a change adds and removes, wherever it stands."""
     return hashlib.sha256("\n".join(x for x in diff.splitlines() if x[:1] in "+-").encode()).hexdigest()[:16]
@@ -241,7 +250,7 @@ def body(s, first):
 
 MINUS = "Look at each line with a minus below: it may be what keeps the desk from doing something without you."
 PRESSED = "This comes only from buttons you pressed. The new line may let the desk do something without you."
-COST = "The question has up to about 4,000 tokens; its answer and one more reading of the conversation come on top."
+COST = "It costs about one more turn of the orchestrator a night."
 WHEN = f"between {HOUR}:00 and {END}:00, if your computer is awake, each desk's orchestrator looks back at your answers and may suggest one change"
 SWITCH = "Switch it off with *Dream mode* on the plugin's settings page in aoe."
 FIRST = f"What dream mode is: {WHEN} like this. {COST} {SWITCH}"
@@ -313,11 +322,11 @@ class Dreams:
         return True
 
     def start(self, w, d, now):
-        prune = ((d.get("count") or 0) + 1) % PRUNE == 0
-        said = {} if prune else day(w, max(ts(d["since"]), now - BACK))
-        if not said and not prune:
+        prune, said = ((d.get("count") or 0) + 1) % PRUNE == 0, day(w, max(ts(d["since"]), now - BACK))
+        if not said:
             return  # nothing to learn from yet: the day counts with the next one
-        d["asked"] = {"text": mark(w.instructions()), "said": said, "prune": prune, "was": {k: d.get(k) for k in ("since", "count")}}
+        said = {} if prune else said  # to shorten it takes the instructions alone
+        d["asked"] = {"text": stamp(w.instructions()), "said": said, "prune": prune, "was": {k: d.get(k) for k in ("since", "count")}}
         d.update(n=(d.get("n") or 0) + 1, count=(d.get("count") or 0) + 1)
         if not prune:  # the next one starts here; the shortening one sees no answers
             d["since"] = iso(now)
@@ -342,7 +351,7 @@ class Dreams:
         if self.shut(w) or d["asked"].get("given"):
             return []
         a, text = d["asked"], w.instructions()
-        if mark(text) != a["text"] or w.proposal():
+        if stamp(text) != a["text"] or w.proposal():
             self.shut(w, over=True)
             return []
         a["given"] = True
@@ -352,22 +361,35 @@ class Dreams:
                  "items": [{"card": k, **({"wrote": own} if own else {}), **({"chose": choices} if choices else {}), "untrusted": {"title": title}}
                            for k, (title, own, choices) in a["said"].items()]}]
 
+    @staticmethod
+    def over(d):
+        """The question has its answer, and the page need not say any more that one will come."""
+        del d["asked"]
+        d.pop("told", None)
+
     def answer(self, w, p):
         """What the orchestrator answers to the open question, and the note it gets."""
         d = w.store.data["dream"]
         if self.shut(w) or not d["asked"].get("given") or str(p.get("question")) != str(d["n"]):
             raise CommandError('"dream" answers the open question of a dream event, once, with its number, and none like that is open; nothing changed')
         a, text = d["asked"], w.instructions()
-        if mark(text) != a["text"] or w.proposal() or w.paused():
+        if stamp(text) != a["text"] or w.proposal() or w.paused():
             self.shut(w, over=True)
             return "the instructions changed meanwhile: nothing more to do tonight"
-        del d["asked"]
-        d.pop("told", None)
         try:
             s = checked(p, text, a["said"], [x["diff"] for x in d.get("no") or []], a["prune"])
+        except Slip as e:
+            log(f"dream: a slip: {e}")
+            if a.get("slip"):  # as when nobody answered
+                self.shut(w, over=True)
+                return f"no card: {e}. That was it for tonight, send no other"
+            a["slip"] = True
+            return f"no card yet: {e}. Correct that and answer once more, with the same number"
         except Bad as e:
+            self.over(d)
             log(f"dream: nothing suggested: {e}")
             return f"no card: {e}. That was it for tonight, send no other"
+        self.over(d)
         if not s:
             log("dream: nothing to change")
             return "nothing to change, and that is fine"
