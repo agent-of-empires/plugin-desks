@@ -386,6 +386,27 @@ class Night(Desks):
         self.assertEqual([x in body for x in texts], [True, True])
         self.assertNotIn("add a test", body)
 
+    def test_a_noted_text_goes_when_it_no_longer_counts(self):
+        self.goal()
+        self.w.store.data["dream"]["since"] = dream.iso(self.now)
+        at = {"created_at": dream.iso(self.now)}
+        for name, change in (("dismissed", {"state": "DISMISSED"}), ("no role any more", {"author_association": "NONE"}), ("says nothing now", {"body": "ok"})):
+            with self.subTest(name):
+                self.wrote((1, 41, "dana", "Please split this up.", at), (2, 41, "sam", "Too large for me.", at), kind="review")
+                self.wrote((1, 41, "dana", "Please split this up.", {**at, **change}), kind="review")
+                self.assertEqual(self.noted(), ["Too large for me."])
+        with mock.patch.object(self.w, "paused", return_value=True):
+            self.tick(hours=24 * 8)  # nothing new came
+        self.assertEqual(self.noted(), [])
+
+    def test_a_goal_whose_change_cannot_be_shown_whole_makes_no_card(self):
+        self.w.cfg["maintainer"] = "nate"
+        for name, text in (("a very long last line", RULES + "- " + "x" * 9000 + "\n"), ("a code block without an end", RULES + "- ```sh\nmake it\n")):
+            with self.subTest(name):
+                self.w.store.data["instructions"] = text
+                self.assertIn("Nothing changed", commands.run(self.w, "build.instructions.put", {"dream": {"goal": "reviews"}})["error"])
+                self.assertIsNone(self.w.proposal())
+
     def test_the_line_goes_with_the_open_question_and_comes_only_by_the_goal(self):
         self.goal()
         self.answers(1)
@@ -516,6 +537,20 @@ class Suggestion(unittest.TestCase):
                 dream.added({**good, "lines": ["Keep it small."]}, first, rows, []) if d.get("text") else check(d)
         with self.assertRaises(dream.Bad):
             check({}, [dream.mark(dream.rules.diff(text, first))])
+
+    def test_headings_count_wherever_they_stand_but_not_in_code(self):
+        rows = {"r1": {"pr": "a/b#1", "by": "dana"}, "r2": {"pr": "a/b#2", "by": "dana"}}
+        good = {"title": "Smaller", "why": "Asked twice.", "reviews": ["r1", "r2"], "lines": ["Keep it small."]}
+        inside = f"## Work\n- x\n\n## Dream mode\n{dream.GOAL}\n\n### Asking first\n- Ask before a merge.\n"
+        example = RULES + "\n```md\n## From reviews\n- an example\n## Plan\n```\n"
+        comment = dream.put(RULES, dream.REVIEWS, [dream.WINS, "```sh", "# a comment", "make it", "```", "- Old."])
+        for name, text in (("asking first inside dream mode", inside), ("an example of the section", example), ("code inside the section", comment)):
+            with self.subTest(name):
+                self.assertTrue(dream.kept(text)[0])
+                new = dream.added(good, text, rows, [])["text"]
+                self.assertEqual(dream.parted(new)[0][-1], "- Keep it small.")
+                self.assertTrue(new.endswith("- Keep it small.\n"))
+        self.assertFalse(dream.wants(RULES + f"```\n{dream.GOAL}\n```\n"))
 
     def test_what_dream_mode_works_on_and_what_came_from_reviews_stay_apart(self):
         text = dream.put(dream.put(RULES, dream.GOALS, [dream.GOAL]), dream.REVIEWS, [dream.WINS, "- Keep it small.", "- Merge small ones."])

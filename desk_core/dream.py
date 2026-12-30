@@ -160,9 +160,10 @@ def kept(text):
         code = max(0, code - 1) or block(lines[i:])
         if code is None:  # nobody can say what is code from here on: all of it stays
             return asks or any(HEADING.match(x) and ASKING.search(x) for x in lines[i:]), out + lines[i:]
-        if not code and (m := HEADING.match(line)) and not 0 < level < len(m[1]):  # a deeper one is of the section
-            level = len(m[1]) if ASKING.search(line) or OWN.search(line) else 0
+        if not code and (m := HEADING.match(line)):
             asks = asks or bool(ASKING.search(line))
+            if not 0 < level < len(m[1]):  # a deeper one is of the section
+                level = len(m[1]) if ASKING.search(line) or OWN.search(line) else 0
         if level or code or FRAME.match(line) or line.strip() == WINS:
             out.append(line)
         elif UNDERLINE.match(line):
@@ -171,10 +172,21 @@ def kept(text):
     return asks, out
 
 
+def uncoded(rows):
+    """(where, line) for each line outside code blocks, up to one whose end is not clear."""
+    code = 0
+    for i, line in enumerate(rows):
+        code = max(0, code - 1) or block(rows[i:])
+        if code is None:
+            return
+        if not code:
+            yield i, line
+
+
 def section(rows, name):
     """Where the lines of the section with this heading begin and end; None without one."""
     level = begin = 0
-    for i, line in enumerate(rows):
+    for i, line in uncoded(rows):
         if m := HEADING.match(line):
             if begin and len(m[1]) <= level:
                 return begin, i
@@ -184,10 +196,10 @@ def section(rows, name):
 
 
 def put(text, name, lines):
-    """The text with these lines at the end of that section, but those it has. A new one comes below all others, and is no part of the one on asking first."""
+    """The text with these lines at the end of that section, but those it has. A new one comes below all others, and is no part of the one on asking first or on dream mode."""
     rows = text.splitlines()
     if not (at := section(rows, name)):
-        level = min((len(m[1]) for x in rows if (m := HEADING.match(x)) and ASKING.search(x)), default=2)
+        level = min((len(m[1]) for _, x in uncoded(rows) if (m := HEADING.match(x)) and (ASKING.search(x) or OWN.search(x))), default=2)
         rows += ["", f"{'#' * level} {name}"]
         at = len(rows), len(rows)
     begin, end = at
@@ -200,7 +212,7 @@ def put(text, name, lines):
 
 def wants(text):
     """Whether these instructions have dream mode look at reviews."""
-    return any(x.strip() == GOAL for x in text.splitlines())
+    return any(x.strip() == GOAL for _, x in uncoded(text.splitlines()))
 
 
 def hidden(c):
@@ -436,6 +448,7 @@ class Dreams:
         now = self.now()
         for w in self.host.workers.values():
             self.shut(w, now)
+            self.expire(w, now)
         due = [w for w in self.host.workers.values() if self.due(w, now) and not w.setting_up()]
         on = due and self.on()
         for w in due:
@@ -490,25 +503,41 @@ class Dreams:
 
     def heard(self, w, it, pr, kind, rows):
         """Keep what others wrote on the maintainer's own PR, as the watch read it, for a desk that looks at reviews: a person GitHub calls an
-        owner, a member or a collaborator, for BACK."""
+        owner, a member or a collaborator, for BACK. One that does not count any more, as a dismissed review, goes."""
         now, me, new = self.now(), (w.maintainer or "").lower(), {}
         if not rows or not me or not wants(w.instructions()):
             return
         had = w.store.data["dream"].get("reviews") or {}
         for r in rows:
+            key = f"{ANCHOR[kind]}{int(r['id'])}"
             by, at = str((r.get("user") or {}).get("login") or ""), r.get("submitted_at") or r.get("created_at")
             if (not by or by.lower() == me or is_bot(r.get("user")) or r.get("author_association") not in MEMBERS
                     or r.get("state") in ("PENDING", "DISMISSED") or not at or ts(at) < now - BACK):
+                had.pop(key, None)
                 continue
             text, cut = remark(r.get("body"))
-            key = f"{ANCHOR[kind]}{int(r['id'])}"
-            if text and not PLAIN.fullmatch(text) and (len(text.split()) > 2 or not text.isascii()) and (had.get(key) or {}).get("text") != text:
+            if not text or PLAIN.fullmatch(text) or len(text.split()) < 3 and text.isascii():
+                had.pop(key, None)
+            elif (had.get(key) or {}).get("text") != text:
                 new[key] = {"pr": pr, "anchor": key, "by": by, "title": seen(clip(it.get("title"), 80)), "text": text, "cut": cut, "at": iso(ts(at)), "noted": iso(now)}
         if new and self.on():
             d = w.store.data["dream"]  # aoe's answer let others in
             both = {k: x for k, x in {**(d.get("reviews") or {}), **new}.items() if ts(x["at"]) >= now - BACK}
             if wants(w.instructions()):
                 d["reviews"] = dict(sorted(both.items(), key=lambda x: x[1]["at"])[-TEXTS:])
+
+    @staticmethod
+    def expire(w, now):
+        """The noted texts go after BACK, also when nothing new comes."""
+        d = w.store.data["dream"]
+        had = d.get("reviews") or {}
+        try:
+            left = {k: x for k, x in had.items() if ts(x["at"]) >= now - BACK}
+        except (AttributeError, ValueError, TypeError, KeyError):  # a record that something else changed
+            left = {}
+        if len(left) < len(had):
+            d["reviews"] = left
+            w.save()
 
     @staticmethod
     def remarks(w, now):
@@ -537,8 +566,8 @@ class Dreams:
             return ("dream mode looks at the reviews on their pull requests already: tell them. To end that, propose the instructions without that line"
                     + (". It is switched off now, on the plugin's settings page in aoe: tell them that too" if off else ""))
         new = put(text, GOALS, [GOAL])
-        if not kept(text)[0] or not wants(new) or len(new.encode()) > INSTRUCTIONS_MAX:
-            raise CommandError('the instructions have no heading with the word "ask", or are too long: dream mode asks nothing then. Nothing changed; tell the maintainer')
+        if not kept(text)[0] or not wants(new) or len(new.encode()) > INSTRUCTIONS_MAX or not rules.whole(rules.diff(text, new)):
+            raise CommandError('it can\'t go in: the instructions need a heading with the word "ask" and an end for every code block, and neither they nor their last line may be too long. Nothing changed; tell the maintainer')
         if (it := w.proposal()) and it.get("card"):
             raise CommandError(f"{it['key']}: another change to the instructions waits there. Nothing changed: send this again when that one is decided")
         w.propose_rules(new, f"{WANTED}\n\n{OFF}" if off else WANTED)
