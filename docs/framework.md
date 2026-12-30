@@ -175,7 +175,7 @@ the last 20, and the ones before them by 100 where there are more, since GitHub 
 What is over a minute old is read anew first: one GraphQL query, the review comments, and the other three parts only when the PR's `updatedAt` moved (an edited comment moves it; an edit in the code's threads may not). `"fresh": true` reads all of it in any case (what did not change
 costs no quota). The answer has `ageSeconds` `{checks, texts}` (`null` when it is not known), the state, the head, the checks by name, whether it can merge, and the newest 40 texts (the description `b`, reviews `r…`, review
 comments `c…`, comments `i…`) with their first 200 characters; `before` gives the ones before an id, `texts` those ids whole (60,000 characters at most, `left` names the rest). What the people on the PR named or
-wrote (title, branches, checks, paths, texts) is under `untrusted`. When a new read fails, the answer is the last one, with `notReadAnew` and why; with `fresh`, or when there is none, it is an error, and
+wrote (title, branches, checks, paths, texts) is under `untrusted`. When a new read fails, the answer is the last one, with `notReadAnew` and why; with `fresh`, or when there is no whole one (part of the conversation is missing, or the PR was pushed to, merged or closed between GitHub's two answers and again on a second try), it is an error, and
 the orchestrator uses `gh`. A PR that no item follows stays in the table for an hour after it was asked for. Asking takes no news from a desk: each still tells what is new since its own last read.
 
 **The item's PRs for its sessions.** (`desk_core.handout`) A session in a sandbox has no desk commands, so after each read the desk writes the PRs of a live session's own item into the session's folder,

@@ -238,13 +238,13 @@ def pr(w, p):
     if ids is not None and (not ids or not all(isinstance(x, str) for x in ids)):
         raise CommandError('texts: ids from the answer without it, such as ["r12", "c34"]')
     table.use(repo, n)
-    old, why = any(a is None or a > prs.FRESH for a in table.age(repo, n).values()), ""
+    old, why = not table.known(repo, n) or any(a is None or a > prs.FRESH for a in table.age(repo, n).values()), ""
     if old or p.get("fresh"):
         asked = p.get("fresh") or any(watch.carded(x[1]) for x in watch.followed(w.host).get((repo.lower(), n), ()))
         until = watch.low(w, QUOTA_LAST) if asked else watch.low(w)
         why = f"GitHub's requests run short until {watch.iso_at(until)}" if until else table.read(repo, n, every=bool(p.get("fresh")))
     age = table.age(repo, n)
-    if (why and p.get("fresh")) or not table.has(repo, n) or age["checks"] is None:
+    if (why and p.get("fresh")) or not table.known(repo, n) or age["checks"] is None:
         raise CommandError(f"The desk can't say how {repo}#{n} stands now: {why or 'it changed while it was read'}. Use gh for this one.")
     row = table.row(repo, n)
     all_, out = prs.texts(row), {"ok": True, "pr": f"{repo}#{n}", "ageSeconds": age, **({"notReadAnew": why} if why else {})}

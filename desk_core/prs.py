@@ -145,6 +145,12 @@ class Prs:
     def read(self, repo, n, every=False):
         """Read it now for a desk that asks; `every`: each part, also when nothing seems to have changed. Why something of it could not
         be read, or ""."""
+        why = self.once(repo, n, every)
+        if not why and not agree(self.row(repo, n)):  # it was pushed to, merged or closed in between
+            why = self.once(repo, n, True)
+        return why
+
+    def once(self, repo, n, every):
         began, at = time.time(), paths(repo, n)
         pics, why = picture.read(self.host.gh, [(repo, n)], {(repo, n)})
         pic = pics.get((repo, n))

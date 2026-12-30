@@ -343,6 +343,32 @@ class Asked(Two):
         self.gh.routes[TALK].append(comment(6, "dave", "New.", created_at="2026-12-08T00:00:00Z"))
         self.assertEqual((self.ask(-7200)["texts"][-1]["id"], self.asked[0]), ("i6", 1))
 
+    def test_half_a_conversation_is_no_answer(self):
+        self.gh.routes[TALK] = [comment(100 + i, "dave", "So?") for i in range(100)]
+        self.gh.routes[f"{TALK}&page=2"] = [comment(300, "dave", "The last word.", created_at="2026-12-08T00:00:00Z")]
+        self.gh.fail = {f"{TALK}&page=2"}
+        self.assertIn("HTTP 502", self.ask()["error"])
+        self.gh.fail = set()
+        self.assertEqual(self.ask(1)["texts"][-1]["untrusted"]["text"], "The last word.")
+
+    def test_a_push_between_the_two_reads_is_read_once_more_or_said(self):
+        now, before = self.gh.routes[f"{P}/pulls/12"], {**self.gh.routes, f"{P}/pulls/12": {**self.gh.routes[f"{P}/pulls/12"]}}
+        now["head"] = {"sha": "h2", "ref": "x"}
+        self.gh.routes[f"{P}/commits/h2/check-runs?per_page=100"] = checks(("test", "in_progress", None))
+        real, late = self.gh.graphql, [1]  # how many of GitHub's answers on the checks are from before the push
+
+        def graphql(query):
+            late[0] -= 1
+            with mock.patch.object(self.gh, "routes", before if late[0] >= 0 else self.gh.routes):
+                return real(query)
+        with mock.patch.object(self.gh, "graphql", side_effect=graphql):
+            out = self.ask()
+            self.assertEqual((out["head"], out["ci"], self.asked[0]), ("h2", "pending", 2))
+            late[0] = 4
+            for wait in (90, 1):  # the second time it is under a minute old, and read again all the same
+                self.assertIn("it changed while it was read", self.ask(wait)["error"])
+            self.assertTrue(self.ask(1)["ok"])
+
     def test_a_row_that_goes_while_it_is_read_is_no_answer(self):
         real = self.gh.get_cached
 
