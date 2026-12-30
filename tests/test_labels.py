@@ -150,6 +150,14 @@ class Labels(Desks):
         self.assertEqual([x["text"] for x in app.box.rows], ["Bump a", "Fix a link", "Your words:", "Go"])
         app.press("back")
         self.assertEqual(app.unsent(), [want[1]])  # an update of the program waits for it
+        app.press("tab.next")  # to a desk tab: the label's reply stays protected
+        self.assertNotEqual(app.tab, "_needs")
+        self.assertEqual(app.unsent(), [want[1]])
+        app.press("quit")
+        self.assertFalse(app.done)
+        self.assertIn("not sent", app.note)
+        app.press("tab.prev")
+        look()
         choose("[ Merge 2 ]")
         self.assertEqual([x["text"] for x in app.box.rows], ["Bump a", "Fix a link", "Your words:", "Go"])
         goes()

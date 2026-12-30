@@ -410,6 +410,23 @@ class Answer(unittest.TestCase):
         self.assertIsInstance(self.app.box, Editor)
         self.assertEqual(self.app.box.text, "Mine")
 
+    def test_a_copy_only_editor_refuses_ctrl_s_again_and_esc_closes_it(self):
+        self.click("Your reply")
+        self.type("Mine")
+        self.app.took(("build", "w1"), {"ok": True, "head": "0 needs you", "page": "/desks", "tabs": [],
+                                            "sections": [{"title": "Notes desk", "open": {"desk": "notes", "key": "desk"}, "rows": []}]}, None, "")
+        self.type("\x13")  # the desk is gone: the field stays to copy from
+        self.assertIsInstance(self.app.box, Editor)
+        self.assertIn("copy your words", self.app.note)
+        self.type(" more")
+        self.type("\x13")  # a second Ctrl+S still sends nothing and closes nothing
+        self.assertIsInstance(self.app.box, Editor)
+        self.assertIn("copy your words", self.app.note)
+        self.assertEqual((self.app.box.text, self.app.draft(TO).reply), ("Mine more", ""))
+        self.type("\x1b")  # Esc closes the copy-only field
+        self.assertIsNone(self.app.box)
+        self.assertEqual(self.app.draft(TO).reply, "")
+
     def test_removing_the_active_desk_with_one_left_says_so(self):
         tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
                 {"desk": "notes", "title": "Notes", "needs": 0}]

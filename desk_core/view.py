@@ -53,11 +53,13 @@ CLOSED = {"replaced": "replaced by the next card", "withdrawn": "withdrawn", "en
 def tabs(host, need):
     """The terminal's tab strip: Needs you (every desk) first, then one tab per desk in registry order.
     Empty while there is only one desk: Needs you and that desk show the same list.
-    `needs` is what the first line counts: cards, stuck desks and drafts. `cards` are its waiting cards' keys."""
+    `needs` is what the first line counts: cards, stuck desks and drafts. `cards` are its waiting cards' keys,
+    and the current label keys, whose reply drafts are protected on every tab."""
     if len(host.registry) < 2:
         return []
     rows = host.waiting(whole=True)
-    out = [{"desk": TAB_NEEDS, "title": "Needs you", "needs": need, "cards": [[r["desk"], r["key"]] for r in rows]}]
+    labels = [[ALL, LABEL + name] for name in host.labels.groups()]
+    out = [{"desk": TAB_NEEDS, "title": "Needs you", "needs": need, "cards": [[r["desk"], r["key"]] for r in rows] + labels}]
     for did in host.registry:
         w = host.workers.get(did)
         row = host.desk_row(did)

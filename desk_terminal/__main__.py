@@ -706,6 +706,12 @@ class App:
     def boxed(self, key, calm):
         box = self.box
         if isinstance(box, Editor):
+            if getattr(box, "gone", False):  # copy only: Ctrl+S stays refused, Esc closes it
+                if key == "send":
+                    self.note = f"The {box.do['desk']} desk is gone: copy your words, then Esc closes the field."
+                elif key == "back":
+                    self.box = None
+                return
             if key == "send" and box.over:
                 self.note = f"Not sent: {box.over:,} characters too many. Shorten it, or send it in two parts."
                 return
