@@ -122,6 +122,30 @@ class Desks(unittest.TestCase):
         return key
 
 
+class Unread(Desks):
+    def test_a_desk_whose_file_cannot_be_read_waits_for_it_with_its_cards(self):
+        self.host.start()
+        self.put_card("build", "First")
+        self.host.workers["build"].save()
+        file, real = self.root / "build" / "desk.json", open
+        was = file.read_bytes()
+
+        def refused(path, *a, **kw):
+            if Path(path) == file:
+                raise PermissionError(13, "Permission denied")
+            return real(path, *a, **kw)
+        with mock.patch("desk_core.store.open", refused, create=True):
+            self.restart()
+            self.host.handle("__tick__", {})
+            self.assertEqual(self.on(), ["notes"])
+            why = self.page("build")["why"]
+            self.assertIn("The desk's file can't be read right now (Permission denied).", why)
+            self.assertIn(why, self.host.provider_call("provider.build.state", {})["error"])
+        self.assertEqual((file.read_bytes(), [f.name for f in file.parent.iterdir() if "unreadable" in f.name]), (was, []))
+        self.host.handle("__tick__", {})
+        self.assertEqual([it["title"] for it in self.host.workers["build"].store.items.values()], ["First"])
+
+
 class OffAndOn(Desks):
     """The Build desk turned off, and mostly on again, while something of it still waits for aoe or GitHub."""
 

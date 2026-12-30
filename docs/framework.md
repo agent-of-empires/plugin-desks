@@ -57,7 +57,8 @@ a new title takes the name's place.
 
 A starter with no definition gets one at start, on. The store is not opened for it. A definition that can't be read (damaged, another
 version, another desk's) holds back its own desk: no Worker, its page entry and its commands say why. The file is left as
-it is, and once it is corrected or deleted the next tick starts the desk.
+it is, and once it is corrected or deleted the next tick starts the desk. A `desk.json` that the system does not let the
+plugin read holds back its desk the same way; one with broken content is moved aside, and the desk starts empty.
 
 **One program for a data folder.** (`desk_core.alone`) Before it reads a desk the program takes a system lock (`flock`) on
 `in-use.lock` in the plugin's data folder, and has it until it ends. While another program has it, commands answer that the

@@ -530,7 +530,12 @@ class Host:
             if did not in self.workers:
                 log(f"{did}: turned on")
                 store = self.taken_over(did)
-                w = Worker(self.registry[did], host=self, store=store)
+                try:
+                    w = Worker(self.registry[did], host=self, store=store)
+                except OSError as e:  # its cards may all be there still: never an empty desk in their place
+                    self.hold(did, f"The desk's file can't be read right now ({e.strerror or type(e).__name__}). Nothing in it was changed, and the "
+                                   f"desk tries again within a minute. The file: {self.root / did / 'desk.json'}")
+                    continue
                 self.workers[did] = w
                 try:
                     with as_desk(did):

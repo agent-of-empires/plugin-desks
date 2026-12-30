@@ -100,13 +100,14 @@ class Store:
 
     def load(self):
         """The store, or a fresh one when there is none. A file that does not parse (cut short,
-        hand-edited) is moved aside, not fatal: the worker starts empty and logs where it went."""
+        hand-edited) is moved aside, not fatal: the worker starts empty and logs where it went. One that can't be
+        read at all is an OSError: what it holds may be whole."""
         try:
             with open(self.path) as f:
                 data = json.load(f)
         except FileNotFoundError:
             data = {}
-        except (OSError, ValueError) as e:
+        except ValueError as e:
             data = self.set_aside(f"it does not parse ({e})")
         if not isinstance(data, dict):
             data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
