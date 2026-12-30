@@ -62,7 +62,8 @@ class Prs:
         return self.dir / f"{key[0].replace('/', '~')}~{key[1]}.json"  # GitHub has no "~" in either name
 
     def row(self, repo, n):
-        """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, usedAt}"""
+        """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, textsOf: the state the PR
+        was in then, usedAt}"""
         key = (repo.lower(), n)
         if key not in self.rows:
             try:
@@ -126,7 +127,8 @@ class Prs:
 
     def sure(self, repo, n, at):
         """Its texts are as the row has them, by a read of the parts or since its `updatedAt` stands."""
-        self.row(repo, n)["textsAt"] = at
+        row = self.row(repo, n)
+        row.update({"textsAt": at, "textsOf": state_of(body_of(row))})
 
     def stands(self, repo, n, updated, now):
         """Whether nothing was written on it since all parts were read."""
@@ -162,8 +164,7 @@ class Prs:
             self.save()
             return short_reason(e)
         if not stood:
-            got = (self.row(repo, n)["parts"].get("pr") or {}).get("body") or {}
-            if pic and pic["updated"] and pic["head"] == (got.get("head") or {}).get("sha"):  # else REST is behind
+            if pic and pic["updated"] and agree(self.row(repo, n)):
                 self.whole(repo, n, pic["updated"], since)
         self.sure(repo, n, began)
         self.save()
@@ -183,8 +184,9 @@ class Prs:
         return all(k in self.row(repo, n)["parts"] for k in PARTS)
 
     def known(self, repo, n):
-        """Whether it can be given whole, with the times it was read."""
-        return self.has(repo, n) and all(k in self.row(repo, n) for k in ("picAt", "textsAt"))
+        """Whether it can be given whole, with the times it was read: once it is over, as it was then or later."""
+        row = self.row(repo, n)
+        return self.has(repo, n) and agree(row) and row.get("textsOf") == state_of(body_of(row))
 
     def keep(self, followed):
         """The rows of PRs that no item follows any more go, their files too; one a desk asked for stays a while."""
@@ -289,7 +291,7 @@ def is_bot(user):
 def texts(row):
     """What was written on the PR, the oldest first: [(what a desk says of it, its whole text)]. "b" is its description, r1 a review, c1 a
     review comment, i1 a comment in the conversation."""
-    pr, out = (row["parts"].get("pr") or {}).get("body") or {}, []
+    pr, out = body_of(row), []
     current = row.get("threadsAt", 0) >= row.get("textsAt", 0) - THREADS_LATE
     solved = {t["id"]: t["resolved"] for t in (row.get("threads") or [[]])[0]} if current else {}
 
@@ -318,13 +320,26 @@ def fenced(about, path, text):
     return {**about, "untrusted": {**({"path": path} if path else {}), "text": text}}
 
 
+def body_of(row):
+    return (row["parts"].get("pr") or {}).get("body") or {}
+
+
+def state_of(pr):
+    return "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
+
+
+def agree(row):
+    """Whether GitHub's two answers, the PR itself and its checks, are about the same head and state: they are read one after the other."""
+    pr, pic = body_of(row), row.get("pic") or {}
+    return ((pr.get("head") or {}).get("sha"), state_of(pr)) == (pic.get("head"), pic.get("state"))
+
+
 def stands(row):
     """How the PR stands: the desk's and GitHub's own words, and under "untrusted" what the people on it named."""
-    pr, pic = (row["parts"].get("pr") or {}).get("body") or {}, row.get("pic") or {}
+    pr, pic = body_of(row), row.get("pic") or {}
     names = lambda k: [str(x)[:NAME] for x in pic[k][:NAMES]]
     checks = {k: names(k) for k in ("failed", "open", "passed", "optional") if pic.get(k)}
-    state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
-    return {"url": pr.get("html_url") or "", "author": (pr.get("user") or {}).get("login") or "ghost", "state": pic.get("state") or state,
+    return {"url": pr.get("html_url") or "", "author": (pr.get("user") or {}).get("login") or "ghost", "state": pic.get("state") or state_of(pr),
             "head": pic.get("head") or (pr.get("head") or {}).get("sha") or "", "createdAt": pr.get("created_at") or "",
             **({"ci": pic["ci"], "merge": pic["merge"] or "unknown", **({"canMerge": pic["merge"] in MERGES} if pic["merge"] not in ("", "unknown") else {}),
                 **{k: True for k in ("conflict", "queued") if pic.get(k)}, **({"autoMerge": True} if pic.get("auto") else {}),

@@ -149,15 +149,27 @@ class Files(Watched):
                 self.tick()
                 self.assertEqual(self.names(), [])
                 self.gh.fail = set()
-                self.gh.reads.clear()
-                self.assertEqual((self.poll(), self.gh.reads), ([], []))
-                self.assertEqual(self.poll(watch.CLOSED_EVERY), [])
+                self.assertEqual(self.poll(), [])
                 self.w.host.handout.tick(self.w)
                 got = json.loads((self.dir / FILE).read_text())
                 self.assertEqual((got["state"], got["texts"][-1]["id"]), ("merged" if merged else "closed", "i6"))
                 self.gh.reads.clear()
                 self.assertEqual((self.poll(watch.CLOSED_EVERY), len(self.gh.reads)), ([], 0 if merged else 1))
                 self.w.host.handout.clear(self.w)
+
+    def test_a_merge_is_in_the_file_also_when_the_checks_could_not_be_read_then(self):
+        read = lambda: json.loads((self.dir / FILE).read_text())
+        self.tick()
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
+        self.gh.routes[TALK].append(comment(9, "dave", "Merging."))
+        self.gh.fail = {"graphql"}
+        self.tick()
+        self.gh.fail = set()
+        self.tick()
+        self.assertEqual((read()["state"], read()["texts"][-1]["id"]), ("merged", "i9"))
+        self.gh.reads.clear()
+        self.tick(watch.CLOSED_EVERY)
+        self.assertEqual(self.gh.reads, [])
 
     def test_a_file_that_could_not_be_written_anew_still_goes(self):
         self.tick()

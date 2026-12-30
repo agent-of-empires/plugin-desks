@@ -71,6 +71,13 @@ class Desks(Two):
         tag = self.item("build")["watch"]["etags"]["ic"]
         self.assertEqual(self.host.prs.get(REPO, 12, "ic", TALK, tag, 0), (None, tag))
 
+    def test_a_merge_that_only_the_checks_show_yet_is_told_at_the_next_read(self):
+        self.read()
+        self.gh.merge[12] = {"state": "MERGED", "updatedAt": "2026-12-30T10:00:00Z"}
+        self.assertEqual(self.read()["build"], [])
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
+        self.assertEqual(self.read()["build"], [("merged", None)])
+
     def test_desks_out_of_step_get_into_one_rhythm(self):
         self.read()
         self.item("review").pop("watch")
