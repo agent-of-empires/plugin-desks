@@ -3,6 +3,9 @@ odd host errors, nothing to watch, a blocked orchestrator, and its session setti
 import io
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +17,8 @@ from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
 from desk_core.worker import Worker
 from tests.helpers import REPO, FakeGh, page_of
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class UnreadableStore(unittest.TestCase):
@@ -484,17 +489,23 @@ class Settings(unittest.TestCase):
 
 
 class AoeDir(unittest.TestCase):
-    """aoe 1.28's data folder, which holds each session's artifact folder."""
-
-    def test_linux_uses_xdg_and_macos_falls_back_to_the_legacy_folder(self):
-        from desk_core.config import aoe_app_dir
-        with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(aoe_app_dir({}, home, macos=False), Path(home) / ".config" / "agent-of-empires")
-            self.assertEqual(aoe_app_dir({"XDG_CONFIG_HOME": "/x"}, home, macos=False), Path("/x/agent-of-empires"))
-            self.assertEqual(aoe_app_dir({}, home, macos=True), Path(home) / ".agent-of-empires")
-            (Path(home) / ".config" / "agent-of-empires").mkdir(parents=True)
-            self.assertEqual(aoe_app_dir({}, home, macos=True), Path(home) / ".config" / "agent-of-empires")
-            self.assertEqual(aoe_app_dir({"DESK_AOE_DIR": "/t"}, home, macos=True), Path("/t"))
+    def test_it_is_the_folder_aoe_started_the_worker_from(self):
+        xdg, old = ".config/agent-of-empires", ".agent-of-empires"
+        for name, uses, full, empty in (("only XDG, as on Linux", xdg, [], []), ("only the old one", old, [], []),
+                                        ("an empty XDG one beside it", old, [], [xdg]),
+                                        ("both full, XDG chosen", xdg, [old], []), ("both full, the old one kept", old, [xdg], [])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as home:
+                for d in (uses, *full, *empty):
+                    (Path(home) / d).mkdir(parents=True)
+                for d in (uses, *full):
+                    (Path(home) / d / "config.toml").touch()
+                plugin = Path(home) / uses / "plugins" / "agent-of-empires.desks"
+                shutil.copytree(ROOT / "desk_core", plugin / "desk_core", ignore=shutil.ignore_patterns("__pycache__"))
+                env = {**{k: v for k, v in os.environ.items() if k != "DESK_AOE_DIR"}, "HOME": home,
+                       "XDG_CONFIG_HOME": f"{home}/.config", "PYTHONPATH": str(plugin)}
+                got = subprocess.run([sys.executable, "-P", "-s", "-c", "from desk_core.config import aoe_app_dir as d; print(d())"],
+                                     cwd=plugin, env=env, capture_output=True, text=True, timeout=20)
+                self.assertEqual(got.stdout.strip(), str(Path(home) / uses), got.stderr)
 
 
 if __name__ == "__main__":

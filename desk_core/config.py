@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 PLUGIN_ID = "agent-of-empires.desks"  # the one plugin that holds every desk
@@ -127,18 +126,10 @@ def aoe_profile(ppid=None, env=None):
     return env.get("AGENT_OF_EMPIRES_PROFILE") or env.get("AOE_PROFILE") or ""
 
 
-def aoe_app_dir(env=None, home=None, macos=None):
-    """aoe's own data folder, as aoe 1.28 resolves it: its sessions' artifact folders are under it."""
-    env = os.environ if env is None else env
-    if env.get("DESK_AOE_DIR"):
-        return Path(env["DESK_AOE_DIR"])
-    home = Path(home or Path.home())
-    base = env.get("XDG_CONFIG_HOME", "")
-    xdg = (Path(base) if base.startswith("/") else home / ".config") / "agent-of-empires"
-    if not (sys.platform == "darwin" if macos is None else macos):
-        return xdg
-    legacy = home / ".agent-of-empires"
-    return xdg if xdg.exists() or (not legacy.exists() and base.startswith("/")) else legacy
+def aoe_app_dir():
+    """aoe's own data folder: its sessions' artifact folders are under it. aoe starts the worker from
+    <that folder>/plugins/<plugin>, so this is the one it chose, whatever its rule, for as long as the worker runs."""
+    return Path(os.environ.get("DESK_AOE_DIR") or Path(__file__).absolute().parents[3])
 
 
 def aoe_bin(ppid=None, env=None):
