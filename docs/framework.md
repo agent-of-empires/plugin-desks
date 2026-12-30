@@ -410,6 +410,15 @@ card at start, or a `rules_too_long` event when its diff is too long. History li
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
+**Dream mode.** (`desk_core.dream`) At the first tick of a night (from 4:00 local time) the host looks at each desk that is on, one after another,
+once. A desk that may dream gets one `claude -p --tools ""` in an empty folder, with the instructions and the day's answered cards on stdin; the
+reply is JSON with small edits. `checked` accepts them only when each quote stands in what the maintainer wrote or chose on that card and the
+change is small, leaves the section on asking first and every heading and code block as they are, and adds nothing that looks like an address or
+a key. Then `propose_rules` opens the card, with `dream` (its title), which `phone.py` is not told of. `desk.json` `dream` keeps `{since, night,
+told, seen, yes, nights, count, shown, stopped, no}`: `since` is what the next dream starts from, `told` is there while the page says that dreams
+will come, and `seen` is the first answer given beside that line. The night is marked before the question goes, so a restart asks no second one;
+when Claude does not answer, the same answers wait for the next night.
+
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
 `desk.json.unreadable-<time>`, as one that does not parse is.
 

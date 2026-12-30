@@ -354,7 +354,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.integration` | The rule by which a *Desks* session reads Waiting. |
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `acp.capabilities.read`, `acp.capabilities.probe` | The models to choose from for a desk's orchestrator, and in the setup's questions. The probe starts the agent once with no prompt, to ask it for its models: while that list is open or when the setup asks for it, once an hour at most, and again after 3 minutes when it named none or could not be asked. The count starts anew with the plugin. |
-| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, or a pane before a PR notice, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
+| `process.spawn` | The program behind the row *Desks* in the terminal. Run `claude -p` with every tool off, for [dream mode](#dream-mode). Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, or a pane before a PR notice, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come), `uploads/` and `drafts.json` (what is attached or typed on the page and not sent), `removed/` and, in each orchestrator's folder, `attachments/` (the files you sent), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -390,8 +390,8 @@ params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of y
 
 ## Configuring the orchestrator
 
-The plugin has three settings, all optional, under the *Orchestrator session* labels on its settings page in aoe. They
-shape every desk's orchestrator session; blank keeps the default.
+The plugin has four settings on its settings page in aoe. *Dream mode* has [a section of its own](#dream-mode). The three under the
+*Orchestrator session* labels are optional and shape every desk's orchestrator session; blank keeps the default.
 
 | Setting | Blank means |
 |---|---|
@@ -421,6 +421,29 @@ saved agent or model that is not in the list stays chosen and is marked. A desk 
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
 model change leaves a desk that overrides it alone. Running work sessions are untouched.
+
+## Dream mode
+
+At night, from 4:00 on, Claude looks back at the answers you gave on each desk and may suggest **one change** to that desk's
+instructions. It waits as a card, *Change to the desk instructions*, that says what happened, quotes what you wrote or chose and shows
+what changes. Approve or discard it; nothing changes without your yes, and the History lists it as *From dream mode*. The card sends no
+notification of its own. Many nights bring nothing. The desk and its sessions work on through the night as before.
+
+- **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. Before a desk's
+  first night the page says that it is on, and only what you answer from then on counts.
+- **What it costs.** One question to Claude a night for each desk that has something to learn from, about 20,000 to 30,000 tokens.
+- **Nothing is asked** for a desk with fewer than five answered cards since the last time (at most a week back), that you have not
+  answered for two days, that is paused or not set up, that has a change to its instructions still open, whose orchestrator
+  is held up by a usage limit or an error, whose instructions have no section on asking first, or while the disk is low.
+- **What it reads.** The desk's instructions, and what the desk keeps of the cards you answered: their text, your answers and the
+  orchestrator's reports, at most 40 KB, with what looks like a key left out. It goes to Claude as the orchestrator's own words do. It
+  reads no files, runs no commands and adds no session to your list: it is one `claude -p` with every tool switched off, without your
+  hooks, notes and MCP servers. When `claude` is not installed or not signed in, the log says so and nothing else happens.
+- **Only Claude, for now.** Codex and OpenCode could not be kept from running commands, and the others were not tried, so a desk
+  whose orchestrator is another agent, or a custom one, gets no suggestions.
+- **Small changes.** At most ten lines added and ten removed. The section on asking first, headings and code blocks stay as they
+  are. Every seventh time it may only make the instructions shorter (by up to 40 lines), and above 200 lines it always has to.
+- **Two weeks, and at least five nights with a question to Claude, without a yes,** and it stops suggesting for that desk and asks whether to stay on.
 
 ## The desk instructions
 
