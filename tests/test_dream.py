@@ -174,6 +174,40 @@ class Night(Desks):
         self.night()
         self.assertEqual(len(self.asked), 2)
 
+    def test_a_desk_with_working_hours_is_asked_when_they_begin(self):
+        at = lambda clock, day: self.now.replace(day=day, hour=int(clock[:-3]), minute=int(clock[-2:]))
+        for start, end, missed, asks, open_, over in (("09:00", "17:00", "04:00", "09:00", "11:59", "12:00"), ("06:00", "22:00", "04:00", "06:00", "08:59", "9:00"),
+                                                      ("02:00", "23:00", "03:59", "04:00", "06:59", "7:00"), ("21:00", "23:30", "20:59", "21:00", "23:29", "23:30")):
+            with self.subTest(start), mock.patch("desk_core.worker.now", lambda: self.now):
+                self.setUp()
+                self.w.store.data["schedule"] = {"days": [*range(7)], "start": start, "end": end}
+                self.now = at("16:00", 5) if start != "21:00" else at("22:00", 5)
+                self.answers()
+                for clock, n in ((missed, 0), (asks, 1)):
+                    self.now = at(clock, 6)
+                    self.night(minutes=0)
+                    self.assertEqual(len(self.asked), n, clock)
+                self.assertIn(f"before {over}, ", self.asked[0]["do"])
+                self.now = at(open_, 6)
+                self.tick()
+                self.assertTrue(self.w.store.data["dream"].get("asked"))
+                self.now = at(over, 6)
+                self.tick()
+                self.assertFalse(self.w.store.data["dream"].get("asked"))  # not answered: the same day waits
+                self.now += timedelta(minutes=20)
+                self.night(minutes=0)
+                self.assertEqual(len(self.asked), 1)  # once a day
+
+    def test_working_hours_that_cannot_be_read_leave_the_usual_ones(self):
+        good = {"days": [*range(7)], "start": "09:00", "end": "17:00"}
+        for sched in ({"end": "17:00"}, {**good, "start": "9:00"}, {**good, "end": None}, {**good, "end": "08:00"}, {**good, "start": 9}, {}, "09:00", [9, 17], 9):
+            with self.subTest(sched):
+                self.w.store.data["schedule"] = sched
+                self.assertEqual(dream.Dreams.hours(self.w), (4 * 60, 7 * 60))
+                self.w.store.data["dream"] = {}
+                self.tick()
+                self.assertTrue(self.w.store.data["dream"].get("night"))  # looked at: a tick that raises would leave out every desk
+
     def test_a_desk_turned_off_and_on_while_aoe_answers_is_left_alone(self):
         for row in ([], [dream.iso(self.now - timedelta(days=20))] * 5):  # the other would ask whether to stay on
             with self.subTest(len(row)):

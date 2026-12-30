@@ -430,6 +430,7 @@ At night, between 4:00 and 7:00, each desk's orchestrator looks back at the answ
 instructions. It waits as a card, *Change to the desk instructions*, that says what happened, quotes what you wrote or chose and shows
 what changes. Approve or discard it; nothing changes without your yes, and the History lists it as *From dream mode*. The card sends no
 notification of its own. Most nights bring no suggestion, and that is fine. The desk and its sessions work on through the night as before.
+A desk that is outside its working hours at 4:00 is asked when they begin, and its orchestrator has up to three hours to answer.
 
 - **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. What you answer
   from the update on counts, so the first look back comes in the first night with enough of it. The first card says what dream mode is.

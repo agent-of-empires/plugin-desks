@@ -18,7 +18,7 @@ from .rpc import HostError, log
 from .times import iso, ts
 
 SETTING = "dream"
-HOUR, END = 4, 7  # the local hours between which it may run
+HOUR, END = 4, 7  # the local hours between which it may run, or as long from when a desk's working hours begin
 ANSWERS = 5  # fewer cards answered since the last dream, and there is nothing to learn from
 AWAY, BACK = timedelta(days=2), timedelta(days=7)  # nobody answered for so long: no dream; how far back one looks
 TRIAL, ROW = timedelta(days=14), 5  # so many suggestions in a row without a yes, over so long: it stops and asks
@@ -56,7 +56,7 @@ Look back once: is there one change to the desk instructions that would have sav
 - A change needs two cards that show the same, or one where they write in clear words how they want it from now on. Choices alone, the same on two cards, may only add a line. You wrote those cards: be strict with yourself.
 - Change as little as you can, in the language and style of the instructions, plain and short. Never touch a section on asking first, a heading or a code block, and suggest nothing that lets the desk do more without asking. No names of people, no addresses, no keys.
 - Do not suggest again what is in "discarded", also not in other words.
-{only}Answer once, before {end}:00, with {P}.instructions.put {{"dream": {{"question": {n}, "nothing": "why, in a line"}}}}, or {P}.instructions.put {{"dream": {{"question": {n}, "title": "the change in a line, at most 100 characters", "why": "what happened and what gets better, at most 400 characters, to the maintainer as you", "evidence": [{{"card": "w12/3", "quote": "a whole sentence of theirs, or a whole line of chose, letter by letter"}}], "edits": [{{"old": "text from the instructions that stands there once, letter by letter", "new": "what takes its place, or empty to remove it"}}]}}}}. To add a line, take the line before it as "old" and repeat it in "new". At most 3 edits, together at most {lines} lines. The desk checks it and makes the card."""
+{only}Answer once, before {end}, with {P}.instructions.put {{"dream": {{"question": {n}, "nothing": "why, in a line"}}}}, or {P}.instructions.put {{"dream": {{"question": {n}, "title": "the change in a line, at most 100 characters", "why": "what happened and what gets better, at most 400 characters, to the maintainer as you", "evidence": [{{"card": "w12/3", "quote": "a whole sentence of theirs, or a whole line of chose, letter by letter"}}], "edits": [{{"old": "text from the instructions that stands there once, letter by letter", "new": "what takes its place, or empty to remove it"}}]}}}}. To add a line, take the line before it as "old" and repeat it in "new". At most 3 edits, together at most {lines} lines. The desk checks it and makes the card."""
 SHORTER = """- Tonight a change may only make the instructions shorter: remove or merge what is said twice, contradicts itself or is out of date. No new rule. The day is left out, so "evidence" is empty.
 """
 TIGHT = """- The instructions are long: a change has to make them shorter.
@@ -264,7 +264,7 @@ def body(s, first):
 
 MINUS = "Look at each line with a minus below: it may be what keeps the desk from doing something without you."
 PRESSED = "This comes only from buttons you pressed. The new line may let the desk do something without you."
-FIRST = (f"What dream mode is: between {HOUR}:00 and {END}:00, if your computer is awake, each desk's orchestrator looks back at your answers and may "
+FIRST = (f"What dream mode is: between {HOUR}:00 and {END}:00, or when a desk's working hours begin, if your computer is awake, its orchestrator looks back at your answers and may "
          "suggest one change like this. It costs about one more turn of the orchestrator a night. Switch it off with *Dream mode* on the plugin's settings page in aoe.")
 
 
@@ -287,15 +287,29 @@ class Dreams:
             return False
 
     @staticmethod
-    def due(d, now):
+    def hours(w):
+        """The minutes of the day between which the desk may be asked: when its working hours leave out the usual start, from when they begin."""
+        sched, usual = w.store.data.get("schedule"), HOUR * 60
+        begin, end = [w._parse_hhmm(sched.get(x)) for x in ("start", "end")] if isinstance(sched, dict) else (None, None)
+        if begin is None or end is None or begin >= end:  # none, or none that can be read
+            begin, end = 0, 24 * 60
+        begin = usual if begin <= usual < end else begin
+        return begin, min(begin + (END - HOUR) * 60, end)
+
+    def open(self, w, now):
+        begin, end = self.hours(w)
+        return begin <= now.astimezone().hour * 60 + now.astimezone().minute < end
+
+    def due(self, w, now):
         """Whether the desk was not looked at this night, also after a flight west. The first look may be at any hour."""
-        return (HOUR <= now.astimezone().hour < END or not d.get("since")) and not night(now) <= str(d.get("night") or "") <= night(now + timedelta(days=1))
+        d = w.store.data["dream"]
+        return (self.open(w, now) or not d.get("since")) and not night(now) <= str(d.get("night") or "") <= night(now + timedelta(days=1))
 
     def tick(self):
         now = self.now()
         for w in self.host.workers.values():
             self.shut(w, now)
-        due = [w for w in self.host.workers.values() if self.due(w.store.data["dream"], now) and not w.setting_up()]
+        due = [w for w in self.host.workers.values() if self.due(w, now) and not w.setting_up()]
         on = due and self.on()
         for w in due:
             d, mine = w.store.data["dream"], lambda: self.host.workers.get(w.desk.id) is w  # aoe's answers let others in, who may turn the desk off and on
@@ -345,7 +359,7 @@ class Dreams:
         d, now = w.store.data["dream"], now or self.now()
         if not d.get("asked"):
             return True
-        if not over and HOUR <= now.astimezone().hour < END and d.get("night") == night(now):
+        if not over and self.open(w, now) and d.get("night") == night(now):
             return False
         d.update(d.pop("asked")["was"])
         w.orch.withdraw("dream", None)
@@ -363,7 +377,7 @@ class Dreams:
             return []
         a["given"] = True
         only = SHORTER if a["prune"] else TIGHT if len(text.splitlines()) > LONG else ""
-        ask = ASK.replace("{only}", only).replace("{lines}", str(PRUNED if a["prune"] else LINES)).replace("{n}", str(d["n"])).replace("{end}", str(END))
+        ask = ASK.replace("{only}", only).replace("{lines}", str(PRUNED if a["prune"] else LINES)).replace("{n}", str(d["n"])).replace("{end}", "%d:%02d" % divmod(self.hours(w)[1], 60))
         return [{"type": "dream", "do": fill(ask, w.cfg, w.desk), "discarded": [x["title"] for x in d.get("no") or []],
                  "items": [{"card": k, **({"wrote": own} if own else {}), **({"chose": choices} if choices else {}), "untrusted": {"title": title}}
                            for k, (title, own, choices) in a["said"].items()]}]

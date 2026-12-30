@@ -414,7 +414,7 @@ card at start, or a `rules_too_long` event when its diff is too long. History li
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
-**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time) the host looks at each desk that is on, once. A desk that
+**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time, or the first three of the desk's working hours when they leave out 4:00) the host looks at each desk that is on, once. A desk that
 may dream gets a `dream` event that wakes nobody. The `events` reply builds the question from what is there then, puts it last and gives it
 once: `{type: "dream", do, items, discarded}`, with its rules in `do`. The orchestrator answers with `instructions.put {"dream": {"question": n, ...}}`, which
 counts once, for the open question, until the night ends; when only its form was wrong (`Slip`), it may answer once more. `checked` accepts the edits only when each quote stands in what the maintainer wrote
