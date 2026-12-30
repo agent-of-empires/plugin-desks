@@ -200,14 +200,16 @@ class Manifest(unittest.TestCase):
 
 
 class Versions(unittest.TestCase):
-    """release-please bumps three version fields together; release.yml refuses a tag they disagree with."""
-
     def test_version_fields_agree(self):
         import json
         import desks
-        page = json.loads((ROOT / "page-src" / "package.json").read_text())["version"]
-        rp = json.loads((ROOT / ".release-please-manifest.json").read_text())["."]
-        self.assertEqual({M["version"], desks.__version__, page, rp}, {"0.1.0"} if M["version"] == "0.1.0" else {M["version"]})
+
+        page = ROOT / "page-src"
+        package = json.loads((page / "package.json").read_text())
+        lock = json.loads((page / "package-lock.json").read_text())
+        release = json.loads((ROOT / ".release-please-manifest.json").read_text())
+        versions = {desks.__version__, package["version"], lock["version"], lock["packages"][""]["version"], release["."]}
+        self.assertEqual(versions, {M["version"]})
 
 
 if __name__ == "__main__":
