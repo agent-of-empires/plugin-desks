@@ -641,6 +641,8 @@ class App:
 
     def press(self, key, calm=None):
         """calm: when it came, if it can be no part of pasted text."""
+        if key == "yes" and not self.box:
+            return  # nothing asks to confirm: a stray y changes nothing, not even the note
         if key != "quit":
             self.quit_once = False
         self.note = ""
