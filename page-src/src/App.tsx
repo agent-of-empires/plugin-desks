@@ -26,7 +26,7 @@ import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx } from "./links";
 import { askBox } from "./drafts";
-import { ALL, allNew, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action, type DeskState } from "./model";
+import { ALL, allNew, arr, askedAbout, askedText, askKey, askOf, CARD_GONE, CARD_UNREAD, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, roundsOf, selOf, titleOf, wentTo, type Action, type DeskState } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -122,6 +122,7 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
     return <HomeView d={d} />;
   let body;
   if (!d.s.payload) body = <Note className="p-5">Loading…</Note>;
+  else if (!e && wentTo(d.s)) body = <Note className="p-5">{{ card: CARD_GONE, round: CARD_GONE, unread: CARD_UNREAD, "": "Loading…" }[wentTo(d.s)?.gone ?? ""]}</Note>;
   else if (e) body = <CardView key={`${d.s.desk}:${e.key}`} d={d} s={e.item} />;
   else
     body = (
@@ -315,6 +316,9 @@ export default function App({ store }: { store: DeskStore }) {
   const group = s.group?.shown && page === "desk" && <GroupView key={s.group.label} d={d} className={PHONE_SHEET} />;
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
+  const went = wentTo(s);
+  const read = d.sel.entry && d.full(d.sel.key); // its History shows only then
+  const marked = went && read && roundsOf(read, went).some((h) => h.n === went.n);
   const arming = useAnswered(d, HOME);
   // a card on the page has the row for Undo in the bar under it
   const bar = page === "desk" && !s.off && !group && (phone ? card && !noCard : !!d.sel.entry);
@@ -338,6 +342,7 @@ export default function App({ store }: { store: DeskStore }) {
         {/* the page moved on by itself: said, since focus does not follow */}
         <p role="status" className="sr-only">
           {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
+          {marked ? `Card ${went.n} of its History is marked.` : ""}
         </p>
         <p ref={statusRef} data-said role="status" className="sr-only" />
         <div className="h-2 flex-none" />

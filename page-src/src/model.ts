@@ -583,6 +583,10 @@ export interface DeskState {
   page: "desk" | "about" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
+  /** the last link to an item, until another card is opened (wentTo) */
+  went: Went | null;
+  /** how many there were */
+  links: number;
   /** an item the selection moved to on its own, or the overview (HOME), and when; `ms`: how long its buttons take no
    *  press right after an answer, else ARM_MS */
   armed?: { key: string; at: number; ms?: number };
@@ -592,7 +596,35 @@ export interface DeskState {
   given: { desk: string; key: string; what: string; at: number }[];
 }
 
+export const CARD_GONE = "This card is not there any more: a finished one goes after 14 days.";
+export const CARD_UNREAD = "This card could not be opened. Search for it again.";
+
+/** Where a link led: to an item, and to a closed card `n` of its History, as a search in aoe finds an old answer. */
+export interface Went {
+  desk: string;
+  /** the link's part after the desk, as the worker is asked for it (opened in desk_core/find.py) */
+  link: string;
+  key: string;
+  n?: number;
+  /** another one for each link, so that the same one leads there again */
+  seq: number;
+  /** the worker said that the item is there: it sends it once it has the focus */
+  known?: boolean;
+  /** the closed card, which can be older than those in the item's `history` */
+  round?: HistoryRecord;
+  /** `unread`: the worker could not be asked */
+  gone?: "card" | "round" | "unread";
+  /** it stood out long enough */
+  seen?: boolean;
+  /** its History, which the link opened, was folded since */
+  folded?: boolean;
+}
+/** What the worker answers for a link; nothing for a desk that is off, `ok: false` when it failed. */
+export type Found = { key?: string; n?: number; round?: HistoryRecord; gone?: boolean; ok?: boolean };
+
 export const initialState: DeskState = {
+  went: null,
+  links: 0,
   desk: "",
   desks: null,
   waiting: [],
@@ -684,6 +716,9 @@ export type Action =
   | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
+  /** what the worker says of a link's item; null: it could not be asked */
+  | { type: "found"; seq: number; got: Found | null }
+  | { type: "seen"; seq: number; folded?: boolean }
   | { type: "desk"; id: string }
   | { type: "card"; desk: string; key: string; fromAll?: boolean; fromLabel?: boolean }
   | { type: "back" }
@@ -819,10 +854,45 @@ function jump(s: DeskState, link: string | null | undefined): DeskState {
   s = { ...s, group: null };
   const [id, item] = splitLink(String(link));
   if (item === INSTRUCTIONS) return { ...toDesk(s, id), page: "instructions" };
-  return item ? openCard(s, id, item) : toDesk(s, id);
+  if (!item) return toDesk(s, id);
+  // a key can hold a dot itself, so the last part is a card's number only when the whole is no item; the worker has them all
+  const round = holds(toDesk(s, id), item) ? null : /^(.+)\.(\d{1,9})$/.exec(item);
+  const key = round ? round[1] : item;
+  const seq = s.links + 1;
+  return { ...openCard(s, id, key), links: seq, went: { desk: id, link: item, key, n: round ? Number(round[2]) : undefined, seq } };
 }
 
-export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
+const holds = (s: DeskState, key: string) => entries(s.payload).some((e) => linkOf(e.key) === linkOf(key));
+
+/** Where the last link led, while that card is the one selected. */
+export const wentTo = (s: DeskState) => (s.went && s.went.desk === s.desk && linkOf(s.went.key) === linkOf(s.cur) ? s.went : null);
+
+/** Whether the worker has to say what a link names: a closed card, or an item that is not among those the page was sent. */
+export const toFind = (w: Went | null, s: DeskState) => !!w && !w.known && !w.gone && (w.n !== undefined || (!!s.payload && !holds(s, w.key)));
+
+function found(s: DeskState, seq: number, got: Found | null): DeskState {
+  const w = s.went;
+  if (w?.seq !== seq) return s;
+  if (!got) return { ...s, went: { ...w, gone: "unread" } };
+  if (!got.key && !got.gone) return { ...s, went: null };
+  if (!got.key) return { ...s, went: { ...w, gone: "card" } };
+  const went: Went = { ...w, key: got.key, n: got.n, known: true, round: got.round, gone: got.gone ? "round" : undefined };
+  return wentTo(s) ? { ...pick(s, got.key), went } : s;
+}
+
+/** An item's earlier cards, with the one a link led to when that is older than the ones the page was sent. */
+export function roundsOf(c: Item, w: Went | null): HistoryRecord[] {
+  const l = arr(c.history);
+  const r = w?.round;
+  return r && linkOf(w.key) === linkOf(c.key) && !l.some((h) => h.n === r.n) ? [...l, r].sort((a, b) => a.n - b.n) : l;
+}
+
+export function selOf(s: DeskState): Sel {
+  const w = wentTo(s);
+  // no other card in its place while it is on its way, or when it is gone
+  if (w && !holds(s, w.key)) return { key: w.key, idx: s.idx, entry: null };
+  return resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
+}
 
 export const manyDesks = (s: DeskState) => (s.desks?.total || 0) > 1;
 
@@ -1141,10 +1211,10 @@ function step(s: DeskState, a: Action): DeskState {
     case "desk": {
       const id = place(s, a.id);
       // what was asked of the worker is not to lead back from the overview
-      return { ...toDesk({ ...s, group: null }, id), view: "list", ...(id === ALL ? { asked: "" } : {}) };
+      return { ...toDesk({ ...s, group: null, went: null }, id), view: "list", ...(id === ALL ? { asked: "" } : {}) };
     }
     case "card":
-      return { ...openCard(s, a.desk, a.key, a.fromAll), group: a.fromLabel && s.group ? { ...s.group, shown: false } : null };
+      return { ...openCard(s, a.desk, a.key, a.fromAll), went: null, group: a.fromLabel && s.group ? { ...s.group, shown: false } : null };
     case "label":
       if (!a.label) return { ...s, group: null };
       if (s.group?.label !== a.label) s = { ...s, group: { label: a.label, shown: true, rows: null, ticks: {} } };
@@ -1164,6 +1234,7 @@ function step(s: DeskState, a: Action): DeskState {
       s = { ...s, gave: { ...s.gave, [a.by]: { label: a.label, text: a.text } } };
       return a.all && wordsFor(s, a.label).trim() === a.text ? { ...s, said: without(s.said, a.label) } : s;
     case "back":
+      s = { ...s, went: null };
       if (s.group) return backToLabel(s);
       return s.fromAll ? step(s, { type: "desk", id: ALL }) : { ...s, view: "list" };
     case "step": {
@@ -1188,6 +1259,10 @@ function step(s: DeskState, a: Action): DeskState {
     case "link":
       s = { ...s, ctx: { ...s.ctx, link: a.link } };
       return a.link ? jump(s, a.link) : step(s, { type: "desk", id: ALL });
+    case "found":
+      return found(s, a.seq, a.got);
+    case "seen":
+      return s.went?.seq === a.seq ? { ...s, went: { ...s.went, seen: true, folded: a.folded } } : s;
     case "selection":
       return { ...s, pane: a.pane };
     case "aside":
@@ -1298,7 +1373,7 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...(first ? pick(s, first.key) : s), view: "list", fromAll: false };
     }
     case "select":
-      return { ...pick(s, a.key), page: "desk", view: a.view ? "card" : s.view, fromAll: false };
+      return { ...pick(s, a.key), went: null, page: "desk", view: a.view ? "card" : s.view, fromAll: false };
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
     case "layout":

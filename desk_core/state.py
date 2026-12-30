@@ -43,6 +43,14 @@ def compact(obj):
     return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
 
 
+def moment(at):
+    """An ISO time as seconds; 0 for none."""
+    try:
+        return datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
 def clip(s, n):
     s = "" if s is None else str(s)
     return s if len(s) <= n else s[: max(0, n - 1)] + "…"
@@ -305,10 +313,19 @@ def own_words(it):
                         *(t for a in said if a for t in answer_words(a))) if t]
 
 
+def short_words(r):
+    return {**r, "answer": folded(r["answer"])} if r.get("answer") else r
+
+
+def shown(h):
+    """A closed card as the page shows it."""
+    return short_words(record(h))
+
+
 def for_page(f):
     """A full item with the maintainer's long texts folded: the page has one entry for every desk."""
     f = {**f, "feed": [folded(x) if x.get("by") == "you" else x for x in f["feed"]],
-         "history": [{**h, "answer": folded(h["answer"])} if h.get("answer") else h for h in f["history"]]}
+         "history": [short_words(h) for h in f["history"]]}
     if f.get("answer"):
         a = folded(f["answer"])
         f["answer"] = {**a, **({"answers": [folded(x, "other") for x in a["answers"]]} if a.get("answers") else {})}

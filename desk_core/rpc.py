@@ -30,7 +30,7 @@ class HostError(Exception):
 class Transport:
     def __init__(self, inp, out, on_notify, on_request=None):
         self.inp, self.out, self.on_notify = inp, out, on_notify
-        self.on_request = on_request  # (method, params) -> result, for the host's provider.* calls
+        self.on_request = on_request  # (method, params) -> result, for the host's requests
         self.lock = threading.Lock()
         self.pending = {}
         self.next = 0
@@ -86,7 +86,7 @@ class Transport:
                 continue
             method, rid = msg.get("method"), msg.get("id")
             if method and rid is not None:
-                if self.on_request and method.startswith("provider."):
+                if self.on_request:
                     # off the reader: a command waits on gh and the host, which answer on this thread
                     threading.Thread(target=self.serve, args=(rid, method, msg.get("params") or {}),
                                      daemon=True).start()

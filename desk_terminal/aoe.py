@@ -62,9 +62,10 @@ def called(name, params):
     return got
 
 
-def view(desk=None, key=None, order=None, tab=None, **chosen):
-    p = {"desk": desk, "key": key, **chosen} if key else {**chosen, **({"order": order} if order else {}), **({"tab": tab} if tab else {})}
-    got = called("desks.view", p)
+def view(desk=None, key=None, order=None, tab=None, own=False, **chosen):
+    """own: this is the page's terminal view, which aoe can open on a card."""
+    more = {**({"order": order} if order else {}), **({"tab": tab} if tab else {}), **({"view": True} if own else {})}
+    got = called("desks.view", {"desk": desk, "key": key, **chosen} if key else {**chosen, **more})
     if not got.get("ok"):
         raise Failed(clean(got.get("error")) or "the answer could not be read")
     return got
