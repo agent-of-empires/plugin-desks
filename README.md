@@ -56,6 +56,11 @@ Release Please opens a PR with the next version and changelog. If GitHub
 requests approval to run the bot's checks, select **Approve workflows to run**
 on the latest commit. Review the release PR and merge after CI passes.
 
+Before enabling publication, configure a tag ruleset that blocks updates and
+deletions of `v*` tags without granting the publisher a bypass. Allow Release
+Please to create the tags. GitHub does not bind publication to an existing
+tag's commit, so the workflow's last tag check does not replace this rule.
+
 The merge tags the release commit and creates a draft. GitHub Actions checks
 that exact commit and uploads the source archive and SHA-256 before making
 it public. Retry an unpublished draft with

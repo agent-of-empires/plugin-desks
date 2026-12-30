@@ -6,6 +6,12 @@ on:
       tag:
         type: string
         required: true
+      release_id:
+        type: string
+        required: true
+      release_sha:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -38,6 +44,8 @@ jobs:
         id: draft
         env:
           GH_TOKEN: ${{ github.token }}
+          PREPARED_ID: ${{ inputs.release_id }}
+          PREPARED_SHA: ${{ inputs.release_sha }}
         run: |
           set -euo pipefail
           number='(0|[1-9][0-9]*)'
@@ -53,16 +61,29 @@ jobs:
             echo "Expected a stable draft release pinned to a commit for $RELEASE_TAG." >&2
             exit 1
           fi
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" ]]; then
+            if [[ "$id" != "$PREPARED_ID" || "$sha" != "$PREPARED_SHA" ]]; then
+              echo "The draft no longer matches the release prepared by Release Please." >&2
+              exit 1
+            fi
+          fi
+          commit=$(gh api -H 'Accept: application/vnd.github.sha' \
+            "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG")
+          ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main?per_page=1" --jq .status)
+          if [[ "$commit" != "$sha" || ( "$ancestry" != ahead && "$ancestry" != identical ) ]]; then
+            echo "The tag and draft must point to the same commit on main." >&2
+            exit 1
+          fi
           printf 'id=%s\nsha=%s\n' "$id" "$sha" >> "$GITHUB_OUTPUT"
 
-  publish:
+  checks:
     needs: resolve
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     env:
       RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
-      RELEASE_ID: ${{ needs.resolve.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -113,11 +134,33 @@ jobs:
       - name: No symlinks in the tree
         run: test -z "$(git ls-files -s | awk '$1 == "120000"')"
 
+  publish:
+    needs: [resolve, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-stable-release
+      cancel-in-progress: false
+    env:
+      RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
+      RELEASE_ID: ${{ needs.resolve.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Build source archive
         run: |
           set -euo pipefail
+          if ! git diff --quiet "$RELEASE_SHA" HEAD -- .github/workflows; then
+            echo "Workflow files changed since the draft commit. Ask a maintainer to recover this draft." >&2
+            exit 1
+          fi
           NAME="plugin-desks-${RELEASE_TAG}"
-          git archive --format=tar.gz --prefix="${NAME}/" -o "${NAME}.tar.gz" HEAD
+          git archive --format=tar.gz --prefix="${NAME}/" -o "${NAME}.tar.gz" "$RELEASE_SHA"
           sha256sum "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256"
           cat "${NAME}.tar.gz.sha256"
 
@@ -143,23 +186,40 @@ jobs:
           }
 
           draft=$(verify_draft)
-          uploaded=()
-          for asset in "$archive" "$archive.sha256"; do
-            name=${asset##*/}
-            previous=$(jq -r --arg name "$name" '.assets[] | select(.name == $name).id' <<< "$draft")
+          files=("$archive" "$archive.sha256")
+          names=$(printf '%s\n' "${files[@]}" | jq -R . | jq -s .)
+          jq -e --argjson names "$names" \
+            '[.assets[].name] as $attached | ($attached | unique | length) == ($attached | length)
+              and all($attached[]; . as $name | $names | index($name) != null)' <<< "$draft" > /dev/null
+          expected='[]'
+          for asset in "${files[@]}"; do
+            digest="sha256:$(sha256sum "$asset" | cut -d ' ' -f 1)"
+            previous=$(jq -c --arg name "$asset" '.assets[] | select(.name == $name)' <<< "$draft")
             if [[ -n "$previous" ]]; then
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$previous"
+              id=$(jq -er --arg digest "$digest" 'select(.state == "uploaded" and .digest == $digest).id' <<< "$previous") || {
+                echo "Existing asset $asset does not match the verified archive. Leaving it unchanged." >&2
+                exit 1
+              }
+            else
+              encoded=$(jq -nr --arg name "$asset" '$name | @uri')
+              id=$(curl --fail-with-body --silent --show-error --request POST \
+                --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
+                --data-binary "@$asset" "https://uploads.github.com/$endpoint/assets?name=$encoded" \
+                | jq -er --arg name "$asset" 'select(.state == "uploaded" and .name == $name).id')
             fi
-            encoded=$(jq -nr --arg name "$name" '$name | @uri')
-            id=$(curl --fail-with-body --silent --show-error --request POST \
-              --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
-              --data-binary "@$asset" "https://uploads.github.com/$endpoint/assets?name=$encoded" \
-              | jq -er 'select(.state == "uploaded").id')
-            uploaded+=("$id")
+            expected=$(jq -c --arg name "$asset" --argjson id "$id" \
+              '. + [{name: $name, id: $id, state: "uploaded"}]' <<< "$expected")
           done
+          stable=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name |
+              select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')
+          newest=$(printf '%s\n%s\n' "$stable" "$RELEASE_TAG" | sort -V | tail -n 1)
+          make_latest=false
+          if [[ "$newest" == "$RELEASE_TAG" ]]; then
+            make_latest=true
+          fi
           draft=$(verify_draft)
-          jq -e --args '.assets as $assets | all($ARGS.positional[]; . as $id |
-            any($assets[]; (.id | tostring) == $id and .state == "uploaded"))' "${uploaded[@]}" <<< "$draft" > /dev/null
-          gh api -X PATCH "$endpoint" -f tag_name="$RELEASE_TAG" \
-            -f target_commitish="$RELEASE_SHA" -F draft=false \
+          jq -e --argjson expected "$expected" \
+            '([.assets[] | {name, id, state}] | sort_by(.name)) == ($expected | sort_by(.name))' <<< "$draft" > /dev/null
+          gh api -X PATCH "$endpoint" -F draft=false -f make_latest="$make_latest" \
             | jq -e --arg tag "$RELEASE_TAG" 'select((.draft | not) and .tag_name == $tag).html_url'
