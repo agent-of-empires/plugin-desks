@@ -3,7 +3,7 @@ and a file written before either (indented, with the whole watch) loads unchange
 import json
 from pathlib import Path
 
-from desk_core import state as S, watch
+from desk_core import prs, state as S, watch
 from desk_core.gh import GhError
 from desk_core.prline import shown
 from desk_core.store import Store, write_json
@@ -98,7 +98,7 @@ class EndedWatch(Case):
         def get(page, path):
             if page == "reviews:2":
                 raise GhError("boom")
-            return [{}] * watch.FULL_PAGE
+            return [{}] * prs.FULL_PAGE
 
         with self.assertRaises(GhError):
-            watch.pages(get, st, "reviews", "repos/o/r/pulls/1/reviews?per_page=100")
+            prs.pages(get, st, "reviews", "repos/o/r/pulls/1/reviews?per_page=100")

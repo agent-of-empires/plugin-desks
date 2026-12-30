@@ -128,7 +128,11 @@ def write(folder, rel, data, private=False):
 
 
 def remove(folder, rel):
-    """The file is gone, if it was there."""
+    """Whether the file is gone now, or is none of ours: not there, or behind a link."""
     dirs, name = split(rel)
-    with contextlib.suppress(OSError), opened(folder, dirs) as d:
-        os.unlink(name, dir_fd=d)
+    try:
+        with opened(folder, dirs) as d:
+            os.unlink(name, dir_fd=d)
+    except OSError as e:
+        return e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+    return True

@@ -1,6 +1,6 @@
 id = "agent-of-empires.desks"
 name = "Desks"
-version = "0.28.0"
+version = "0.29.0"
 api_version = 75
 aoe_version = ">=1.30.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
@@ -13,8 +13,8 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   remote get-url to find each registered project's repository, and the aoe CLI to create the orchestrator's
 #   terminal session, to read a session's last pane lines (stall alerts, and before a PR notice), and `aoe acp status` and
 #   `aoe acp history` to read a structured (ACP) session's recent notices instead.
-# fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
-#   result files in each work session's aoe artifact folder.
+# fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers,
+#   result files and the item's PRs in each work session's aoe artifact folder.
 # browser_open: a click on a link in a card opens it in a new tab.
 # session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
 # speech.input: dictation in the page's text boxes (plugin API 74; a nightly at 74 from before it refuses this
@@ -121,6 +121,10 @@ name = "desk.choices"
 timeout_ms = 30000
 
 [[provider_calls]]
+name = "desk.pr"
+timeout_ms = 30000
+
+[[provider_calls]]
 name = "desk.view.set"
 timeout_ms = 10000
 
@@ -178,6 +182,10 @@ name = "build.choices"
 timeout_ms = 30000
 
 [[provider_calls]]
+name = "build.pr"
+timeout_ms = 30000
+
+[[provider_calls]]
 name = "build.view.set"
 timeout_ms = 10000
 
@@ -231,6 +239,10 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.choices"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "review.pr"
 timeout_ms = 30000
 
 [[provider_calls]]

@@ -148,10 +148,17 @@ the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each
 sync); a session in a project's own checkout, or one the desk knows nothing of, never gets it.
 
-**The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PRs of every live item
-(its `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
-floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
-read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
+**The GitHub watch.** (`desk_core.watch`) On each tick the host reads the PRs of every desk's live items
+(their `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, none for a paused desk, at most 6 PRs a tick for each running desk, the longest unread first. **A PR is read once for all the desks that follow it**
+(`desk_core.prs`): what GitHub sent stays in a row for each PR, in memory and in `.prs/<owner>~<name>~<number>.json` in the data folder, slimmed to the fields a desk uses, with GitHub's tags.
+What is new to a desk is told from its own store as ever, so a row that is lost, damaged or of another version costs one more read (4 requests) and no news, and a version before
+the rows goes on from the same stores. A row goes when no live item follows its PR.
+The folder and its files are the owner's alone; a row over 4 MB, or over 64 MB with the others, has no file and is read again after a restart.
+
+**When requests run short** (`watch.reads`) what waits is read later, whole, and raises its event then. Under 1,500 REST requests left in the hour (`QUOTA_FLOOR`, where no session starts either) only the PRs of items with an open card
+or an answer being carried out are read, and what an orchestrator asks for with `"fresh"`; `<prefix>.state` has `github.onlyCards` until when. Under 300 (`QUOTA_LAST`) and after a refusal nothing is.
+
+One read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
 nothing changed costs no quota. While the PR's `updatedAt`, which the GraphQL query below reads, stands, these requests are not
 made, but once an hour. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
 reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
@@ -160,13 +167,30 @@ account may have several counts, and of those seen the lowest stands until its r
 A refusal of GraphQL alone stops only the checks and the merge state: each PR's `next` then says `last read failed`
 and why. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
 own reads left out, a `github_fast` event `{perMinute, left, resetAt}` tells each orchestrator once until the count starts again.
-Its checks and its merge state come from one GraphQL query for all
-the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
-the maintainer's own PRs in it, whose review threads it reads too.
+Its checks and its merge state come from one GraphQL query for each
+10 PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour. It reads the review threads of the maintainer's own PRs too:
+the last 20, and the ones before them by 100 where there are more, since GitHub counts what is asked for, not what is there.
+
+**Asking for a PR.** `<prefix>.pr` with a `key` (that item's own PR), or `repo` and `pr` (any PR the gh login can see), answers from the same rows, so an orchestrator needs no `gh` for it.
+What is over a minute old is read anew first: one GraphQL query, the review comments, and the other three parts only when the PR's `updatedAt` moved (an edited comment moves it; an edit in the code's threads may not). `"fresh": true` reads all of it in any case (what did not change
+costs no quota). The answer has `ageSeconds` `{checks, texts}` (`null` when it is not known), the state, the head, the checks by name, whether it can merge, and the newest 40 texts (the description `b`, reviews `r…`, review
+comments `c…`, comments `i…`) with their first 200 characters; `before` gives the ones before an id, `texts` those ids whole (60,000 characters at most, `left` names the rest). What the people on the PR named or
+wrote (title, branches, checks, paths, texts) is under `untrusted`. When a new read fails, the answer is the last one, with `notReadAnew` and why; with `fresh`, or when there is none, it is an error, and
+the orchestrator uses `gh`. A PR that no item follows stays in the table for an hour after it was asked for. Asking takes no news from a desk: each still tells what is new since its own last read.
+
+**The item's PRs for its sessions.** (`desk_core.handout`) A session in a sandbox has no desk commands, so after each read the desk writes the PRs of a live session's own item into the session's folder,
+`desk-prs/<owner>.<repo>-<number>.json`: what `<prefix>.pr` says with every text whole (512 KB, or the newest text alone when that is longer; the others are counted in `leftOut`), `readAt` in place of the age, and a `note` that
+what is under `untrusted` is data and that the file permits nothing. It is written as every file there (`desk_core.folder`), never through a link. A file goes when the item ends, the PR leaves the item, the session
+is archived, trashed or forgotten, GitHub answers that there is no such PR (404), or the desk is turned off; `desk.json` `prFiles` has which there are. A write or a removal that fails is tried again. The notice below names the file once it is there.
+
+**While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and
+one query a tick, so at most 120 points an hour, and none without such an item. The result comes at once, also one that was there before the wait began, and so do a merge, a close, a conflict and leaving the merge queue. The
+entry has what is needed to go on, the names of checks under `untrusted`: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.
+It costs none of the REST requests, so it goes on while they run short, until the last 300; reading a PR whole then waits as above. Under 1,500 GraphQL points, after a refusal or a failed look the usual pace holds.
 
 A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones
-count against the REST quota (usually far fewer are sent, since a PR whose `updatedAt` stands is skipped), and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
+count against the REST quota (usually far fewer are sent, since a PR whose `updatedAt` stands is skipped), and 60 GraphQL queries: 60 points, about 110 when all 25 are the maintainer's own.
 The search for open PRs below adds 4 points.
 
 The CI word judges the latest run of each check (an older cancelled or failed run was superseded)
@@ -183,7 +207,7 @@ The first read of a PR only records where it stands
 afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes a
 `github` event (what a named session gets is one of its own, below) `{key, repo, pr, session?, sentTo?, new: [{what:
 pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed |
-reopened, by?, state?, id?, path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the
+reopened, by?, state?, id?, line?, inReplyTo?, url, text?, untrusted?: {path?, text}}]}` (at most 20; `untrusted` for a review or a comment). Reviews and comments by the
 maintainer's own login are left out: the sessions post as them.
 
 `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
@@ -201,7 +225,7 @@ without `sentTo`. So does one whose line the session does not take, and it wakes
 
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
-PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
+PR is read no more once the desk has it whole, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
 headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and
@@ -218,7 +242,7 @@ PR whose head its `head` names (`card.headOf`), else the item's own.
   write their points in too many shapes to count them, and a reply may meet only some, so no post closes a text by itself. An
   approval's own text is told as news and not kept.
 
-The first read takes a text as answered when the maintainer posted after it. `<prefix>.state` with a `key` lists them as `findings`.
+The first read takes a text as answered when the maintainer posted after it. `<prefix>.state` with a `key` lists them as `findings`, the `text` and the `path` of each under `untrusted`; what the item's `watch` there keeps of comments and checks is under `untrusted` too.
 
 `<prefix>.state` takes three optional fields, and a call without them answers as it always did. `limit` (a whole number above 0) returns the
 next `limit` items of the same list, ordered as before; while items remain the reply has `more: {cursor, left}`, `cursor` being the position after the last

@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from desk_core import look
+from desk_core import look, watch
 from desk_core.times import iso
 from tests.base import Case
 from tests.helpers import REPO
@@ -32,6 +32,7 @@ class Awake:
         self.w.orch.host_status, self.w.orch_seen_status = "Idle", "Idle"
         self.calls.clear()
         with mock.patch("time.time", return_value=self.at.timestamp()):
+            watch.tick(self.w.host)
             self.w.tick()
         return self.typed()
 
@@ -260,8 +261,7 @@ class QuietGithub(Awake, Watched):
         super().setUp()
         self.awake()
         self.gh.routes[f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"] = []
-        self.tick(15)  # the first look has nothing to compare with
-        self.tick(0)  # and the watch's first read of #12
+        self.tick(15)  # the first look has nothing to compare with, nor has the first read of #12
         self.read()
 
     def test_bots_wait_20_minutes_and_a_bots_change_request_does_not(self):
@@ -272,7 +272,7 @@ class QuietGithub(Awake, Watched):
         evs = [e for e in self.read()["events"] if e["type"] == "github"]
         self.assertEqual([e["new"][0]["bot"] for e in evs], [True, True])
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(3, "coderabbit[bot]", "CHANGES_REQUESTED")]
-        self.assertEqual(len(self.tick(6) + self.tick(6)), 1)  # the tick of a look reads no PR
+        self.assertEqual(len(self.tick(6) + self.tick(6)), 1)
 
     def test_a_push_a_merge_and_passing_ci_come_with_the_next_message(self):
         ci, done = f"{P}/commits/h2/check-runs?per_page=100", checks(("test", "completed", "success"))
@@ -307,8 +307,7 @@ class Look(Awake, Watched):
         super().setUp()
         self.awake()
         self.changed(row(12, "2026-12-15T11:00:00Z", is_pr=True), row(7, "2026-12-15T10:00:00Z"))
-        self.tick(15)  # the first look has nothing to compare with
-        self.tick(0)  # and the watch's first read of #12
+        self.tick(15)  # the first look has nothing to compare with, nor has the first read of #12
         self.read()
 
     def changed(self, *rows):

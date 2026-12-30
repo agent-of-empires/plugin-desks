@@ -1816,7 +1816,8 @@ class Worker:
         self.look_for_projects()
         self.relay()
         self.watch_files()
-        watch.tick(self)
+        if not self.paused():
+            watch.warn(self)
         due.tick(self)
         self.orch.ensure()
         self.orch.nudge()
