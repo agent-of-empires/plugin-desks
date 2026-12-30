@@ -129,7 +129,7 @@ def block(lines):
     inside = re.sub(r"[^>\s]", " ", lines[0][:m.start(1)]).expandtabs(4)
     for n, line in enumerate(lines[1:], 2):
         line = line.expandtabs(4)
-        if not f"{line} ".startswith(inside) and (line.strip() or ">" in inside):
+        if not line.startswith(inside) and line.rstrip() != inside.rstrip():  # the same without its end: an empty line of the block
             return None
         if re.fullmatch(rf" {{0,3}}{m[1]}{m[1][0]}*\s*", line[len(inside):]):
             return n

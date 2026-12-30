@@ -323,7 +323,8 @@ class Suggestion(unittest.TestCase):
 
     def test_a_code_block_on_a_list_or_quote_line_ends_where_it_ends(self):
         for name, block, clear in (("a list", "- ```sh\n  make test\n\n  ```\n", True), ("a number", "1. ~~~ sh\n   make test\n   ~~~~\n", True),
-                                   ("a quote", "> ```sh\n> make test\n>\n> ```\n", True), ("a list in a quote", "> - ```\n>   make test\n>   ```\n", True),
+                                   ("a quote", "> ```sh\n> make test\n>\n> ```\n", True), ("a list in a quote", "> - ```\n>   make test\n>\n>   ```\n", True),
+                                   ("a quote that stops at an empty line", "> - ```\n>   make test\n\n>   ```\n", False),
                                    ("not indented", "- ```sh\nmake test\n  ```\n", False), ("never closed", "- ```sh\n  make test\n", False),
                                    ("a quote that stops", "> ```sh\n> make test\n", False), ("not of a list", "```sh\nmake test\n", False)):
             text = f"# Desk\n- Show pictures.\n{block}- Short.\n\n## Asking first\n- Ask.\n\n## Plan\n- Late.\n"
