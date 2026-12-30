@@ -6,8 +6,9 @@ import re
 from pathlib import Path
 from unittest import mock
 
-from desk_core import definition, designer, orchestrator
+from desk_core import definition, designer, orchestrator, roster
 from desk_core.rpc import HostError
+from desk_core.store import Store
 from tests.test_desks import Desks
 
 FORM = {"name": "Release desk", "purpose": "A release every other week; ask me before it tags.", "icon": "rocket"}
@@ -61,9 +62,9 @@ class Designs(Desks):
         (self.aoe / "artifacts" / sid / "draft.json").write_text(draft if isinstance(draft, str) else json.dumps(draft))
         self.host.handle("__tick__", {})
 
-    def ready(self, **change):
+    def ready(self, runs=None, **change):
         """A design with a draft to approve."""
-        self.do("desk.add", starters=[], forms=[FORM])
+        self.do("desk.add", starters=[], forms=[FORM], **runs or {})
         self.ended()
         self.write({**DRAFT, **change})
         return self.all()["design"]
@@ -188,6 +189,15 @@ class Draft(Designs):
         self.assertEqual((argv[argv.index("--tool") + 1], w.store.data["orchestrator"]), ("claude", {}))
         self.assertIn("Nothing added. The agent", self.do("desk.add", starters=[], forms=[FORM], agent="-x") and self.all()["msg"])
         self.assertEqual(self.host.designer.designs, [])
+
+    def test_a_desk_whose_choice_or_definition_can_not_be_saved_is_not_there_after_a_restart_either(self):
+        rev = self.ready(runs={"agent": "codex"})["rev"]
+        for part in ((Store, "save"), (definition, "save")):
+            with self.subTest(part=part), mock.patch.object(*part, side_effect=OSError("disk full")):
+                self.assertIn("Nothing done. disk full", self.do("design.approve", n=1, rev=rev) and self.all()["msg"])
+            self.assertEqual((roster.read(self.root), (self.root / "release" / "desk.json").exists()), (["build", "notes"], False))
+        self.do("design.approve", n=1, rev=rev)
+        self.assertEqual(self.host.workers["release"].store.data["orchestrator"], {"agent": "codex"})
 
     def approve(self, x):
         before = set(self.host.workers)
@@ -523,6 +533,27 @@ class Own(Designs):
         self.set("release", False)
         self.set("release", True)  # said once
         self.assertEqual(sum(e["type"] == "desk_changed" for e in self.host.workers["release"].store.data["orch"]["events"]), 1)
+
+    def test_a_change_is_designed_on_the_desk_s_own_agent_also_while_it_is_off(self):
+        def tool():
+            argv = self.ran[-1][0]
+            return argv[argv.index("--tool") + 1], "gpt-5.5" in " ".join(argv)
+        self.w.store.data["orchestrator"] = {"agent": "codex", "model": "gpt-5.5"}
+        self.w.save()
+        self.do("design.start", desk="release", note="Call it Ships.")
+        self.assertEqual(tool(), ("codex", True))
+        self.ended(code=1, err="Error: Agent 'codex' is not installed")
+        self.assertIn("choose another in the Agent field on the desk's page", self.host.designer.designs[0]["why"])
+        self.w.store.data["orchestrator"] = {"agent": "pi"}  # there, and then Start over
+        self.w.save()
+        self.do("design.redo", n=2)
+        self.assertEqual(tool(), ("pi", False))
+        self.do("design.drop", n=2)
+        self.set("release", False)
+        self.restart()
+        self.host.spawn = lambda argv, done, worker=None: self.ran.append((argv, done))
+        self.do("design.start", desk="release", note="Call it Ships.")
+        self.assertEqual(tool(), ("pi", False))
 
     def test_a_refused_change_says_so_on_the_desk_s_own_page_also_while_it_is_off(self):
         self.do("design.start", "token", desk="release", note="Call it Ships.")

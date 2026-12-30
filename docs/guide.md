@@ -34,7 +34,7 @@ repositories it works in is the first thing its orchestrator asks you, with your
 designer* session (in the sidebar group *Desks*, run on the **Agent** chosen in the form, as the desk's orchestrator is after it) drafts its stages, what
 its sessions are told, its orchestrator's rules and the questions it asks you first. Read the draft on the page or in
 the terminal, then start the desk, ask for a change, start over or drop it. Nothing runs from a draft before you
-approve it. **Change this desk**, on the page of a desk of your own (also while it is off), drafts a change the same way and keeps its cards, instructions and
+approve it. **Change this desk**, on the page of a desk of your own (also while it is off), drafts a change the same way, on the desk's own agent, and keeps its cards, instructions and
 history. The Build and Review desks have none: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and

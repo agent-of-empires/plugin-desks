@@ -216,8 +216,7 @@ class Host:
             return self.say(f"Nothing added. {e}")
         for did in ids:
             try:
-                definition.save(self.root, did, definition.starter(did, True))
-                self.runs_on(did, runs)
+                self.new_desk(did, definition.starter(did, True), runs)
             except OSError as e:
                 self.apply()  # the ones before it are added
                 return self.say(f"The {self.templates[did].title} was not added: {e}.")
@@ -230,12 +229,27 @@ class Host:
             self.designer.new(f, runs)
         self.apply()
 
-    def runs_on(self, did, runs):
-        """What a new desk's orchestrator runs on, from its first session on."""
+    def new_desk(self, did, data, runs):
+        """The files of a new desk: what its orchestrator runs on, then its definition, which makes it a desk (roster.found)."""
+        at = self.root / did / "desk.json"
+        there = at.exists()
         if runs:
-            store = Store(self.root / did / "desk.json")
+            store = Store(at)
             store.data["orchestrator"] = runs
             store.save()
+        try:
+            definition.save(self.root, did, data)
+        except OSError:
+            if runs and not there:  # the choice was for this time
+                with contextlib.suppress(OSError):
+                    at.unlink()
+            raise
+
+    def stored(self, did):
+        """What a desk has stored, also while it is off."""
+        w = self.workers.get(did)
+        store = w.store if w else self.left.get(did)
+        return store.data if store else roster.store(self.root, did) or {}
 
     def read_settings(self):
         for key in ORCH_SETTINGS:
@@ -309,9 +323,10 @@ class Host:
         """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
         there = did in self.registry
         data["enabled"] = not there or bool(self.enabled.get(did))
-        definition.save(self.root, did, data)
-        if not there:
-            self.runs_on(did, runs)
+        if there:
+            definition.save(self.root, did, data)
+        else:
+            self.new_desk(did, data, runs)
         desk = definition.desk_of(data, did, self.templates)
         was = self.registry.get(did)
         if was and was.renamed:  # a change that names the desk anew is the later word

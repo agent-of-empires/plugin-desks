@@ -5,6 +5,7 @@ import shutil
 from unittest import mock
 
 from desk_core import definition, media, roster
+from desk_core.store import Store
 from desk_core.worker import Worker
 from tests.helpers import png
 from tests.test_desks import FIX, Desks
@@ -70,6 +71,14 @@ class FirstStart(Roster):
         chosen = {did: self.host.workers[did].store.data["orchestrator"] for did in ("build", "notes")}
         self.assertEqual(chosen, {"build": {"agent": "codex", "model": "gpt-5.5"}, "notes": {}})
         self.assertEqual(self.host.workers["build"].orch_session_settings(), chosen["build"])
+
+    def test_a_desk_whose_choice_can_not_be_saved_is_not_there_after_a_restart_either(self):
+        self.host.start()
+        with mock.patch.object(Store, "save", side_effect=OSError("disk full")):
+            page = self.do("desk.add", starters=["build"], agent="codex")
+        self.assertIn("The Build desk was not added: disk full.", page["msg"])
+        self.restart()
+        self.assertEqual((self.on(), self.host.registry), ([], {}))
 
     def test_a_desk_added_before_one_that_could_not_be_starts(self):
         self.host.start()
