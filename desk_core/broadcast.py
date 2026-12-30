@@ -59,7 +59,7 @@ class Broadcast:
                 if w not in saved:
                     w.event({"type": KIND, "id": mid, "text": text, "reply": REPLY + (ASKS_IN_SETUP if w.setting_up() else ASKS)},
                             wake=None, urgent=True)
-                    w.save()
+                    w.save(must=True)
                     saved.append(w)
             last = {"id": mid, "at": workers[0].iso_now(), "text": text, "desks": [w.desk.id for w in workers],
                     "taken": [*(self.last["taken"] if self.last else []), mid][-TAKEN:]}
@@ -69,7 +69,7 @@ class Broadcast:
             for w in workers:
                 w.orch.withdraw(KIND, mid)
                 try:
-                    w.save()
+                    w.save(must=True)
                 except OSError as again:
                     log(f"{w.desk.id}: {again}")
                     left += [w.desk.name] if w in saved else []

@@ -6,6 +6,7 @@ import time
 
 from . import folder as folders, prs
 from .rpc import log
+from .space import short
 from .watch import follows, iso_at
 
 FOLDER = "desk-prs"
@@ -49,7 +50,7 @@ class Handout:
 
     def tick(self, w):
         """The files as they should be now: what was read since is written, what is no session's any more is removed."""
-        had, want = w.store.data["prFiles"], self.wanted(w)
+        had, want, full = w.store.data["prFiles"], self.wanted(w), short(self.host.root) is not None
         for sid in list(had):
             for name in [x for x in had[sid] if x not in want.get(sid, {})]:
                 self.remove(w, sid, name)
@@ -60,7 +61,7 @@ class Handout:
                 if not row["parts"] and name in had.get(sid, {}):  # this login sees it no more, or it is read afresh
                     self.remove(w, sid, name)
                 failed, when = self.failed.get((sid, name)) or (None, 0)
-                if (not self.host.prs.known(repo, n) or (at == failed and 0 <= time.time() - when < RETRY)
+                if (full or not self.host.prs.known(repo, n) or (at == failed and 0 <= time.time() - when < RETRY)
                         or (at == had.get(sid, {}).get(name) and self.there(w, sid, name))):
                     continue
                 try:

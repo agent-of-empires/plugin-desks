@@ -3,7 +3,7 @@ with it, its instructions with their history, Manage desks, and a desk being des
 Instructions, Manage and Designs; the words are theirs."""
 from datetime import datetime, timezone
 
-from . import rules
+from . import rules, space
 from .config import AGENT, ORCH_VALUE_MAX, orch_overrides, orch_settings
 from .designer import ICONS, NAME_MAX, WORDS_MAX
 from .desk import NEEDS, QUEUED, WORKS, setup_parts
@@ -167,11 +167,14 @@ def none_listed(host, did):
 
 
 def reads_wait(host):
-    """While the desks read no PRs: until when, and why (ReadsWait.tsx)."""
-    x = host.reads_wait()
-    return [{"rows": [{"text": f"Not reading pull requests until {when(x['until'])}."},
+    """What no desk does right now (ReadsWait.tsx): take answers, with the disk almost full, and read PRs."""
+    x, left = host.reads_wait(), space.short(host.root)
+    full = [] if left is None else [{"rows": [
+        {"text": f"The disk is almost full ({left} MB free),", "style": "warn"}, {"text": "so Desks takes no answers right now.", "style": "warn"},
+        {"text": "Your cards are safe, and what you type stays in its box. Free some space on the computer aoe runs on, and Desks goes on by itself.", "style": "dim"}]}]
+    return full + ([{"rows": [{"text": f"Not reading pull requests until {when(x['until'])}."},
                       {"text": f"GitHub's {'request limit is reached' if x.get('used') else 'hourly request limit is running low'}. No new work session starts until then either.",
-                       "style": "dim"}]}] if x else []
+                       "style": "dim"}]}] if x else [])
 
 
 def sentence(text):

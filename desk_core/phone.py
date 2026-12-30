@@ -110,7 +110,7 @@ class Phone:
                 if w:
                     w.msgs.pop("manage", None)
                     old, w.store.data["every"] = w.store.data["every"], every
-                    w.save()
+                    w.save(must=True)
                 else:
                     write_json(self.host.root / "notify.json", {"v": 1, "every": every})
                     self.all = every
@@ -173,7 +173,7 @@ class Phone:
             go = [r for r in rows if not (r["kind"] == "late" and w.paused())]
             w.store.data["batch"] = [r for r in rows if r not in go]
             try:
-                w.save()  # before it goes: a restart must not tell it again
+                w.save(must=True)  # before it goes: a restart must not tell it again
             except OSError as e:
                 log(f"{w.desk.id}: its notifications wait, as its store can't be saved: {e}")
                 w.store.data["batch"] = rows

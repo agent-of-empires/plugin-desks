@@ -307,7 +307,7 @@ export interface Piece {
 
 export interface Status {
   lastPass?: string;
-  disk?: { freeGB: number; floorGB: number; low: boolean } | null;
+  disk?: { freeGB: number; floorGB: number; low: boolean; } | null;
   /** The disk sandboxes write to, where that is not the host's own; there only while it is low. */
   sandboxDisk?: { freeGB: number; floorGB: number; low: boolean; runtime: string };
 }
@@ -478,6 +478,8 @@ export interface DeskList {
   /** aoe lists none of the desks' sessions, so they wait: how often the maintainer had it look again meanwhile, whether the last
    *  of those looks found none, and why their last click was refused */
   noneListed?: { looks: number; none?: boolean; said?: string };
+  /** the MB left on a disk that is almost full: nothing new is taken */
+  diskLeft?: number;
   rows: DeskRow[];
   from: number;
   total: number;

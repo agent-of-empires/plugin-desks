@@ -67,7 +67,7 @@ a new title takes the name's place.
 A starter with no definition gets one at start, on. The store is not opened for it. A definition that can't be read (damaged, another
 version, another desk's) holds back its own desk: no Worker, its page entry and its commands say why. The file is left as
 it is, and once it is corrected or deleted the next tick starts the desk. A `desk.json` that the system does not let the
-plugin read holds back its desk the same way; one with broken content is moved aside, and the desk starts empty.
+plugin read, or whose content is broken, holds back its desk the same way.
 
 **One program for a data folder.** (`desk_core.alone`) Before it reads a desk the program takes a system lock (`flock`) on
 `in-use.lock` in the plugin's data folder, and has it until it ends. While another program has it, commands answer that the
@@ -473,8 +473,13 @@ orchestrator read, also when a comment changed since. Once a desk is set up, onl
 it last asked about reviews, `me` the GitHub login whose pull requests they are from. `forget` drops the texts when the line goes, `whose` when another login is signed in, and `switched` when the
 switch is touched, also for a desk that is off or removed.
 
+**A full disk** (`desk_core/space.py`). Under 100 MB or a tenth of the data folder's volume, the smaller of the two, `Host.no_room` gives the reason why nothing new is taken: clicks get it through `Host.refusal`, the
+commands of `commands.NEED_ROOM` as their error, and uploads, copies of pictures and PR rows are not written. The desk goes on saving. A desk whose last save failed refuses the same way, for itself alone. An orchestrator that was refused something gets one
+`room` event once there is room. `Worker.save` returns whether the store is on the disk, and every tick tries again; with `must` it raises. An answer or question that can't be saved is taken back; a
+command that ran all the same has `notSaved` in its reply. An answer goes into its session only once it is saved.
+
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
-`desk.json.unreadable-<time>`, as one that does not parse is.
+`desk.json.unreadable-<time>`. One that does not parse is left as it is.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
@@ -613,7 +618,7 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
 (`rev` counts what was sent).
 
-- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?, readsWait?, noneListed?}` is the list for the
+- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?, readsWait?, noneListed?, diskLeft?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
   `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one, `late` how many of them are late; `live` counts its sessions at work and `left` its parked items. `named` has the
   token of a page's rename (`by`) with why it was not taken, or "".

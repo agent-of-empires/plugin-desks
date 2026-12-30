@@ -154,8 +154,8 @@ def listed(host, by_time=False, tab=None):
     one = tab not in (None, TAB_NEEDS)
     if len(host.registry) > 1 and all((w := host.workers.get(did)) and w.is_new() for did in host.registry) and not host.designing("waiting"):
         if one:
-            return [*waits_on_github(host, tab), *(s for s in places.added(host) if (s.get("open") or {}).get("desk") == tab)]
-        return [*waits_on_github(host, next(iter(host.workers), None)), *places.added(host)]
+            return [*on_every_tab(host, tab), *(s for s in places.added(host) if (s.get("open") or {}).get("desk") == tab)]
+        return [*on_every_tab(host, next(iter(host.workers), None)), *places.added(host)]
     dids = [tab] if one and tab in host.registry else [] if one else list(host.registry)
     workers = [w for did in dids if (w := host.workers.get(did))]
     out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
@@ -184,7 +184,7 @@ def listed(host, by_time=False, tab=None):
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
-    out[:0] = waits_on_github(host, tab if one else next(iter(host.workers), None))
+    out[:0] = on_every_tab(host, tab if one else next(iter(host.workers), None))
     out += [*folded(workers, groups, one), *loose(workers)]
     orch = []
     for w in workers:
@@ -199,10 +199,11 @@ def listed(host, by_time=False, tab=None):
     return out
 
 
-def waits_on_github(host, did):
-    """What holds every desk up, so every tab shows it: that aoe lists no session, and the first line of places.reads_wait. The list
-    cuts a long one, so it opens a desk, whose page has the reason too; did is that desk."""
-    return [*places.none_listed(host, did), *({"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host))]
+def on_every_tab(host, did):
+    """What holds every desk up, so every tab shows it: that aoe lists no session, and places.reads_wait without what is dim. The list
+    cuts a long line, so it opens a desk, whose page has the reason too; did is that desk."""
+    return [*places.none_listed(host, did),
+            *({"rows": [{**r, "open": {"desk": did, "key": DESK}} for r in s["rows"] if r.get("style") != "dim"]} for s in places.reads_wait(host))]
 
 
 def jobs(w, row):

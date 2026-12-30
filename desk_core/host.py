@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import alone, definition, roster, slots, state, view, watch
+from . import alone, definition, roster, slots, space, state, view, watch
 from .choices import Choices
 from .commands import CORE
 from .config import AGENT, ORCH_SETTINGS, PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile, orch_chosen, orch_settings
@@ -36,7 +36,7 @@ from .prs import Prs
 from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
-from .store import Store, data_dir
+from .store import Damaged, Store, data_dir
 from .attachments import Attachments
 from .broadcast import Broadcast
 from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
@@ -196,6 +196,15 @@ class Host:
         except OSError as e:  # the folders say which desks there are
             log(f"registry.json not written: {e}")
 
+    def no_room(self, what="Nothing changed", w=None):
+        """Why nothing new is taken now, as a sentence, or "": the disk is almost full, or the desk it is for still can't be saved."""
+        why = space.FULL if space.short(self.root) is not None else w.unsaved if w and w.unsaved and not w.save() else ""
+        return why and space.refused(what, why)
+
+    def refusal(self, params, who, what="Nothing changed", w=None):
+        """Why a click changes nothing: it is not the maintainer's, or there is no room. "" when it may."""
+        return self.no_room(what, w or self.workers.get(params.get("desk"))) if by_hand(params) else not_signed_in(params, who)
+
     def say(self, why):
         self.said = {"msg": why, "msgAt": time.time()}
         log(why)
@@ -206,8 +215,8 @@ class Host:
         their orchestrators run on, and the session that designs one."""
         want, forms = params.get("starters"), params.get("forms") or []
         ids = [did for did in self.templates if did not in self.registry and isinstance(want, list) and did in want]
-        if not by_hand(params):
-            return self.say(not_signed_in(params, "Choose desks"))
+        if why := self.refusal(params, "Choose desks"):
+            return self.say(why)
         if not (ids or forms):
             return self.say("Nothing added: choose a desk that is not there yet.")
         try:
@@ -234,9 +243,10 @@ class Host:
         at = self.root / did / "desk.json"
         there = at.exists()
         if runs:
-            store = Store(at)
-            store.data["orchestrator"] = runs
-            store.save()
+            with contextlib.suppress(Damaged):  # the desk says so itself, and waits
+                store = Store(at)
+                store.data["orchestrator"] = runs
+                store.save()
         try:
             definition.save(self.root, did, data)
         except OSError:
@@ -282,8 +292,8 @@ class Host:
             elif did:
                 self.refused[did] = {"msg": why, "msgAt": time.time()}
             self.say(why)
-        if not by_hand(params):
-            return refuse(not_signed_in(params, "Design a desk"))
+        if why := self.refusal(params, "Design a desk"):
+            return refuse(why)
         try:
             if method == "design.start":
                 self.designer.edit(params.get("desk"), params.get("note"))
@@ -353,15 +363,15 @@ class Host:
         """The desk goes: its orchestrator session is archived, its folder is kept under removed/. Sessions its
         orchestrator started go on as they are."""
         did = params.get("desk")
-        if not by_hand(params):
-            return self.say(not_signed_in(params, "Remove a desk"))
+        if why := self.refusal(params, "Remove a desk"):
+            return self.say(why)
         if did not in self.registry:
             return self.say("Nothing removed: that desk is gone already.")
         desk, w = self.registry[did], self.workers.get(did)
         store = w.store if w else self.left.get(did)
         try:
             if w:
-                w.save()
+                w.save(must=True)
             if store:
                 store.closed = True
             away = roster.put_away(self.root, did)
@@ -396,8 +406,8 @@ class Host:
         """A removed desk is back as it was, on or off, with a new orchestrator session."""
         name = params.get("folder")
         did = roster.desk_id(name)
-        if not by_hand(params):
-            return self.say(not_signed_in(params, "Bring a desk back"))
+        if why := self.refusal(params, "Bring a desk back"):
+            return self.say(why)
         if did in self.registry:
             return self.say(f"Not brought back: the {self.registry[did].name} has its place. Remove that one first.")
         title = next((r["title"] for r in roster.removed(self.root, self.templates) if r["folder"] == name), "")
@@ -456,10 +466,8 @@ class Host:
         if did not in self.registry or not isinstance(on, bool):
             log(f"desk.set: no desk {did!r}, or no enabled true or false")
             return
-        why = None
-        if not by_hand(params):
-            why = not_signed_in(params, "Turn a desk on or off")
-        else:
+        why = self.refusal(params, "Turn a desk on or off")
+        if not why:
             try:
                 desk, saved = definition.load(self.root, did, self.templates) or (
                     self.templates[did], definition.starter(did, on))
@@ -489,8 +497,8 @@ class Host:
         why = None
         if not desk:
             why = "That desk is gone."
-        elif not by_hand(params):
-            why = not_signed_in(params, "Rename a desk")
+        elif why := self.refusal(params, "Rename a desk"):
+            pass
         elif not definition.named(name):
             why = f'A name has 1 to {definition.LABEL_MAX} characters, all of them visible, and does not start with "-".'
         elif name.casefold() in definition.names(self.templates, self.registry, did):
@@ -519,8 +527,8 @@ class Host:
         ids, why = list(self.registry), None
         if did not in ids or to not in ids or did == to:
             why = "Not moved: that desk is gone."
-        elif not by_hand(params):
-            why = not_signed_in(params, "Move a desk")
+        elif why := self.refusal(params, "Move a desk"):
+            pass
         else:
             ids.remove(did)
             ids.insert(ids.index(to) + (params.get("after") is True), did)
@@ -546,7 +554,7 @@ class Host:
         elif params.get("origin") != "dashboard":
             why = not_signed_in(params, "A message to the desks goes")
         else:
-            why = self.broadcast.send(by, params.get("text"), params.get("desks"))
+            why = self.no_room("Not sent") or self.broadcast.send(by, params.get("text"), params.get("desks"))
         if why:
             log(f"desks.message: {why}")
         last(self.named, by, why or "")
@@ -578,6 +586,9 @@ class Host:
                 store = self.taken_over(did)
                 try:
                     w = Worker(self.registry[did], host=self, store=store)
+                except Damaged:
+                    self.hold(did, f"The desk's file is damaged. Nothing in it was changed. The file: {self.root / did / 'desk.json'}")
+                    continue
                 except OSError as e:  # its cards may all be there still: never an empty desk in their place
                     if store:
                         self.left[did] = store
@@ -597,7 +608,9 @@ class Host:
                         self.left[did] = store
                     else:
                         w.store.closed = True
-                    self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
+                    self.hold(did, "The disk is full. Nothing was lost, and it starts by itself once there is room."
+                              if isinstance(e, OSError) and space.why(e) == space.FULL else
+                              f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
                     continue
                 if self.threaded:
                     self.jobs.put(("__refresh__", {"desk": did}))
@@ -1044,7 +1057,7 @@ class Host:
                 with as_desk(w.desk.id):
                     w.handle(method, params)
         elif method == "notify.every":
-            self.phone.choose(params, None if by_hand(params) else not_signed_in(params, "Change the notifications"))
+            self.phone.choose(params, self.refusal(params, "Change the notifications"))
         elif method == "desk.set":
             self.set_enabled(params)
         elif method == "desk.rename":
@@ -1213,6 +1226,7 @@ class Host:
         need = cards + sum(map(slots.stuck, rows)) + len(drafts)
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
+                          **({} if (left := space.short(self.root)) is None else {"diskLeft": left}),
                           **({"readsWait": wait} if (wait := self.reads_wait()) else {}),
                           **({"noneListed": none} if (none := self.listing.public()) else {}),
                           **({"message": message} if message else {}),

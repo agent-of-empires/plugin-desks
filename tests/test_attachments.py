@@ -1,6 +1,7 @@
 """Files attached on the page: only a signed-in Send makes one count, and what is kept, copied and refused."""
 import base64
 import contextlib
+import errno
 import json
 import os
 import stat
@@ -9,8 +10,9 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from desk_core import attachments, state
+from desk_core import attachments, media, state
 from desk_core.store import Store
+from tests.test_space import FULL, NOT_SENT, left
 from tests.base import Case
 from tests.helpers import png
 
@@ -198,6 +200,33 @@ class AttachmentsTest(Case):
             with mock.patch.object(time, "time", return_value=time.time() + 2 * attachments.DAY):
                 self.host.attachments.sweep()
         self.assertIsNone(self.host.attachments.meta(fid))
+
+    def test_a_question_whose_save_fails_leaves_nothing_and_its_file_goes_with_the_next_try(self):
+        key, (fid, _) = self.new_item(), self.upload()
+        for to in ({"key": key}, {}):
+            before = json.dumps(self.w.store.data, sort_keys=True)
+            with mock.patch.object(self.w.store, "save", side_effect=FULL):
+                self.act("ask", text="Why?", files=[fid], id="q1", **to)
+            self.assertEqual(self.w.msgs[f"ask:{to.get('key', '')}"][0], NOT_SENT)
+            now = {**self.w.store.data, "nextId": json.loads(before)["nextId"]}
+            self.assertEqual(json.dumps(now, sort_keys=True), before)
+        self.act("ask", key=key, text="Why?", files=[fid], id="q1")
+        (q,) = [e for e in self.run_("events")["events"] if e["type"] == "question"]
+        self.assertTrue(os.path.exists(q["files"][0]["path"]))
+
+    def test_almost_full_no_upload_and_no_copy_of_a_picture_is_written(self):
+        with left(40):
+            self.assertEqual(self.upload()[1], {"why": "the disk is full"})
+            self.assertFalse(media.put(self.root / "media", "w1/1-1.png", b"x", set()))
+            prs = self.w.host.prs
+            prs.rows["acme/widgets", 1] = {}
+            prs.changed.add(("acme/widgets", 1))
+            with mock.patch.object(prs, "write") as write:
+                prs.save()
+                write.assert_not_called()
+        with mock.patch.object(prs, "write") as write:
+            prs.save()
+            write.assert_called_once()
 
     def test_a_worker_that_stops_before_the_save_has_the_files_again(self):
         key = self.new_item()

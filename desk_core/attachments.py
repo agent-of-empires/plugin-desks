@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import folder as folders
+from . import folder as folders, space
 from .media import copies
 from .rpc import log
 from .store import write_json
@@ -171,7 +171,7 @@ class Attachments:
                 return self.take(q)
             except OSError as e:
                 log(f"an upload failed: {e}")
-                return {"why": "the desk could not write it to its disk"}
+                return {"why": space.FULL if space.why(e) == space.FULL else "the desk could not write it to its disk"}
 
     def take(self, q):
         """{upload, name, size, at, b}: {got: the bytes that are here}, so a repeated or lost slice goes on from there;
@@ -187,6 +187,8 @@ class Attachments:
                 return {"gone": True}
             if not self.room(size):
                 return {"why": FULL}
+            if space.short(self.host.root) is not None:
+                return {"why": space.FULL}
             os.makedirs(self.dir, mode=0o700, exist_ok=True)
             os.chmod(self.dir, 0o700)
             m = {"name": label(q.get("name")), "size": size, "at": time.time()}
@@ -301,6 +303,19 @@ class Attachments:
                 raise
             it.setdefault("files", []).extend(files)
             w.claimed += [f["id"] for f in files]
+
+    def unclaim(self, w, it, files):
+        """The question they came with was not saved: they are uploads again."""
+        ids = {f["id"] for f in files}
+        if not ids:
+            return
+        with self.lock:
+            it["files"] = [f for f in it["files"] if f["id"] not in ids]
+            if not it["files"]:
+                del it["files"]
+            w.claimed = [i for i in w.claimed if i not in ids]
+            for f in files:
+                folders.remove(w.orch.home, rel(it, f))
 
     def saved(self, w):
         """The store on disk has the items with their files: their uploads go. A worker that stops before that needs them again."""

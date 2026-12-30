@@ -126,6 +126,11 @@ class SetUp(Desk):
 
 
 class Create(Desk):
+    def test_a_save_that_fails_does_not_keep_the_session_from_starting(self):
+        with mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left on device")):
+            self.w.orch.refresh()
+        self.assertEqual((len(self.spawned), self.o["session"], self.w.orch.creating), (1, "O1", False))
+
     def test_the_default_create_is_a_terminal_claude_in_the_desks_folder(self):
         self.w.orch.refresh()
         (argv,) = self.spawned

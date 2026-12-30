@@ -1019,6 +1019,8 @@ def instructions_put(w, p):
                     "\"instructions\": \"in use now\" there says that they approved it"}
 
 
+# refused while the disk is almost full; the others read, or make room
+NEED_ROOM = {"view.set", "item.put", "item.update", "card.put", "session.plan", "session.attach", "instructions.put"}
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),

@@ -80,6 +80,15 @@ class FirstStart(Roster):
         self.restart()
         self.assertEqual((self.on(), self.host.registry), ([], {}))
 
+    def test_a_desk_added_where_a_damaged_file_was_left_waits_and_the_file_stays(self):
+        self.host.start()
+        file = self.root / "build" / "desk.json"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text('{"items": {"x"')
+        self.do("desk.add", starters=["build"], agent="codex")
+        self.assertEqual((self.host.held["build"], file.read_text()),
+                         (f"The desk's file is damaged. Nothing in it was changed. The file: {file}", '{"items": {"x"'))
+
     def test_a_desk_added_before_one_that_could_not_be_starts(self):
         self.host.start()
         save = definition.save
