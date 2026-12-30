@@ -3,6 +3,13 @@
 The checks are in the guide's [Development](docs/guide.md#development) section; changing
 the orchestrator's brief and the end to end rig are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Pull requests
+
+- A PR does what its issue or the latest agreed comment asks, and nothing more. If you asked a
+  question there, wait for the answer before you build.
+- Anything else you find that is already on `main`, also through a review or a bot, gets an issue
+  and stays out of this PR. Wrong documentation is the one exception.
+
 ## A change you can see covers both views
 
 The desks show in two places: the page (`page-src/`, built to `page/desk.html`) and the
