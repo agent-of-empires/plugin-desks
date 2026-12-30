@@ -131,6 +131,27 @@ class Screen(unittest.TestCase):
         self.app.press("tab3")
         self.assertEqual(self.app.tab, "notes")
 
+    def test_passing_a_tab_before_its_list_arrives_keeps_its_selection(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
+        self.draw()
+        self.app.press("down")
+        self.draw()
+        pick = self.app.left.target()
+        self.assertEqual(pick, {"desk": "build", "key": "w2"})
+        self.app.press("tab1")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "_needs"}, None, "")
+        self.draw()
+        self.app.press("tab.next")  # to Build, whose list has not arrived yet
+        self.app.press("tab.next")  # on to Notes
+        self.assertEqual(self.app.tab, "notes")
+        self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
+        self.draw()
+        self.assertEqual(self.app.left.target(), pick)
+
     def test_a_tab_keeps_the_open_cards_place(self):
         self.app.took(None, {**LIST, "tabs": TABS}, None, "")
         self.draw()

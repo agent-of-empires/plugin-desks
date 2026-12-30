@@ -387,6 +387,25 @@ class Answer(unittest.TestCase):
         self.type("\x1b")  # keeps the words in the card's draft
         self.assertEqual(self.app.unsent(), ["w1"])
 
+    def test_removing_the_active_desk_keeps_the_open_editor(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
+                {"desk": "notes", "title": "Notes", "needs": 0}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.type("]")
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "build"}, None, "")
+        self.draw()
+        self.type("\r")
+        self.app.took(("build", "w1"), {**LIST, "tabs": tabs, "active": "build"}, view(1), "")
+        self.draw()
+        self.click("Your reply")
+        self.type("Mine")
+        left = {**LIST, "tabs": [tabs[0], tabs[2]], "active": "build", "sections": [{"title": "Notes desk", "open": {"desk": "notes", "key": "desk"}, "rows": []}]}
+        self.app.took(None, left, None, "")
+        self.assertEqual(self.app.tab, "notes")
+        self.assertIn("The Build desk is gone: moved to Notes.", self.app.note)
+        self.assertIsInstance(self.app.box, Editor)
+        self.assertEqual(self.app.box.text, "Mine")
+
     def test_removing_the_active_desk_with_one_left_says_so(self):
         tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
                 {"desk": "notes", "title": "Notes", "needs": 0}]
