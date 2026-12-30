@@ -12,10 +12,10 @@ import unicodedata
 
 from . import definition, folder, state
 from .card import WORDS_MAX, too_long
-from .config import ORCH_SETTINGS, Config, aoe_app_dir, aoe_bin, aoe_profile, orch_settings
+from .config import Config, aoe_app_dir, aoe_bin, aoe_profile, orch_chosen, orch_effective, orch_overrides
 from .desk import SHARED, setup_parts
 from .fields import shown
-from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors
+from .orchestrator import ADDED, GONE, IN_SETUP, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors, other_agent
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
@@ -121,13 +121,22 @@ def kept(x):
     if ok and x["state"] == "ready":
         ok = isinstance(x["rev"], str) and setup_parts(x["draft"]["setup"]) and all(
             isinstance(t, str) for t in (x["draft"]["rules"], *(r["brief"] for r in x["draft"]["roles"])))
+    if "runs" in x:
+        orch_chosen(x["runs"])
     if not ok:
         raise ValueError(f"design {x['n']!r} is not as it was saved")
     return x
 
 
-def create_words(why, hint):
+def create_words(why, hint, how=None):
+    """how: what else helps, where the agent is not the one of aoe's settings."""
+    if how:
+        hint = other_agent(hint, how)
     return f"{why} {hint[0].upper()}{hint[1:]}."
+
+
+AGAIN = "drop this and ask for the desk again with another agent"  # a new desk's agent was chosen in its form
+ON_PAGE = "choose another in the Agent field on the desk's page"
 
 
 class Designer:
@@ -159,7 +168,7 @@ class Designer:
                 self.failed(x, RESTARTED)
         # one that never had a session failed as its create did, and before create_error that was a line aoe printed
         old = [x for x in self.designs if x["state"] == "failed" and not x.get("session")
-               and x.get("why") not in {RESTARTED, *(create_words(*e) for e in create_errors())}]
+               and x.get("why") not in {RESTARTED, *(create_words(*e, how) for e in create_errors() for how in (None, AGAIN, ON_PAGE, IN_SETUP))}]
         for x in old:
             x["why"] = create_words(*create_error("", ""))
         if old:
@@ -178,8 +187,9 @@ class Designer:
         return x
 
     # the page's clicks: each raises No, or changes the designs ------------------------------------
-    def new(self, f):
-        self.begin({"title": f["name"], "icon": f["icon"], "form": f})
+    def new(self, f, runs=None):
+        """runs: the {agent?, model?} chosen for it, which the desk has too."""
+        self.begin({"title": f["name"], "icon": f["icon"], "form": f, **({"runs": runs} if runs else {})})
 
     def edit(self, did, note):
         desk = self.host.registry.get(did)
@@ -239,6 +249,16 @@ class Designer:
         return did, data
 
     # the session ----------------------------------------------------------------------------------
+    def runs(self, x):
+        """The {agent?, model?} it is designed on: what was chosen for a new desk, and for a change what the desk has now."""
+        return orch_overrides(self.host.stored(x["desk"]).get("orchestrator")) if "desk" in x else x.get("runs")
+
+    def other(self, x):
+        """How it gets another agent than that one; None: in aoe's settings."""
+        if not self.runs(x):
+            return None
+        return AGAIN if "desk" not in x else ON_PAGE if self.host.stored(x["desk"]).get("instructions") else IN_SETUP
+
     def create(self, x):
         for k in ("session", "draft", "rev", "mark", "why", "say", "ran"):
             x.pop(k, None)
@@ -248,18 +268,14 @@ class Designer:
 
     def add(self, x, tries):
         cfg = Config({"profile": aoe_profile(), "aoe": aoe_bin()})
-        s, attempt = {}, x["try"]
-        for k in ORCH_SETTINGS:
-            try:
-                s[k] = (self.host.call("config.get", {"key": k}) or {}).get("value")
-            except HostError as e:
-                log(f"config.get {k}: {e}")
+        attempt = x["try"]
+        self.host.read_settings()
         if x not in self.designs or x["try"] != attempt:
             return  # dropped or started over while aoe answered
         home = self.host.root / "designer"
         home.mkdir(parents=True, exist_ok=True)
         title, self.titles = f"Desk designer {self.titles}", self.titles + 1
-        argv = add_argv(cfg, orch_settings(s), str(home), title, GROUP)
+        argv = add_argv(cfg, orch_effective(self.host.settings, self.runs(x)), str(home), title, GROUP)
         self.save()  # what was asked for is kept, whatever becomes of the session
         log(f"designer {x['n']}: {' '.join(argv)}")
 
@@ -271,7 +287,7 @@ class Designer:
             elif here and code != 0 and tries > 1 and "different title" in f"{err}{out}":
                 self.add(x, tries - 1)
             elif here and (code != 0 or not m):
-                self.failed(x, create_words(*create_error(out, err)))
+                self.failed(x, create_words(*create_error(out, err), self.other(x)))
             elif here:
                 self.brief(x, m[1])
             self.save()

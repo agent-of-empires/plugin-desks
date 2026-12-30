@@ -527,8 +527,8 @@ export interface DeskState {
   moves: Move[];
   /** why the last move was not made, for a while */
   unmoved: string;
-  /** the last click the worker answered with the desk it led to */
-  led: string;
+  /** the last clicks the worker answered, each with the desk it led to */
+  acks: Record<string, string>;
   /** the other desks as this page left them: what was typed, opened and selected */
   kept: Record<string, Partial<DeskState>>;
   /** the desk is off: its entry says so instead of a payload */
@@ -645,7 +645,7 @@ export const initialState: DeskState = {
   sent: null,
   moves: [],
   unmoved: "",
-  led: "",
+  acks: {},
   kept: {},
   off: null,
   manage: null,
@@ -754,6 +754,8 @@ export type Action =
   | { type: "toggle"; key: string; open: boolean }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "draft"; key: string; text: string; desk?: string }
+  /** a desk was added with these: the agent and model chosen for it go, unless others were chosen meanwhile */
+  | { type: "added"; runs: { agent?: string; model?: string }; desk: string }
   | { type: "msg"; key: string; text: string | null; desk?: string }
   | { type: "busy"; key: string; busy: Busy | null; desk?: string }
   | { type: "listing"; action?: "look" | "start" }
@@ -1161,7 +1163,7 @@ function holdsOf(was: DeskState["holds"], bodies: Record<string, unknown>, now: 
 }
 
 export function reducer(s: DeskState, a: Action): DeskState {
-  if ((a.type === "msg" || a.type === "busy" || a.type === "draft") && a.desk && a.desk !== s.desk) {
+  if ((a.type === "msg" || a.type === "busy" || a.type === "draft" || a.type === "added") && a.desk && a.desk !== s.desk) {
     const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
     return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
   }
@@ -1287,12 +1289,12 @@ function step(s: DeskState, a: Action): DeskState {
       if (f.desks?.elsewhere) return { ...s, desks: f.desks, err: "" }; // the page stays where it is, for when the desks are here
       const was = s;
       const moves = s.moves.filter((m) => f.desks?.named?.[m.by] === undefined);
-      s = { ...s, moves, sent: f.desks || s.sent, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
+      s = { ...s, moves, sent: f.desks || s.sent, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), acks: f.acks || {}, err: "" };
       s = messaged(reopened(reworded(s)));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;
-      if (led) s = { ...s, asked: "", led: s.asked, busy: without(s.busy, MANAGE) };
+      if (led) s = { ...s, asked: "", busy: without(s.busy, MANAGE) };
       const to = place(s, led || s.desk || ALL);
       if (to !== s.desk) return toDesk(s, to, a.now);
       const body = s.bodies[s.desk];
@@ -1388,6 +1390,10 @@ function step(s: DeskState, a: Action): DeskState {
       return s.page === a.page ? s : { ...s, page: a.page };
     case "draft":
       return { ...s, drafts: a.text ? { ...s.drafts, [a.key]: a.text } : without(s.drafts, a.key) };
+    case "added": {
+      const same = (["agent", "model"] as const).every((k) => (s.drafts[`new:${k}`] || "") === (a.runs[k] || ""));
+      return same ? { ...s, drafts: without(s.drafts, "new:agent", "new:model") } : s;
+    }
     case "form":
       return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
     case "reply": {

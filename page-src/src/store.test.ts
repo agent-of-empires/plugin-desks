@@ -48,6 +48,33 @@ describe("a page action that fails after the desk was switched", () => {
   });
 });
 
+it("an added desk counts as added, also when another one is opened right after it", async () => {
+  let open = "build";
+  const acks: Record<string, string> = {};
+  const bridge: Bridge = {
+    ready: Promise.resolve(),
+    async call<T>(method: string, params?: object): Promise<T> {
+      if (method === "plugins.uiState") return uiBody({ build: deskPayload(), review: reviewPayload() }, undefined, open, { ...acks }) as T;
+      const a = params as { method: string; params: { desk: string; by: string } };
+      if (method === "action" && a.params.by) acks[a.params.by] = open = a.method === "desk.add" ? "review" : a.params.desk;
+      return null as T;
+    },
+    subscribe(l) {
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: "build" });
+      return () => {};
+    },
+  };
+  const store = createDeskStore(bridge, 60_000);
+  store.start();
+  await store.poll();
+  const added = store.changeDesks("desk.add", { starters: ["review"] });
+  await store.poll();
+  expect(store.get().desk).toBe("review");
+  store.openDesk("build");
+  await store.poll();
+  expect(await added).toBe(true);
+});
+
 describe("the cards of a label", () => {
   const settled = () => new Promise((r) => setTimeout(r));
   const rows = [{ desk: "build", key: "w1", n: 1, title: "A card", buttons: ["Merge"] }];

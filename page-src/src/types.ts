@@ -285,6 +285,8 @@ export interface Choices {
   models: Listed<{ id: string; name: string }>;
   gone: Record<string, { mark: string; why: string }>;
   reading: boolean;
+  /** what a new desk runs on when nothing is chosen for it */
+  base?: { agent: string; model: string };
 }
 
 export interface Media {

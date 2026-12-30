@@ -168,14 +168,15 @@ class App:
         return self.drafts.setdefault((do["desk"], do.get("key")) if "desk" in do else self.open, Draft())
 
     def chosen(self):
-        """What more to ask of the open one. On a desk's own page: the agent that is picked there and not saved, and whether
-        the models are looked at."""
+        """What more to ask of the open one. On a desk's own page, and where desks are added: the agent that is picked there and not
+        saved, and whether the models are looked at; there also whether the form for one of your own is open."""
         if self.mark:
             return {"round": self.mark["n"]}
-        if not self.open or self.open[1] != "desk":
+        if not self.open or self.open[1] not in ("desk", "manage"):
             return {}
         agent = self.draft(dict(zip(("desk", "key"), self.open))).fields.get("agent")
-        return {**({} if agent is None else {"agent": agent}), **({"models": True} if self.folds.get(("Model",)) else {})}
+        return {**({} if agent is None else {"agent": agent}), **({"models": True} if self.folds.get(("Model",)) else {}),
+                **({"form": True} if self.open[1] == "manage" and self.folds.get(("Or design your own desk",)) else {})}
 
     def waiting(self):
         """The cards that wait for an answer, in the list's order."""
@@ -212,8 +213,10 @@ class App:
         elif params["method"] == "answer":
             draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
         elif do["act"] == "do":
+            pair = ("agent", "model") if params["method"] == "desk.add" else ()  # one chosen meanwhile keeps the other
+            stay = pair if any(draft.fields.get(x, "") != params.get(x, "") for x in pair) else ()
             for to, name in (do.get("fields") or {}).items():
-                if draft.fields.get(name) == params[to]:
+                if name not in stay and draft.fields.get(name) == params[to]:
                     draft.fields.pop(name, None)
                     draft.baseFields.discard(name)
             if params["method"] == "orch.set":  # the base is this form's; another action leaves what is typed in it

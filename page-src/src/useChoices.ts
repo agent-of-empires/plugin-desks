@@ -32,6 +32,7 @@ export function useChoices(d: Desk, agent: string, probe: boolean) {
     agents: got?.is.agents ?? ("reading" as const),
     models: got?.of === agent ? got.is.models : ("reading" as const),
     gone: got?.is.gone ?? {},
+    base: got?.is.base,
     again: () => setTries((n) => n + 1),
   };
 }

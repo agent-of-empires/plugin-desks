@@ -21,7 +21,7 @@ from pathlib import Path
 from . import alone, definition, roster, slots, state, view, watch
 from .choices import Choices
 from .commands import CORE
-from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
+from .config import AGENT, ORCH_SETTINGS, PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile, orch_chosen, orch_settings
 from .designer import Designer, No, form
 from .dream import Dreams
 from .fields import shown
@@ -33,10 +33,10 @@ from .listing import Listing
 from .orchestrator import archive_argv
 from .phone import Phone
 from .prs import Prs
-from .rpc import NAME, Transport, log
+from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
-from .store import data_dir
+from .store import Store, data_dir
 from .attachments import Attachments
 from .broadcast import Broadcast
 from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
@@ -173,6 +173,7 @@ class Host:
         self.left = {}  # desk id -> the store of a desk turned off: what its Worker still has under way ends in it
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
         self.choices = Choices(aoe_bin, self.t.call)
+        self.settings = {}  # the orchestrators' settings in aoe, which a new desk begins with
         self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
 
     # which desks there are -------------------------------------------------------------------
@@ -201,7 +202,8 @@ class Host:
         self.push_page()
 
     def add_desks(self, params):
-        """The page's Start on the desks the maintainer chose: each starter begins with no data, turned on."""
+        """The page's Start on the desks the maintainer chose: each starter begins with no data, turned on. `agent`, `model`: what
+        their orchestrators run on, and the session that designs one."""
         want, forms = params.get("starters"), params.get("forms") or []
         ids = [did for did in self.templates if did not in self.registry and isinstance(want, list) and did in want]
         if not by_hand(params):
@@ -209,12 +211,12 @@ class Host:
         if not (ids or forms):
             return self.say("Nothing added: choose a desk that is not there yet.")
         try:
-            forms = [form(f) for f in forms]
-        except No as e:
+            forms, runs = [form(f) for f in forms], orch_chosen(params)
+        except ValueError as e:
             return self.say(f"Nothing added. {e}")
         for did in ids:
             try:
-                definition.save(self.root, did, definition.starter(did, True))
+                self.new_desk(did, definition.starter(did, True), runs)
             except OSError as e:
                 self.apply()  # the ones before it are added
                 return self.say(f"The {self.templates[did].title} was not added: {e}.")
@@ -224,8 +226,45 @@ class Host:
         self.said = {}
         self.show(MANAGE if forms else ids[0] if len(ids) == 1 else ALL, params)
         for f in forms:
-            self.designer.new(f)
+            self.designer.new(f, runs)
         self.apply()
+
+    def new_desk(self, did, data, runs):
+        """The files of a new desk: what its orchestrator runs on, then its definition, which makes it a desk (roster.found)."""
+        at = self.root / did / "desk.json"
+        there = at.exists()
+        if runs:
+            store = Store(at)
+            store.data["orchestrator"] = runs
+            store.save()
+        try:
+            definition.save(self.root, did, data)
+        except OSError:
+            if runs and not there:  # the choice was for this time
+                with contextlib.suppress(OSError):
+                    at.unlink()
+            raise
+
+    def stored(self, did):
+        """What a desk has stored, also while it is off."""
+        w = self.workers.get(did)
+        store = w.store if w else self.left.get(did)
+        return store.data if store else roster.store(self.root, did) or {}
+
+    def read_settings(self):
+        for key in ORCH_SETTINGS:
+            try:
+                self.settings[key] = (self.call("config.get", {"key": key}) or {}).get("value")
+            except HostError as e:
+                log(f"config.get {key}: {e}")
+
+    def offer(self, agent, probe=False, again=False, wait=0):
+        """What a new desk can run on (Worker.choices), with the `base` it has when nothing is chosen."""
+        glob = orch_settings(self.settings)
+        base = glob.get("agent") or AGENT
+        agent = agent if isinstance(agent, str) and agent else base
+        return {**self.choices.look(agent, {agent, base}, aoe_profile(), bool(glob.get("acp")), probe, again, wait),
+                "base": {"agent": base, "model": glob.get("model") or ""}}
 
     def design(self, method, params):
         """A click on a desk being designed (designer.py)."""
@@ -255,7 +294,7 @@ class Host:
             elif method == "design.change":
                 self.designer.change(n, params.get("text"))
             elif method == "design.approve":
-                go = self.approved(*self.designer.approve(n, params.get("rev"), params["origin"] == TERMINAL))
+                go = self.approved(*self.designer.approve(n, params.get("rev"), params["origin"] == TERMINAL), self.designer.find(n).get("runs"))
                 self.designer.drop(n)
             else:
                 getattr(self.designer, method[7:])(n)
@@ -280,11 +319,14 @@ class Host:
         except Exception as e:
             log(f"dream: {what} failed: {type(e).__name__}: {e}")
 
-    def approved(self, did, data):
+    def approved(self, did, data, runs=None):
         """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
         there = did in self.registry
         data["enabled"] = not there or bool(self.enabled.get(did))
-        definition.save(self.root, did, data)
+        if there:
+            definition.save(self.root, did, data)
+        else:
+            self.new_desk(did, data, runs)
         desk = definition.desk_of(data, did, self.templates)
         was = self.registry.get(did)
         if was and was.renamed:  # a change that names the desk anew is the later word
@@ -885,7 +927,7 @@ class Host:
         """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most (of a file
         not sent yet, only with the {pass} of a signed-in page), and for
         a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it; for the
-        settings of the desk {choices} what there is to choose from (choices.py); of a page link's part {desk, link} the card it
+        settings of the desk {choices}, or a new one's, what there is to choose from (choices.py); of a page link's part {desk, link} the card it
         names (find.py)."""
         q = params if isinstance(params, dict) else {}
         did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
@@ -893,6 +935,8 @@ class Host:
             with self.lock:
                 return {"rows": self.labels.groups().get(q["label"], [])}
         if isinstance(q.get("choices"), str):
+            if q["choices"] == MANAGE:
+                return self.offer(q.get("agent"), bool(q.get("probe")), bool(q.get("again")), CHOICES_WAIT)
             w = self.workers.get(q["choices"])
             return w.choices(q.get("agent"), bool(q.get("probe")), bool(q.get("again")), CHOICES_WAIT) if w else {"gone": True}
         if isinstance(q.get("link"), str) and self.threaded and not self.started.wait(LINK_WAIT):
@@ -1039,6 +1083,8 @@ class Host:
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             if method == "plugin.settings.changed":
                 self.dreaming("switched", params)
+                if not params.get("project_path"):
+                    self.read_settings()
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "project.add"):
             self.page_action(method, params)
@@ -1069,6 +1115,7 @@ class Host:
         self.seal.ready()
         with contextlib.suppress(OSError):  # the compile line's, of 0.7
             (self.root / "compile-line.json").unlink()
+        self.read_settings()
         self.designing("load")
         self.broadcast.load()
         self.listing.load()

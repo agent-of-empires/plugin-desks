@@ -4,13 +4,14 @@
 import clsx from "clsx";
 import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useState } from "react";
+import { agentLists } from "../agentLists";
 import { age, dayClock, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
 import { typed } from "../newDesk";
-import type { Listed, Payload } from "../types";
+import type { Payload } from "../types";
 import { useChoices } from "../useChoices";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
-import { Choose, type Option } from "./Choose";
+import { Choose } from "./Choose";
 import { EditDesk } from "./Designs";
 import { Every } from "./Every";
 import { OrchButton } from "./OrchButton";
@@ -105,8 +106,6 @@ type OrchDraft = {
   baseModel: string;
 };
 
-const listOf = <T,>(x: Listed<T>, option: (x: T) => Option) => (Array.isArray(x) ? x.map(option) : []);
-
 /** This desk's orchestrator agent and model, "" for the default. A change reaches the running session at its
  *  next idle moment. A field you did not edit follows a change saved elsewhere; a save the worker finds outdated is
  *  refused, and its reason shows under the fields. */
@@ -168,51 +167,27 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
     // another agent has other models: its default, or the saved one with the saved agent
     setForm((f) => model(value === savedAgent ? savedModel : "")({ ...f, agent: value, baseAgent: value === savedAgent ? savedAgent : f.baseAgent }));
   };
-  const agents = listOf(lists.agents, (a): Option => ({ value: a.id, name: a.id, mark: a.custom ? "Custom" : a.deprecated ? "Deprecated" : undefined }));
-  const marked = (x: string) => ({ mark: lists.gone[x]?.mark, bad: lists.gone[x]?.mark === "Not installed" });
-  for (const x of new Set([form.agent, savedAgent])) if (x && lists.gone[x]) agents.unshift({ value: x, name: x, ...marked(x) });
-  const models = listOf(lists.models, (m): Option => ({ value: m.id, name: m.name }));
-  const cant = lists.gone[plainAgent]?.why;
-  const unlisted = form.model && models.length > 0 && !models.some((m) => m.value === form.model);
-  const shows = (fld: "agent" | "model") => ({ open: open === fld, setOpen: (on: boolean) => setOpen(on ? fld : null), disabled: off, pick: (v: string) => pick(fld, v), again: lists.again });
+  const offered = agentLists(lists, form, { agent: glob, model: info.global.model }, { agent: savedAgent, model: savedModel });
+  const shows = (fld: "agent" | "model") => ({ open: open === fld, setOpen: (on: boolean) => setOpen(on ? fld : null), disabled: off, pick: (v: string) => pick(fld, v) });
   return (
     // Ctrl/Cmd+Enter in here is not for the open card's button
     <div data-orch-session onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
       <Choose
+        {...offered.agent}
         {...shows("agent")}
         label="Agent"
-        plural="agents"
         more={
           <>
             {now === null ? "No orchestrator session is running." : `Now: ${now}.`}
-            {cant && <span className="block text-status-warning">{cant}</span>}
+            {offered.cant && <span className="block text-status-warning">{offered.cant}</span>}
           </>
         }
-        value={form.agent}
-        blank={{ value: "", name: `Default: ${glob}`, ...marked(glob) }}
-        saved={savedAgent}
-        listed={lists.agents}
-        options={agents}
-        none="No agents installed"
-        free="The agent's name in aoe"
       />
       <Choose
+        {...offered.model}
         {...shows("model")}
         label="Model"
-        plural="models"
-        more={unlisted && <span className="text-status-warning">{`${form.model} is not in aoe's list for ${plainAgent}. Choose another model if the orchestrator doesn't start.`}</span>}
-        value={form.model}
-        blank={{ value: "", name: `Default: ${shared ? (models.find((m) => m.value === shared)?.name ?? shared) : "the agent's own"}` }}
-        saved={form.agent === savedAgent ? savedModel : ""}
-        listed={lists.models}
-        options={models}
-        none={`aoe has no list of models for ${plainAgent}.`}
-        later={
-          lists.models === "unasked"
-            ? `aoe could not ask ${plainAgent} for its models. Open this list again in a few minutes.`
-            : `aoe has no models for ${plainAgent} yet: it learns them when ${plainAgent} first runs in the structured view.`
-        }
-        free={`The model's name as ${plainAgent} takes it`}
+        more={offered.unlisted && <span className="text-status-warning">{offered.unlisted}</span>}
       />
       <Row
         label={confirm ? "Change the orchestrator session?" : "Orchestrator session changes"}

@@ -64,6 +64,7 @@ RECOVER = "Your last turn failed (an API error). Run {events} and {state}, then 
 MODE_HINT = ("aoe did not put the session in auto mode: open it in aoe and set its mode to auto, "
              "or turn off the ACP view in the orchestrator's session settings")
 SETTINGS_PAGE = "on the plugin's settings page in aoe"
+IN_SETUP = "remove the desk and add it again with another agent"  # its page has the Agent field once it is set up
 LOGS_HINT = "run aoe logs -n 50 on the computer that runs aoe to see why"
 # aoe's own errors of a failed `aoe add`, each as (its line, the desk's words, what to do). None of what aoe printed is kept or shown: it
 # quotes the on_create hook and its output, which can hold a token, and aoe shows that on its own computer only
@@ -467,6 +468,12 @@ def create_error(out, err):
     return next(((why, hint) for line, why, hint in CREATE_ERRORS if re.search(line, said, re.I)), (CREATE_FAILED, LOGS_HINT))
 
 
+def other_agent(hint, how):
+    """What to do about a failed create, where the agent was chosen for that one desk."""
+    there = f"choose another {SETTINGS_PAGE}"
+    return hint.replace(there, how) if there in hint else f"{hint}, or {how}"
+
+
 def create_errors():
     """Each (why, what to do) that create_error can give."""
     return [*((why, hint) for _, why, hint in CREATE_ERRORS), (CREATE_FAILED, LOGS_HINT)]
@@ -719,6 +726,8 @@ class Orchestrator:
     def create_hint(self, hint):
         """What to do about a failed create, and when this desk sets its own agent or model, to look there."""
         own = self.overrides() or {}
+        if own and not self.cfg["desk_instructions"].strip():
+            return other_agent(hint, IN_SETUP)
         if "agent" in own and SETTINGS_PAGE in hint:  # the agent that failed is this desk's own
             return hint.replace(SETTINGS_PAGE, "in the Agent field on this desk's page")
         names = " and ".join(fld.capitalize() for fld in ("agent", "model") if fld in own)

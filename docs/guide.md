@@ -26,14 +26,15 @@ or post anything only after your answer. You change those lines like any other.
 
 **Choosing desks.** A new install starts nothing: the *Desks* page asks which desks you want. Tick
 the Build desk, the Review desk or both and start them, or design your own. While every desk is still to be set up, **All**
-has a card for each, with how many questions its orchestrator asks. There is no limit on the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
+has a card for each, with how many questions its orchestrator asks. **Agent**, above the button, is what their orchestrators run on: the agent
+and its model, from the lists of the agents installed here. Left alone, a desk follows the global setting. There is no limit on the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
 
 **Build your own.** Say what the desk is called and what it does for you, and choose an icon if you like. Which
 repositories it works in is the first thing its orchestrator asks you, with your aoe projects to choose from. A *Desk
-designer* session (in the sidebar group *Desks*, run with the orchestrator session settings) drafts its stages, what
+designer* session (in the sidebar group *Desks*, run on the **Agent** chosen in the form, as the desk's orchestrator is after it) drafts its stages, what
 its sessions are told, its orchestrator's rules and the questions it asks you first. Read the draft on the page or in
 the terminal, then start the desk, ask for a change, start over or drop it. Nothing runs from a draft before you
-approve it. **Change this desk**, on the page of a desk of your own (also while it is off), drafts a change the same way and keeps its cards, instructions and
+approve it. **Change this desk**, on the page of a desk of your own (also while it is off), drafts a change the same way, on the desk's own agent, and keeps its cards, instructions and
 history. The Build and Review desks have none: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and

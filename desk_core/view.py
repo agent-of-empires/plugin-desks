@@ -101,7 +101,7 @@ def view(host, params):
         more = {"cards": [mark(r) for r in rows], **({"hold": {"at": press["by"], "ms": press["ms"]}} if press and "ms" in press else {})}
     elif p.get("desk") == MANAGE:
         page, more = f"{slots.PAGE}?link={MANAGE}", {"cards": list(host.templates)} if places.first(host) else {}  # what can be ticked
-        sections = places.design(host, key.removeprefix("design.")) if key.startswith("design.") else places.manage(host)
+        sections = places.design(host, key.removeprefix("design.")) if key.startswith("design.") else places.manage(host, p.get("agent"), bool(p.get("models")), bool(p.get("form")))
     elif key == DESK and p.get("desk") in host.registry:
         did = p["desk"]
         page = f"{slots.PAGE}?link={did}"
@@ -143,7 +143,8 @@ def named(it):
 def typed(p):
     """What a form in the terminal sends, as the page's form does: words become a desk to design."""
     if p["method"] == "desk.add" and "name" in p:
-        return {"method": "desk.add", "desk": p["desk"], "starters": [], "forms": [{k: p.get(k) for k in ("name", "purpose", "icon")}]}
+        return {"method": "desk.add", "desk": p["desk"], "starters": [], "forms": [{k: p.get(k) for k in ("name", "purpose", "icon")}],
+                **{k: p.get(k) for k in ("agent", "model")}}
     return p
 
 

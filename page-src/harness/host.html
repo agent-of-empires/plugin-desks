@@ -526,7 +526,7 @@ function onRequest({ data: m }) {
         if (H.openDelay) setTimeout(apply, H.openDelay);
         else apply();
       }
-      if (/^(desk\.(add|remove|restore)|design\..*)$/.test(m.params.method)) changeDesks(m.params.method, m.params.params);
+      if (/^(desk\.(add|remove|restore)|design\..*)$/.test(m.params.method)) setTimeout(() => changeDesks(m.params.method, m.params.params), H.changeDelay || 0);
       if (m.params.method === "notify.set" && p) {
         p.ctx.notify = m.params.params.on;
         p.ctx.rev += 1;
@@ -622,8 +622,8 @@ function onRequest({ data: m }) {
         const models = { claude: [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]], pi: [["aoe-free", "aoe free"], ["aoe-large", "aoe large"]] };
         return reply(m.id, {
           agents: [{ id: "claude" }, { id: "codex" }, { id: "gemini", deprecated: true }, { id: "pi" }, { id: "claude-review", custom: true }],
-          models: (models[q.agent === "claude-review" ? "claude" : q.agent] || []).map(([id, name]) => ({ id, name })),
-          gone: {}, reading: false, ...c,
+          models: (models[q.agent === "claude-review" || !q.agent ? "claude" : q.agent] || []).map(([id, name]) => ({ id, name })),
+          gone: {}, reading: false, ...(q.choices === "manage" ? { base: { agent: "claude", model: "" } } : {}), ...c,
         });
       }
       if (q.label) return reply(m.id, { rows: labelled()[q.label] || [] });

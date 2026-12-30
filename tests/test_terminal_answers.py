@@ -623,6 +623,16 @@ class Places(unittest.TestCase):
         self.assertRegex("\n".join(self.draw()), r"Agent +pi")
         self.assertEqual({k: v for k, v in self.save().items() if k in ("base", "agent")}, {"base": {"agent": "omp"}, "agent": "pi"})
 
+    def test_an_add_takes_the_agent_and_its_model_along_or_leaves_both(self):
+        self.settings()
+        do, fields = {**self.do, "method": "desk.add"}, {"agent": "pi", "model": "aoe-free"}
+        for meanwhile, left in (({}, {}), ({"model": "fast"}, {"agent": "pi", "model": "fast"}), ({"agent": "omp", "model": ""}, {"agent": "omp", "model": ""})):
+            with self.subTest(meanwhile):
+                draft = self.app.draft(do)
+                draft.fields = {**fields, "name": "Release desk", **meanwhile}
+                self.app.sent({**do, "fields": {**do["fields"], "name": "name"}}, {"method": "desk.add", "desk": "manage", **fields, "name": "Release desk"}, "")
+                self.assertEqual(draft.fields, left)
+
     def test_models_are_searched_and_one_outside_the_list_is_typed(self):
         self.settings(models=("aoe-free", "big"))
         self.click("Search models")
