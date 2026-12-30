@@ -1139,6 +1139,7 @@ class Worker:
         data = self.store.data
         data["instructions"] = text
         self.cfg["desk_instructions"] = text
+        self.host.dreams.forget(self)
         if not old.strip():
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))

@@ -432,6 +432,10 @@ what changes. Approve or discard it; nothing changes without your yes, and the H
 notification of its own. Most nights bring no suggestion, and that is fine. The desk and its sessions work on through the night as before.
 A desk that is outside its working hours at 4:00 is asked when they begin, and its orchestrator has up to three hours to answer.
 
+**Choose what it looks at.** By default that is your answers. To have it look at the reviews on your own pull requests too, tell the desk with *Ask*,
+for example: "In dream mode, also read the reviews on my pull requests." It is a line in the desk's instructions, so it comes as a card first, for each desk alone, and
+taking the line out ends it. Dream mode can look at nothing else yet, and the desk says so when you ask for more.
+
 - **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. What you answer
   from the update on counts, so the first look back comes in the first night with enough of it. The first card says what dream mode is.
 - **Every agent.** The question goes to the desk's own orchestrator, whatever agent it runs on, a custom one and a start command of your own
@@ -452,6 +456,14 @@ A desk that is outside its working hours at 4:00 is asked when they begin, and i
   cards and without a quote. Above 200 lines, every change has to make them shorter.
 - **The orchestrator judges its own work.** So the desk checks every suggestion itself: your words have to be yours, and the change small.
 - **What it can't judge** is what a line means. A new line may loosen a rule somewhere else: that is what your Approve is for.
+- **Reviews on your pull requests,** when a desk has that line. A night is about your answers or about reviews, never both; when there is something of each, they take turns.
+  - It needs comments on two of your own pull requests that this desk follows, at least one of them new, and an answer from you in the last two days. A comment
+    counts for seven days, and one that led to a suggestion is not used again. After your yes, a pull request comes in with its next comment.
+  - Only people GitHub calls an owner, a member or a collaborator of the repository count. That does not prove that they may write to it. Bots and your own comments don't count.
+  - Such a suggestion can only add lines, at most three, in a section of its own, *From reviews*, which says that every other section wins. The card shows each
+    comment as the desk noted it, with its author, a link and the date. Long ones are shortened after 300 characters, and @ signs are left out.
+  - The desk keeps up to 60 comments for it in its own file. They go when you take the line out or switch dream mode off.
+  - Above 200 lines of instructions there is none.
 - **Five suggestions in a row without a yes,** over at least two weeks, and it stops suggesting for that desk and asks whether to stay on.
   Discarded ones count, and those left unanswered. Nights without a suggestion do not.
 
