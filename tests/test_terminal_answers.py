@@ -319,7 +319,11 @@ class Answer(unittest.TestCase):
         self.type("\x13")
         self.type("y")
         self.assertEqual(self.sent(), {"method": "ask", "desk": "build", "text": "Next?"})
-        self.app.sending = None
+        ask = {"act": "ask", "desk": "build"}
+        self.app.sent({**ask, "hint": ""}, {"method": "ask", "text": "Next?"}, "")
+        self.assertEqual(self.app.note, "")  # its row in the list shows it
+        self.app.sent({**ask, "hint": "The desk is paused."}, {"method": "ask", "text": "Next?"}, "")
+        self.assertEqual(self.app.note, "The desk is paused.")
         self.app.left.cur = next(i for i, x in enumerate(self.app.left.lines) if x["text"].startswith("Build orch"))
         self.draw()
         self.type("a")
@@ -960,7 +964,7 @@ class Real(contract.Started):
         self.click("Ask the Build orchestrator")
         self.keys("What is next?\x13")
         self.shows("Send this?")
-        self.yes("Sent.")
+        self.yes("You asked · ")
         asked = [e for e in self.cmd("events")["events"] if e["type"] == "question"]
         self.assertEqual([e["text"] for e in asked], ["How far?", "What is next?"])
 

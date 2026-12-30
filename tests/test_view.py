@@ -402,7 +402,7 @@ class Act(Shown):
     def test_each_desk_that_is_set_up_can_be_asked(self):
         (s,) = [x for x in self.view()["sections"] if x["title"] == "Orchestrators"]
         asks = [r["open"] for r in s["rows"] if r["open"].get("act") == "ask"]
-        self.assertEqual([a["desk"] for a in asks if a["desk"] == "build"], ["build"])
+        self.assertEqual([a["hint"] for a in asks if a["desk"] == "build"], [""])
         self.w.handle("desk.pause", {"paused": True, "origin": "dashboard"})
         (s,) = [x for x in self.view()["sections"] if x["title"] == "Orchestrators"]
         self.assertIn("paused: your question waits", next(r["open"]["hint"] for r in s["rows"] if r["open"].get("desk") == "build"))

@@ -191,7 +191,8 @@ class App:
             self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
-            self.note = f"Sent. {clean(do.get('hint'))}"
+            # a question to a desk is a row of its own in the list: only what it waits for is said
+            self.note = ("Sent. " if do.get("key") else "") + clean(do.get("hint"))
         elif params["method"] == "answer" and "cards" in params:
             draft.gave[params["by"]] = params.get("text", "")
             if not note and draft.reply == params.get("text"):  # a note names cards it did not reach: the words stay for them

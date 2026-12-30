@@ -326,8 +326,8 @@ def asking(host, w):
     """To ask a desk's orchestrator, once the desk is set up."""
     title = w.desk.orch_title
     if not w.setting_up():
-        return {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX, "hint": " ".join(
-            ["The answer comes back as a card on this desk.", *filter(None, [WAITS.get(host.desk_row(w.desk.id).get("state"))])])}}
+        return {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX,
+                                                                "hint": WAITS.get(host.desk_row(w.desk.id).get("state"), "")}}
 
 
 # one card ------------------------------------------------------------------------------------

@@ -606,6 +606,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         await question({ text, ...(attached.length ? { files: attached } : {}) }, desk);
         askedWith(box, attached, desk, text);
         said(done, "Sent");
+        void follow(k, () => askListed(state, desk), 5000); // its row is the sign that it was sent
         // on All with no card beside it until the question's row is there, which is all else that shows it
         const end = () => (state.desk === ALL && !askListed(state, desk) ? void setTimeout(end, 1000) : said(done, null));
         setTimeout(end, 10_000);
