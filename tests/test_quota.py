@@ -5,7 +5,7 @@ import time
 from unittest import mock
 
 from desk_core import view, watch
-from desk_core.config import QUOTA_FLOOR
+from desk_core.config import QUOTA_FLOOR, QUOTA_LAST
 from desk_core.gh import Gh, LimitError
 from tests.base import Case
 from tests.helpers import by_terminal
@@ -147,7 +147,7 @@ class Shown(Designs):
                                                                        for p in ({}, {"desk": "build", "key": "desk"})))
         gone = (None, False, False)
         self.assertEqual(shown(), gone)
-        gh.rate = {"remaining": QUOTA_FLOOR - 1, "reset": now + 600}
+        gh.rate = {"remaining": QUOTA_LAST - 1, "reset": now + 600}
         self.assertEqual(shown(), ({"until": at(600)}, True, True))
         self.assertIn("Not reading pull requests until", json.dumps(view.view(self.host, {"tab": "notes"})["sections"]))
         gh.rate, gh.refused = {}, {"core": {"at": now, "until": now + 3000}}
@@ -158,7 +158,7 @@ class Shown(Designs):
         self.assertEqual(shown(), gone)
 
     def test_the_terminal_says_so_too_while_all_desks_are_set_up_and_on_one_that_is_off_or_held(self):
-        self.gh.rate = {"remaining": QUOTA_FLOOR - 1, "reset": time.time() + 600}
+        self.gh.rate = {"remaining": QUOTA_LAST - 1, "reset": time.time() + 600}
         rows = lambda **p: [r for s in view.view(self.host, p)["sections"] for r in s["rows"]]
         said = lambda rows: [r for r in rows if "Not reading pull requests until" in r["text"]]
         for w in self.host.workers.values():

@@ -450,17 +450,10 @@ class Watch(Watched):
         self.poll()
         self.assertFalse(self.item()["card"].get("outdated"))
 
-    def test_the_quota_floor_and_pause_stop_the_reads_and_a_low_quota_reads_less_often(self):
-        self.gh.rate = {"remaining": 100, "reset": 4e9}
+    def test_the_last_requests_and_pause_stop_the_reads(self):
+        self.gh.rate = {"remaining": 299, "reset": 4e9}
         self.poll()
         self.assertEqual(self.gh.reads, [])
-        self.gh.rate = {"remaining": 2000, "reset": 4e9}  # under twice the floor: every 10 minutes
-        self.poll()
-        self.gh.reads.clear()
-        self.poll()
-        self.assertEqual(self.gh.reads, [])
-        self.poll()
-        self.assertTrue(self.gh.reads)
         self.gh.rate = {}
         self.w.store.data["paused"] = "2026-12-14T00:00:00Z"
         self.gh.reads.clear()
@@ -1183,11 +1176,14 @@ class OnChecks(Watched):
     def test_near_the_limit_or_after_a_failed_look_the_usual_pace_is_kept(self):
         self.poll()
         self.wait()
-        for name, change in (("requests", {"rate": {"remaining": 1400, "limit": 5000, "reset": 1e9}}), ("points", {"points": {"remaining": 1400, "limit": 5000, "reset": 1e9}}),
+        for name, change in (("requests", {"rate": {"remaining": 299, "limit": 5000, "reset": 1e9}}), ("points", {"points": {"remaining": 1400, "limit": 5000, "reset": 1e9}}),
                              ("a refusal", {"refused": {"graphql": {"at": 0, "until": 1e9}}})):
             with self.subTest(name), mock.patch.multiple(self.gh, **change):
                 self.look()
                 self.assertEqual(self.asked, 0)
+        with mock.patch.object(self.gh, "rate", {"remaining": 1400, "limit": 5000, "reset": 1e9}):  # it costs none of these
+            self.look()
+            self.assertEqual(self.asked, 1)
         self.gh.fail = {"graphql"}
         self.assertEqual([(self.look(), self.asked)[1] for _ in range(6)], [1, 0, 0, 0, 0, 1])
 

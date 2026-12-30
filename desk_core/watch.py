@@ -11,6 +11,7 @@ import re
 import time
 
 from . import picture
+from .config import QUOTA_FLOOR, QUOTA_LAST
 from .gh import FAST_OVER, GhError, LimitError, short_reason
 from .prs import MEMBERS, MERGES, WHOLE_EVERY, is_bot, pages, paths
 from .times import iso, ts
@@ -20,7 +21,6 @@ CHECKS_EVERY = 55  # of its checks while its item waits on them: at every second
 CHECKS_MOST = 10  # PRs in one such query: GitHub took 6 s for 12, and ends a request after 10
 CLOSED_EVERY = 15 * 60  # of a closed PR: mostly a 304, which costs no quota
 WATCH_PER_TICK = 6  # PRs read in one tick at most, the longest unread first
-SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
 TEXT_MAX = 200
 NAMES_MAX = 1000  # characters of the names of checks
@@ -59,27 +59,33 @@ def on_checks(it):
     return (it.get("waits") or {}).get("on") == "checks"
 
 
-def due(w, st, now, part=1):
-    """Whether a PR is read now: not merged, and WATCH_EVERY (CLOSED_EVERY for a closed one, which may be opened
-    again; twice that while the quota is under twice its floor), or a `part` of it, since its last read."""
-    if st.get("state") == "merged":
-        return False
-    every = (CLOSED_EVERY if st.get("state") == "closed" else WATCH_EVERY) * (SLOW_FACTOR if low(w, SLOW_FACTOR) else 1)
-    return not 0 <= now - (st.get("t") or 0) < every / part
+def carded(it):
+    """Whether somebody waits for the item now: it has an open card, or an answer that is being carried out."""
+    return bool(it.get("card") or it.get("answer"))
 
 
-def low(w, factor=1):
-    """Until when (epoch) the desk reads nothing and starts no session, or 0: the quota is under its floor (times
-    `factor`), or GitHub refused a request for its limit."""
-    from .config import QUOTA_FLOOR
+def reads(w, it, st):
+    """Whether one of the item's PRs is read at what is left of GitHub's requests: a merged one never, and when they run short only those of
+    an item with an open card. What waits is read later, whole."""
+    return st.get("state") != "merged" and not low(w, QUOTA_LAST) and (carded(it) or not low(w))
+
+
+def due(w, it, st, now, part=1):
+    """Whether a PR is read now: WATCH_EVERY (CLOSED_EVERY for a closed one, which may be opened again), or a `part` of it, since its last read."""
+    return reads(w, it, st) and not 0 <= now - (st.get("t") or 0) < (CLOSED_EVERY if st.get("state") == "closed" else WATCH_EVERY) / part
+
+
+def low(w, floor=QUOTA_FLOOR):
+    """Until when (epoch) fewer than `floor` requests are left, or GitHub refuses them for its limit; else 0. Under QUOTA_FLOOR no session
+    starts and few PRs are read (reads), under QUOTA_LAST none."""
     now, r, no = time.time(), w.gh.rate, w.gh.refused.get("core") or {}
-    until = max(r.get("reset", 0) if r.get("remaining", QUOTA_FLOOR * factor) < QUOTA_FLOOR * factor else 0, no.get("until", 0))
+    until = max(r.get("reset", 0) if r.get("remaining", floor) < floor else 0, no.get("until", 0))
     return until if until > now else 0
 
 
 def reads_wait(w):
     """For the page: {until, used?} while PRs wait for the quota. Not for a wait so short that no read is late."""
-    until, no, now = low(w), w.gh.refused.get("core") or {}, time.time()
+    until, no, now = low(w, QUOTA_LAST), w.gh.refused.get("core") or {}, time.time()
     refused = no.get("until", 0) > now
     if not until or (refused and until == no["until"] and until - no["at"] < WATCH_EVERY):
         return None
@@ -115,13 +121,13 @@ def tick(host):
     """Read the PRs that are due, the longest unread first, while the desks run and the quota allows: each once, for all the desks
     that follow it."""
     host.prs.keep(followed(host, paused=True))
-    if not host.workers or low(host):
+    if not host.workers or low(host, QUOTA_LAST):
         return
     now, rows = time.time(), {}
     for k, on in followed(host).items():
         reads = [(x, watch_of(x[1], *x[2:])) for x in on]
-        if any(due(host, st, now) for _, st in reads):  # those half due go along, so that all desks get into one rhythm
-            rows[k] = [(x, st) for x, st in reads if due(host, st, now, 2)]
+        if any(due(x[0], x[1], st, now) for x, st in reads):  # those half due go along, so that all desks get into one rhythm
+            rows[k] = [(x, st) for x, st in reads if due(x[0], x[1], st, now, 2)]
     running = sum(not w.paused() for w in host.workers.values())
     first = sorted(rows, key=lambda k: min(st.get("t") or 0 for _, st in rows[k]))[:WATCH_PER_TICK * running]
     for i in range(0, len(first), CHECKS_MOST):
@@ -134,9 +140,10 @@ def tick(host):
 
 def read_round(host, prs):
     """One query for these PRs' checks, then each PR for each of its desks; GitHub is asked for it once."""
-    if low(host):
-        return
     began, want = time.time(), {}
+    prs = [on for on in prs if any(reads(x[0], x[1], st) for x, st in on)]
+    if not prs:
+        return
     for on in prs:  # what reviewers said is followed on the maintainer's own PRs
         want[on[0][0][2:]] = any(st.get("mine") is not False or st.get("me") != (x[0].maintainer or "").lower() for x, st in on)
     pics, why = picture.read(host.gh, list(want), {k for k, ours in want.items() if ours})
@@ -144,10 +151,8 @@ def read_round(host, prs):
         host.prs.note(*k, pic, began)
     since = time.time()  # what is read of a PR must be younger than its `updated` there, or a comment in between is missed
     for on in prs:
-        for (w, it, repo, n), _ in on:
-            if low(host):
-                return
-            if host.workers.get(w.desk.id) is w and live(w, it, repo, n):
+        for (w, it, repo, n), st in on:  # each read may find that fewer are left
+            if reads(w, it, st) and host.workers.get(w.desk.id) is w and live(w, it, repo, n):
                 safely(w, it, repo, n, pics.get(on[0][0][2:]), why, since)
 
 
@@ -367,10 +372,9 @@ def look_at_checks(host):
 
 
 def near(w):
-    """Whether the desk reads nothing now (low), or GraphQL's own count comes near its end or was refused."""
-    from .config import QUOTA_FLOOR
+    """Whether nothing is read now, or GraphQL's own count comes near its end or was refused. The look costs none of the REST requests."""
     now, p, no = time.time(), w.gh.points, w.gh.refused.get("graphql") or {}
-    return bool(low(w)) or no.get("until", 0) > now or (p.get("reset", 0) > now and p["remaining"] < QUOTA_FLOOR)
+    return bool(low(w, QUOTA_LAST)) or no.get("until", 0) > now or (p.get("reset", 0) > now and p["remaining"] < QUOTA_FLOOR)
 
 
 def tell(w, it, repo, n, st, new):

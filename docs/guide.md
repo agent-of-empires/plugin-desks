@@ -638,8 +638,8 @@ readable by you alone and deleted when their item ends.
 - **Sessions**: the desk sets no limit on how many run at once. A number in the desk instructions is the orchestrator's to
   keep to; nothing enforces it. For the structured view, aoe has its own setting, *Most Agents running at once*.
 - **Disk and quota**: no desk starts a work session below 40 GB free on aoe's volume or while fewer than
-  1,500 GitHub requests are left. Below that, and after GitHub refuses a request for its limit, the desk reads no
-  pull requests either: a line at the top of the page and of the terminal view says until when, and goes by itself.
+  1,500 GitHub requests are left. Below that, the desk reads only the pull requests that have an open card, and with fewer than
+  300 left, or after GitHub refuses a request for its limit, none: a line at the top of the page and of the terminal view says until when, and goes by itself.
   When something else on your account uses about 50 requests a minute or more, the orchestrator gets one warning.
 - **The sandboxes' own disk**: on a Mac, Docker and Podman keep containers in a virtual machine whose disk fills
   up while the Mac still has room. No desk starts a sandboxed work session below 15 GB free there. The desk

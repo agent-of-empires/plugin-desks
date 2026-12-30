@@ -149,13 +149,16 @@ with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refr
 sync); a session in a project's own checkout, or one the desk knows nothing of, never gets it.
 
 **The GitHub watch.** (`desk_core.watch`) On each tick the host reads the PRs of every desk's live items
-(their `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
-floor, none below the floor or for a paused desk, at most 6 PRs a tick for each running desk, the longest unread first. **A PR is read once for all the desks that follow it**
+(their `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, none for a paused desk, at most 6 PRs a tick for each running desk, the longest unread first. **A PR is read once for all the desks that follow it**
 (`desk_core.prs`): what GitHub sent stays in a row for each PR, in memory and in `.prs/<owner>~<name>~<number>.json` in the data folder, slimmed to the fields a desk uses, with GitHub's tags.
 What is new to a desk is told from its own store as ever, so a row that is lost, damaged or of another version costs one more read (4 requests) and no news, and a version before
 the rows goes on from the same stores. A row goes when no live item follows its PR.
-The folder and its files are the owner's alone; a row over 4 MB, or over 64 MB with the others, has no file and is read again after a restart. One
-read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
+The folder and its files are the owner's alone; a row over 4 MB, or over 64 MB with the others, has no file and is read again after a restart.
+
+**When requests run short** (`watch.reads`) what waits is read later, whole, and raises its event then. Under 1,500 REST requests left in the hour (`QUOTA_FLOOR`, where no session starts either) only the PRs of items with an open card
+or an answer being carried out are read, and what an orchestrator asks for with `"fresh"`; `<prefix>.state` has `github.onlyCards` until when. Under 300 (`QUOTA_LAST`) and after a refusal nothing is.
+
+One read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
 nothing changed costs no quota. While the PR's `updatedAt`, which the GraphQL query below reads, stands, these requests are not
 made, but once an hour. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
 reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
@@ -183,7 +186,7 @@ is archived, trashed or forgotten, GitHub answers that there is no such PR (404)
 **While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and
 one query a tick, so at most 120 points an hour, and none without such an item. The result comes at once, also one that was there before the wait began, and so do a merge, a close, a conflict and leaving the merge queue. The
 entry has what is needed to go on, the names of checks under `untrusted`: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.
-Under 1,500 GraphQL points, after a refusal or a failed look the usual 5 minutes hold; under the floor of the REST quota nothing is read at all.
+It costs none of the REST requests, so it goes on while they run short, until the last 300. Under 1,500 GraphQL points, after a refusal or a failed look the usual pace holds.
 
 A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones

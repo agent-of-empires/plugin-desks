@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from . import attachments, card as cards
 from . import changes, dream, due, fields, media, prs, rules, sandbox_disk, watch
 from . import folder as folders
-from .config import REPO_RE, plain_folder
+from .config import QUOTA_LAST, REPO_RE, plain_folder
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
 from .state import session_state
@@ -207,7 +207,7 @@ def state(w, p):
         "items": items, **({"more": more} if more else {}), **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
-        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None, **({"readsWait": wait} if (wait := watch.reads_wait(w)) else {})},
+        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None, **({"readsWait": wait} if (wait := watch.reads_wait(w)) else {"onlyCards": watch.iso_at(until)} if (until := watch.low(w)) else {})},
         "pending": len(o["events"]) + len(o["notes"]),
     }
     if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
@@ -240,7 +240,8 @@ def pr(w, p):
     table.use(repo, n)
     old, why = any(a is None or a > prs.FRESH for a in table.age(repo, n).values()), ""
     if old or p.get("fresh"):
-        until = watch.low(w)
+        asked = p.get("fresh") or any(watch.carded(x[1]) for x in watch.followed(w.host).get((repo.lower(), n), ()))
+        until = watch.low(w, QUOTA_LAST) if asked else watch.low(w)
         why = f"GitHub's requests run short until {watch.iso_at(until)}" if until else table.read(repo, n, every=bool(p.get("fresh")))
     age = table.age(repo, n)
     if (why and p.get("fresh")) or not table.has(repo, n) or age["checks"] is None:

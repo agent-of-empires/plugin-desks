@@ -194,6 +194,48 @@ class Desks(Two):
         self.read()
         self.assertEqual(list((self.root / ".prs").iterdir()), [])
 
+    def test_when_requests_run_short_only_cards_are_read_and_nothing_is_lost(self):
+        """w1 has a card, w2 an answer that is carried out, w3 neither."""
+        w = self.host.workers["build"]
+        w.store.data["items"].clear()
+        self.host.workers["review"].store.data["items"].clear()
+        for i, n in enumerate((31, 32, 33), 1):
+            self.gh.routes[f"{P}/pulls/{n}"] = {**pr(), "user": {"login": "alice"}}
+            w.store.data["items"][f"w{i}"] = {"key": f"w{i}", "state": "active", "repo": REPO, "pr": n}
+        items = w.store.data["items"]
+        items["w1"]["card"], items["w2"]["answer"] = {"n": 1}, {"n": 1}
+        self.read()
+        said, came = 0, []
+        for left, rounds, want in ((1500, 2, [3, 3]), (1499, 7, [2] * 7), (299, 2, [0, 0]), (5000, 1, [3])):
+            self.gh.rate = {"remaining": left, "limit": 5000, "reset": 4e9}
+            self.assertEqual(commands.state(w, {})["github"].get("onlyCards"), watch.iso_at(4e9) if left == 1499 else None)
+            got = []
+            for _ in range(rounds):
+                said += 1
+                for n in (31, 32, 33):
+                    self.gh.routes.setdefault(f"{P}/issues/{n}/comments?per_page=100", []).append(comment(said, "dave", f"{n}:{said}"))
+                came += [text for _, text in self.read()["build"]]
+                got.append(len({p for p, _ in self.gh.reads if "/issues/" in p}))
+            self.assertEqual(got, want, left)
+        self.assertEqual(sorted(came), sorted(f"{n}:{k}" for n in (31, 32, 33) for k in range(1, said + 1)))
+
+    def test_a_round_stops_where_the_requests_run_short_in_it(self):
+        items = self.host.workers["build"].store.data["items"]
+        for n in range(20, 32):
+            items[f"q{n}"] = {"key": f"q{n}", "state": "active", "repo": REPO, "pr": n, **({"card": {"n": 1}} if n == 24 else {})}
+        for left, want in ((1499, {20, 24}), (299, {20})):
+            self.host.prs.rows.clear()
+            for it in items.values():
+                it.pop("watch", None)
+            self.item("build")["state"] = self.item("review")["state"] = "done"
+            self.gh.rate = {}
+            get = self.gh.get_cached
+            before = self.gh.queries
+            with mock.patch.object(self.gh, "get_cached", side_effect=lambda *a: (get(*a), setattr(self.gh, "rate", {"remaining": left, "reset": 4e9}))[0]):
+                self.read()
+            self.assertEqual({int(p.split("/")[4].split("?")[0]) for p, _ in self.gh.reads}, want)
+            self.assertEqual(self.gh.queries - before, 1)  # no second ten
+
 
 class Asked(Two):
     """{P}.pr: one PR as the desks have it."""
@@ -267,6 +309,8 @@ class Asked(Two):
                 self.read()
                 out = self.ask()
                 self.assertEqual((out["state"], out["texts"][-1]["untrusted"]["text"]), (name, name))
+        self.read(86400)
+        self.assertEqual(self.asked, [])  # a merged one is not read again
 
     def test_a_comment_that_comes_while_the_watch_waits_for_github_is_told_next(self):
         self.read()
@@ -377,6 +421,10 @@ class Asked(Two):
         self.assertIn("HTTP 502. Use gh", self.ask(repo=REPO, pr=12, fresh=True)["error"])
         self.gh.fail, self.gh.rate = set(), {"remaining": 1400, "limit": 5000, "reset": self.clock + 600}
         self.assertIn("run short until 1970-", self.ask(90)["notReadAnew"])
+        self.assertEqual(self.ask(repo=REPO, pr=12, fresh=True)["ageSeconds"], {"checks": 0, "texts": 0})  # a person asks for it
+        with mock.patch.dict(self.item("review"), card={"n": 1}):  # or waits for it, on any desk
+            self.assertNotIn("notReadAnew", self.ask(90))
+        self.gh.rate["remaining"] = 299
         self.assertIn("run short until 1970-", self.ask(repo=REPO, pr=12, fresh=True)["error"])
         for p, why in (({"pr": 12}, "owner/repo"), ({"repo": "../x", "pr": 1}, "owner/repo"), ({"repo": "acme/..", "pr": 1}, "owner/repo"), ({"key": "w99"}, "no item"), ({"repo": "carol_acme/x", "pr": 1}, "can't say"), ({"repo": REPO}, "send"),
                        ({"repo": REPO, "pr": 12, "texts": []}, "ids"), ({"repo": REPO, "pr": 12, "before": "i99"}, "no text")):
