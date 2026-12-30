@@ -22,7 +22,6 @@ HOUR, END = 4, 7  # the local hours between which it may run
 ANSWERS = 5  # fewer cards answered since the last dream, and there is nothing to learn from
 AWAY, BACK = timedelta(days=2), timedelta(days=7)  # nobody answered for so long: no dream; how far back one looks
 TRIAL, ROW = timedelta(days=14), 5  # so many suggestions in a row without a yes, over so long: it stops and asks
-NOTICED = timedelta(days=7)  # so long the page still says that the desk will dream, once the maintainer answered a card beside it
 PRUNE = 7  # every so many dreams, one that may only make the text shorter
 DAY_MAX = 12 * 1024  # bytes of their words and choices in one question
 LINES, ADDED = 10, 1200  # a change adds and removes at most so many lines, and adds so many characters
@@ -250,13 +249,8 @@ def body(s, first):
 
 MINUS = "Look at each line with a minus below: it may be what keeps the desk from doing something without you."
 PRESSED = "This comes only from buttons you pressed. The new line may let the desk do something without you."
-COST = "It costs about one more turn of the orchestrator a night."
-WHEN = f"between {HOUR}:00 and {END}:00, if your computer is awake, each desk's orchestrator looks back at your answers and may suggest one change"
-SWITCH = "Switch it off with *Dream mode* on the plugin's settings page in aoe."
-FIRST = f"What dream mode is: {WHEN} like this. {COST} {SWITCH}"
-# the page's line before the first one (DreamNotice.tsx)
-NOTICE = ("Dream mode is on.", f"{WHEN[0].upper()}{WHEN[1:]} to its instructions, on a card. "
-          f"Nothing changes without your yes. {COST} {SWITCH.replace('*', '')}")
+FIRST = (f"What dream mode is: between {HOUR}:00 and {END}:00, if your computer is awake, each desk's orchestrator looks back at your answers and may "
+         "suggest one change like this. It costs about one more turn of the orchestrator a night. Switch it off with *Dream mode* on the plugin's settings page in aoe.")
 
 
 # when ----------------------------------------------------------------------------------------------
@@ -279,7 +273,7 @@ class Dreams:
 
     @staticmethod
     def due(d, now):
-        """Whether the desk was not looked at this night, also after a flight west. The first look only starts the notice, at any hour."""
+        """Whether the desk was not looked at this night, also after a flight west. The first look may be at any hour."""
         return (HOUR <= now.astimezone().hour < END or not d.get("since")) and not night(now) <= str(d.get("night") or "") <= night(now + timedelta(days=1))
 
     def tick(self):
@@ -303,25 +297,23 @@ class Dreams:
                 w.save()
 
     def look(self, w, d, now):
-        """What this night brings the desk; True when there may be a question."""
-        if not d.get("since"):  # what is answered from now on counts: the page first says that desks dream
-            d.update(since=iso(now), told=iso(now), row=[])
+        """What this night brings the desk; True when there may be a question, or the one whether to stay on."""
+        if not d.get("since"):  # what is answered from now on counts
+            d.update(since=iso(now), row=[])
             return False
         got = answered(w, max(ts(d["since"]), now - BACK))
-        if d.get("told") and got:
-            d.setdefault("seen", iso(got[-1][0]))
         if len(got) < ANSWERS or got[0][0] < now - AWAY or d.get("stopped") or not kept(w.instructions())[0]:
             return False
         disk = w.disk()
         # the last two may change while the pane is read
         if (disk and disk["low"]) or not w.store.data["orch"]["session"] or w.orch_stopped() or w.paused() or w.proposal():
             return False
-        if len(d["row"]) >= ROW and ts(d["row"][0]) < now - TRIAL:
-            self.ask(w, d)
-            return False
         return True
 
     def start(self, w, d, now):
+        if len(d["row"]) >= ROW and ts(d["row"][0]) < now - TRIAL:
+            self.ask(w, d)
+            return
         prune, said = ((d.get("count") or 0) + 1) % PRUNE == 0, day(w, max(ts(d["since"]), now - BACK))
         if not said:
             return  # nothing to learn from yet: the day counts with the next one
@@ -361,12 +353,6 @@ class Dreams:
                  "items": [{"card": k, **({"wrote": own} if own else {}), **({"chose": choices} if choices else {}), "untrusted": {"title": title}}
                            for k, (title, own, choices) in a["said"].items()]}]
 
-    @staticmethod
-    def over(d):
-        """The question has its answer, and the page need not say any more that one will come."""
-        del d["asked"]
-        d.pop("told", None)
-
     def answer(self, w, p):
         """What the orchestrator answers to the open question, and the note it gets."""
         d = w.store.data["dream"]
@@ -386,10 +372,10 @@ class Dreams:
             a["slip"] = True
             return f"no card yet: {e}. Correct that and answer once more, with the same number"
         except Bad as e:
-            self.over(d)
+            del d["asked"]
             log(f"dream: nothing suggested: {e}")
             return f"no card: {e}. That was it for tonight, send no other"
-        self.over(d)
+        del d["asked"]
         if not s:
             log("dream: nothing to change")
             return "nothing to change, and that is fine"
@@ -417,15 +403,8 @@ class Dreams:
         elif button and c.get("rules"):
             d["no"] = [*(d.get("no") or []), {"title": c["dream"], "diff": mark(c["diff"])}][-KEPT:]
 
-    def notice(self):
-        """Whether the page says that desks will dream: until the first dream, or a week after the maintainer answered a card with
-        that on the page."""
-        now = self.now()
-        return any(d.get("told") and (not d.get("seen") or ts(d["seen"]) > now - NOTICED)
-                   for w in self.host.workers.values() for d in (w.store.data["dream"],))
-
     def switched(self, params):
-        """The switch was changed: off, no notice; on again, a desk that had stopped starts anew."""
+        """The switch was changed: every desk starts anew, also one that had stopped."""
         if SETTING not in (params.get("changed_keys") or []) or params.get("project_path"):
             return
         for w in self.host.workers.values():

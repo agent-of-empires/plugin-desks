@@ -416,8 +416,8 @@ once: `{type: "dream", do, items, discarded}`, with its rules in `do`. The orche
 counts once, for the open question, until the night ends; when only its form was wrong (`Slip`), it may answer once more. `checked` accepts the edits only when each quote stands in what the maintainer wrote
 or chose on that card and the change is small, leaves what `kept` names as it is, and adds nothing that looks like an address or a key. The card
 shows the whole sentence around a quote. Then `propose_rules` opens the card, with `dream` (its title), which `phone.py` is not told of.
-`desk.json` `dream` keeps `{since, night, told, seen, row, count, n, shown, stopped, no, asked}`: `since` is what the next dream starts from,
-`told` is there while the page says that dreams will come, `seen` is the first answer given beside that line, and `row` has when each suggestion since the last yes was made. `asked` is the open
+`desk.json` `dream` keeps `{since, night, row, count, n, shown, stopped, no, asked}`: `since` is what the next dream starts from
+(at first, the first look after the update), and `row` has when each suggestion since the last yes was made. `asked` is the open
 question with what to go back to (`was`): when the night ends without an answer or the instructions changed meanwhile, the same day waits for the next night.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as

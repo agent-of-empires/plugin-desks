@@ -151,9 +151,9 @@ def listed(host, by_time=False):
 
 
 def waits_on_github(host):
-    """The first line of places.reads_wait, and of places.dreams: the list cuts a long one, so it opens a desk, whose page has the reason too."""
+    """The first line of places.reads_wait: the list cuts a long one, so it opens a desk, whose page has the reason too."""
     did = next(iter(host.workers), None)
-    return [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in [*places.reads_wait(host), *places.dreams(host)]]
+    return [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host)]
 
 
 def jobs(w, row):

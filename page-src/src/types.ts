@@ -470,8 +470,6 @@ export interface DeskRow {
 export interface DeskList {
   /** the desks read no pull requests until then: GitHub's request limit is low, or reached (`used`) */
   readsWait?: { until: string; used?: boolean };
-  /** dream mode is on: said before its first night, in a line and what it means */
-  dreams?: [string, string];
   rows: DeskRow[];
   from: number;
   total: number;

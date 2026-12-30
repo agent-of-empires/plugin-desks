@@ -12,7 +12,6 @@ import { CardView, SessionGone } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
 import { OrchSaid } from "./components/OrchButton";
-import { DreamNotice } from "./components/DreamNotice";
 import { ReadsWait } from "./components/ReadsWait";
 import { HomeView } from "./components/Home";
 import { GroupView } from "./components/Labels";
@@ -344,7 +343,6 @@ export default function App({ store }: { store: DeskStore }) {
         <div className="h-2 flex-none" />
         <UndoStatus d={d} />
         <ReadsWait d={d} />
-        <DreamNotice d={d} />
         {!all && news}
         <div id="desk" className={clsx("flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0", arming && "pointer-events-none")}>
           {!desk ? (

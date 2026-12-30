@@ -23,7 +23,7 @@ from .choices import Choices
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
-from .dream import NOTICE, Dreams
+from .dream import Dreams
 from .fields import shown
 from .gh import Gh
 from .labels import SHOWN as LABELS_SHOWN, Labels
@@ -256,10 +256,9 @@ class Host:
     def dreaming(self, what, *args):
         """The same for the dreams."""
         try:
-            return getattr(self.dreams, what)(*args)
+            getattr(self.dreams, what)(*args)
         except Exception as e:
             log(f"dream: {what} failed: {type(e).__name__}: {e}")
-            return None
 
     def approved(self, did, data):
         """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
@@ -968,7 +967,6 @@ class Host:
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"readsWait": wait} if (wait := self.reads_wait()) else {}),
-                          **({"dreams": list(NOTICE)} if self.dreaming("notice") else {}),
                           **({"message": message} if message else {}),
                           **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}

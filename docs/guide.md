@@ -429,8 +429,8 @@ instructions. It waits as a card, *Change to the desk instructions*, that says w
 what changes. Approve or discard it; nothing changes without your yes, and the History lists it as *From dream mode*. The card sends no
 notification of its own. Most nights bring no suggestion, and that is fine. The desk and its sessions work on through the night as before.
 
-- **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. Before a desk's
-  first night the page says that it is on, and only what you answer from then on counts.
+- **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. What you answer
+  from the update on counts, so the first look back comes in the first night with enough of it. The first card says what dream mode is.
 - **Every agent.** The question goes to the desk's own orchestrator, whatever agent it runs on, a custom one and a start command of your own
   too. It comes with a message the orchestrator gets anyway, at least every two hours, as the last thing on its list. It starts no
   session and wakes nobody.

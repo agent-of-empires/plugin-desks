@@ -7,7 +7,6 @@ from . import rules
 from .config import AGENT, ORCH_VALUE_MAX, orch_overrides, orch_settings
 from .designer import ICONS, NAME_MAX, WORDS_MAX
 from .desk import NEEDS, QUEUED, WORKS, setup_parts
-from .dream import NOTICE
 from .plain import raw
 from .plain import rows as text_rows
 from .roster import removed
@@ -162,11 +161,6 @@ def reads_wait(host):
                        "style": "dim"}]}] if x else []
 
 
-def dreams(host):
-    """Before a desk's first dream: what it does, what it costs and where the switch is (DreamNotice.tsx)."""
-    return [{"rows": [{"text": NOTICE[0]}, {"text": NOTICE[1], "style": "dim"}]}] if host.dreaming("notice") else []
-
-
 def sentence(text):
     text = text.strip().rstrip(".")
     return f"{text[:1].upper()}{text[1:]}."
@@ -306,7 +300,7 @@ def desk(host, did, asks, agent=None, probe=False):
     step = (w and w.setup_step()) or {}
     failed = step.get("state") == "failed"
     out = [{"rows": [{"text": d.name, "style": "title"}, {"text": "Didn't start" if failed else word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]},
-           *reads_wait(host), *dreams(host)]
+           *reads_wait(host)]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},

@@ -69,12 +69,11 @@ class Night(Desks):
         self.says({**GOOD, "evidence": [{"card": f"{key}/1", "quote": "me both sizes, please"}], **change})
 
     def test_a_night_brings_one_silent_card_and_only_a_yes_changes_the_instructions(self):
-        self.assertTrue(self.host.dreams.notice())
         self.w.store.data["notify"] = True
         with mock.patch.object(self.host.phone, "card") as rings:
             self.dreamed()
         rings.assert_not_called()
-        self.assertEqual((self.w.instructions(), self.host.dreams.notice()), (RULES, False))
+        self.assertEqual(self.w.instructions(), RULES)
         self.assertIn("switch it off with *dream mode*", self.card()["card"]["body"].lower())
         self.answers()
         self.night()  # while the card waits, the desk does not dream again
@@ -163,11 +162,15 @@ class Night(Desks):
         self.assertFalse(self.says(good)["ok"])
 
     def test_a_desk_turned_off_and_on_while_aoe_answers_is_left_alone(self):
-        self.answers()
-        self.w.orch_stopped = lambda: self.host.workers.update(build=mock.Mock())
-        with mock.patch.object(self.w, "save") as saved:
-            self.tick(hours=24)
-        self.assertEqual((self.w.orch.st["events"], saved.called), ([], False))
+        for row in ([], [dream.iso(self.now - timedelta(days=20))] * 5):  # the other would ask whether to stay on
+            with self.subTest(len(row)):
+                self.setUp()
+                self.answers()
+                self.w.store.data["dream"]["row"] = row
+                self.w.orch_stopped = lambda: self.host.workers.update(build=mock.Mock())
+                with mock.patch.object(self.w, "save") as saved:
+                    self.tick(hours=24)
+                self.assertEqual((self.w.orch.st["events"], saved.called, self.card()), ([], False, None))
 
     def test_an_answer_after_the_switch_was_touched_changes_nothing(self):
         key = self.answers()
@@ -193,13 +196,12 @@ class Night(Desks):
                 self.night(hours=hours)
                 self.assertEqual(len(self.asked), name in ("control", "another agent"))
 
-    def test_the_page_says_so_before_the_first_cost_also_to_one_who_was_away(self):
-        self.now -= timedelta(hours=1)
-        self.answers()  # from before the page said so
+    def test_what_was_answered_before_the_update_does_not_count(self):
+        self.w.store.data["dream"] = {}
+        self.answers()
+        self.tick(hours=1)  # the first look, at any hour
         self.night()
         self.assertEqual(self.asked, [])
-        self.tick(days=9)
-        self.assertTrue(self.host.dreams.notice())
         self.answers()
         self.night()
         self.assertEqual(len(self.asked), 1)
@@ -237,7 +239,6 @@ class Night(Desks):
             self.settings["dream"] = on
             self.host.handle("plugin.settings.changed", {"changed_keys": ["dream"]})
             self.tick(minutes=1)
-            self.assertEqual(self.host.dreams.notice(), on)
         self.answers()
         self.night()
         self.assertEqual(len(self.asked), n + 2)
