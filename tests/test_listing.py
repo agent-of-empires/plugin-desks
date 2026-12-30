@@ -237,6 +237,19 @@ class NoneListed(Desks):
         self.tick()
         self.assertEqual((self.made(), self.orchs()), ([], ["O1", "O2"]))
 
+    def test_a_press_from_a_page_that_is_behind_starts_none(self):
+        self.listed = []
+        self.press("desks.start")  # the list went just now: this look is the first to see it
+        self.press("desks.start")  # and nobody has asked for one yet
+        self.assertEqual((self.made(), self.orchs()), ([], ["O1", "O2"]))
+        self.press("desks.look")
+        self.press("desks.start")
+        for n, w in enumerate((self.build, self.notes), 1):
+            w.orch.created(0, f"ID: N{n}", "")
+        self.press("desks.start")  # they are made, and aoe does not list them yet
+        self.press("desks.start")
+        self.assertEqual((len(self.made()), self.orchs()), (2, ["N1", "N2"]))
+
     def started_anew(self):
         """After Start new ones: the new orchestrators are N1 and N2."""
         self.listed = []

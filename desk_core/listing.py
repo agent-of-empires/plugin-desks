@@ -155,9 +155,10 @@ class Listing:
         self.none = self.look() is not None and self.before is not None
 
     def start(self, params):
-        """Start new ones: an orchestrator for each desk that is on, unless this look finds a session after all, or fails."""
+        """Start new ones: an orchestrator for each desk that is on, unless this look finds a session after all, or fails. Only after
+        Look again found none: a page that is behind may still show the button."""
         self.said = None if by_hand(params) else not_signed_in(params, "Start new orchestrators")
-        if self.said:
+        if self.said or self.before is None or not self.none:
             return
         ids = self.look()
         if ids is None or self.before is None:
