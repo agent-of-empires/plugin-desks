@@ -568,6 +568,8 @@ export interface Tab {
   count?: number;
   /** a small icon after the count */
   mark?: { icon: string; tone: "muted" | "warning" };
+  /** it can be dragged; an older aoe does not know that */
+  movable?: boolean;
   /** the tooltip and accessible name */
   label?: string;
 }

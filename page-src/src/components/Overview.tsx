@@ -12,6 +12,7 @@ import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
+import { DeskList, type Handle } from "./DeskList";
 import { Labels } from "./Labels";
 import { MessageDesks } from "./MessageDesks";
 import { Calm, CardRow, Dot, JobRow, Need, Needs, NeedsRow, type JobsAs } from "./Needs";
@@ -187,7 +188,7 @@ const DeskName = ({ r }: { r: DeskRow }) => (
 
 /** A desk on a wide frame: a line, which opens it, its buttons, and its jobs, a line each with no card beside
  *  them. `at` is its place in the list, which is its key while no card is open (App.tsx). */
-function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgress; at: number; beside: boolean }) {
+function DeskLines({ d, r, p, at, beside, handle }: { d: Desk; r: DeskRow; p?: DeskProgress; at: number; beside: boolean; handle: Handle }) {
   const { asks, open } = askOf(d.s, r.id);
   return (
     <section aria-label={r.title} data-box={r.id}>
@@ -197,6 +198,7 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
           data-desk={r.id}
           disabled={isShut(d.s, r.id)}
           onClick={() => d.openDesk(r.id)}
+          {...handle}
           className={clsx(FLAT, "flex! min-w-0 flex-1 items-center gap-2 hover:bg-surface-900")}
         >
           <DeskName r={r} />
@@ -256,13 +258,20 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
         <Head d={d} phone={boxes} />
         <Labels d={d} />
         {need > 0 && <Waits d={d} />}
-        <ul aria-label="Desks" className={clsx("my-0 flex list-none flex-col p-0", boxes ? "gap-3" : beside && "-mx-2 gap-4 border-t border-surface-700 pt-4")}>
-          {arr(desks?.rows).map((r, at) => (
-            <li key={r.id} className={boxes || beside ? undefined : "border-t border-surface-700 py-2.5 *:-mx-2"}>
-              {boxes ? <DeskBox d={d} r={r} p={progress[r.id]} folds={need > MANY} /> : <DeskLines d={d} r={r} p={progress[r.id]} at={at} beside={beside} />}
-            </li>
-          ))}
-        </ul>
+        <DeskList
+          d={d}
+          rows={arr(desks?.rows)}
+          className={clsx("my-0 flex list-none flex-col p-0", boxes ? "gap-3" : beside && "-mx-2 gap-4 border-t border-surface-700 pt-4")}
+          itemClass={boxes || beside ? undefined : "border-t border-surface-700 py-2.5 *:-mx-2 data-lifted:-mx-2 data-lifted:px-2"}
+        >
+          {(r, at, handle) =>
+            boxes ? (
+              <DeskBox d={d} r={r} p={progress[r.id]} folds={need > MANY} handle={handle} />
+            ) : (
+              <DeskLines d={d} r={r} p={progress[r.id]} at={at} beside={beside} handle={handle} />
+            )
+          }
+        </DeskList>
         {desks && <Pager d={d} list={desks} className="px-1.5" />}
       </div>
     </div>
@@ -373,7 +382,7 @@ function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgres
 
 /** The narrow frame's box of a desk: its state, what is in progress, what it finished today, and the button that asks.
  *  `folds`: it starts as its first line alone, while many cards wait above it. */
-function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; folds: boolean }) {
+function DeskBox({ d, r, p, folds, handle }: { d: Desk; r: DeskRow; p?: DeskProgress; folds: boolean; handle: Handle }) {
   const [unfolded, setUnfolded] = useState<boolean>();
   // a key of the narrow frame opens the box for a question in here, and what became of it shows here too
   const phone = usePhone();
@@ -387,6 +396,7 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
       data-desk={r.id}
       disabled={isShut(d.s, r.id)}
       onClick={() => d.openDesk(r.id)}
+      {...handle}
       className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 phone:not-max-[340px]:pr-0"
     >
       <DeskName r={r} />

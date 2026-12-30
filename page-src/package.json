@@ -14,6 +14,8 @@
     "e2e": "npm run build && playwright test -c playwright.e2e.config.ts; s=$?; sh ../scripts/e2e/collect-videos.sh; exit $s"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
     "@tailwindcss/vite": "^4.3.3",
     "clsx": "^2.1.1",
     "lucide-react": "^1.61.0",

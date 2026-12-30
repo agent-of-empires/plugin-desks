@@ -447,6 +447,30 @@ class Host:
         self.built.pop(did, None)
         self.apply()
 
+    def move_desk(self, params):
+        """The desk goes right before the desk `to`, or right after it: the order everywhere. Done twice it changes nothing."""
+        did, to, by = params.get("desk"), params.get("to"), params.get("by")
+        by = by if isinstance(by, str) and 0 < len(by) <= 40 else None
+        ids, why = list(self.registry), None
+        if did not in ids or to not in ids or did == to:
+            why = "Not moved: that desk is gone."
+        elif not by_hand(params):
+            why = not_signed_in(params, "Move a desk")
+        else:
+            ids.remove(did)
+            ids.insert(ids.index(to) + (params.get("after") is True), did)
+            try:
+                roster.save(self.root, ids)
+            except OSError as e:
+                why = f"Not moved: the order could not be saved: {e}."
+        if not why:
+            self.registry = {i: self.registry[i] for i in ids}
+        else:
+            log(f"{did}: {why}")
+        if by:
+            last(self.named, by, why or "")
+        self.apply()
+
     def message_desks(self, params):
         """The page's message to the desks it names. Never from the terminal, whose call an agent could make."""
         by = params.get("by")
@@ -496,6 +520,7 @@ class Host:
                     self.jobs.put(("__refresh__", {"desk": did}))
                 else:
                     w.refresh(force=True)
+        self.workers = {did: self.workers[did] for did in self.registry if did in self.workers}
         self.push_page()
         self.push_home()
 
@@ -814,6 +839,8 @@ class Host:
             self.set_enabled(params)
         elif method == "desk.rename":
             self.rename_desk(params)
+        elif method == "desk.move":
+            self.move_desk(params)
         elif method == "desk.add":
             self.add_desks(params)
         elif method == "desk.remove":

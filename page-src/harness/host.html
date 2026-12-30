@@ -569,6 +569,19 @@ function onRequest({ data: m }) {
         setTimeout(said, H.desks.renameLate || 0);
         if (p) p.ctx.rev += 1;
       }
+      if (m.params.method === "desk.move") {
+        const { desk, to, after, by } = m.params.params;
+        const at = (id) => H.desks.meta.findIndex((x) => x.id === id);
+        const why = H.desks.moveRefused || "";
+        const said = () => {
+          if (!why) {
+            const [it] = H.desks.meta.splice(at(desk), 1);
+            H.desks.meta.splice(at(to) + (after ? 1 : 0), 0, it);
+          }
+          H.desks.named = { ...H.desks.named, [by]: why };
+        };
+        setTimeout(said, H.desks.moveLate || 0);
+      }
       if (m.params.method === "desks.message" && !H.desks.mute) {
         const { text, by, desks } = m.params.params;
         const why = H.desks.messageRefused || "";

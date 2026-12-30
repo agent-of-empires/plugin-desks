@@ -64,6 +64,8 @@ it, and says which cards were read already.
 The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
 up. **Manage desks** on All has a row for each desk, with how many cards need you or else what it is doing. *⋯* there pauses the desk, opens its settings or removes it. A Build or Review desk you don't have is added there, and one of your own; a removed desk is brought back there. With one desk there are no tabs: its page is the overview.
 
+Drag a desk by its line on All, or by its tab, to sort the desks; on a phone, hold it a moment first. The order is the same everywhere, in the terminal view too, and a new desk goes to the end.
+
 A desk's own list says of each job its stage and what goes on, and since when, where the desk knows it; the dots mean what they mean on All. On a desktop the card's buttons stay in view while you
 read, and a card with room has what led to it, the updates and the history beside the question.
 

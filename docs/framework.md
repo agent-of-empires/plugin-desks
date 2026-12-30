@@ -22,7 +22,7 @@ is off answers `ok: false` with the reason, and its page entry says it is off. I
 pane its count across desks.
 
 **The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
-which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
+which desks there are, in the order both views show them. `desk.move {desk, to, after?}` puts a desk right before another, or right after it; a new one, and one brought back, goes to the end. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
 starter has data: then nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters. `desk.remove` moves the folder to
 `removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
