@@ -49,19 +49,16 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         aria-label={`Your question to the ${name}`}
         // room for a long question; under it the files and the buttons stay in sight
         className="max-h-[clamp(4rem,calc(100vh-20rem),24rem)]! font-[inherit]"
-        foot={{
-          hint: "Any reply comes back as a card on this desk.",
-          end: (
-            <>
-              <Button small onClick={close}>
-                Cancel
-              </Button>
-              <Button small main disabled={!(text.trim() || any) || waits || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
-                Send <kbd aria-hidden className="font-[inherit] text-xs opacity-75">{SEND_KEYS}</kbd>
-              </Button>
-            </>
-          ),
-        }}
+        foot={
+          <>
+            <Button small onClick={close}>
+              Cancel
+            </Button>
+            <Button small main disabled={!(text.trim() || any) || waits || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
+              Send <kbd aria-hidden className="font-[inherit] text-xs opacity-75 @max-[17rem]:hidden">{SEND_KEYS}</kbd>
+            </Button>
+          </>
+        }
       />
       <SpokenProblem field={key} />
       <TooLong text={text} />

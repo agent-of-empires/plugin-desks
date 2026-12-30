@@ -435,15 +435,16 @@ test("phone: a folded box counts every late item, also those it has no row for",
   await expect(all(frame).getByRole("region", { name: "Release desk" })).toContainText("4 late · 4 under way");
 });
 
-for (const width of [1440, 768])
-  test(`${width} px: the open box has its hint, Dictate, Cancel and Send along its lower edge`, async ({ page }) => {
-    const { frame } = await open(page, { width, height: 900, ...calm(2), desk: null, extra: { ...CALM.extra, speech: {} } });
-    await all(frame).getByRole("button", { name: "Ask the Build orchestrator" }).click();
-    const box = (await frame.locator("[data-attach]").boundingBox())!;
+for (const [width, touch] of [[1440, false], [280, false], [740, true]] as const)
+  test(`${width} px${touch ? ", touch" : ""}: the open box has its buttons in one row along its lower edge`, async ({ page }) => {
+    // a card is open beside the column at 740, the narrowest it gets; at 280 it has the whole frame
+    const { frame } = await open(page, { width, touch, height: 900, ...(touch ? {} : calm(2)), desk: null, extra: { ...CALM.extra, speech: {} } });
+    await frame.getByRole("button", { name: "Ask the Build orchestrator" }).first().click();
     const at = async (l: Locator) => (await l.boundingBox())!;
     const ask = frame.locator("[data-ask-desk]");
+    const box = await at(ask.locator("[data-attach]"));
     const text = await at(ask.getByRole("textbox"));
-    const row = [ask.getByText("Any reply comes back as a card on this desk."), ...["Dictate", "Cancel", "Send"].map((name) => ask.getByRole("button", { name }))];
+    const row = ["Attach files", "Dictate", "Cancel", "Send"].map((name) => ask.getByRole("button", { name }));
     let end = box.x;
     for (const l of row) {
       const b = await at(l);
