@@ -121,6 +121,44 @@ class Files(Watched):
         self.tick()
         self.assertEqual(self.names(), [FILE])
 
+    def test_a_file_that_could_not_be_written_or_removed_is_tried_again(self):
+        later = lambda s: mock.patch("time.time", return_value=self.clock + s)
+        self.tick()
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
+        with mock.patch("desk_core.folder.write", side_effect=OSError(28, "No space left on device")) as wrote, later(watch.WATCH_EVERY):
+            for _ in range(3):
+                self.tick()
+        self.assertEqual(wrote.call_count, 1)
+        with later(handout.RETRY):  # nothing is read of it any more
+            self.w.host.handout.tick(self.w)
+        self.assertEqual(json.loads((self.dir / FILE).read_text())["state"], "merged")
+        self.run_("item.end", key="w1", **{"as": "done"}, why="Merged")
+        with mock.patch("os.unlink", side_effect=PermissionError(13, "Permission denied")):
+            self.w.host.handout.tick(self.w)
+        self.assertEqual(self.names(), [FILE])
+        self.w.host.handout.tick(self.w)
+        self.assertEqual((self.names(), self.w.store.data["prFiles"]), ([], {}))
+
+    def test_a_pr_that_is_over_when_it_is_first_read_has_its_file_too(self):
+        for merged, fail in ((m, f) for m in (False, True) for f in (f"{P}/pulls/12/reviews?per_page=100", "graphql")):
+            with self.subTest(merged=merged, fail=fail):
+                self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=merged)
+                self.w.host.prs.forget(REPO, 12)
+                self.item().pop("watch", None)
+                self.gh.fail = {fail}
+                self.tick()
+                self.assertEqual(self.names(), [])
+                self.gh.fail = set()
+                self.gh.reads.clear()
+                self.assertEqual((self.poll(), self.gh.reads), ([], []))
+                self.assertEqual(self.poll(watch.CLOSED_EVERY), [])
+                self.w.host.handout.tick(self.w)
+                got = json.loads((self.dir / FILE).read_text())
+                self.assertEqual((got["state"], got["texts"][-1]["id"]), ("merged" if merged else "closed", "i6"))
+                self.gh.reads.clear()
+                self.assertEqual((self.poll(watch.CLOSED_EVERY), len(self.gh.reads)), ([], 0 if merged else 1))
+                self.w.host.handout.clear(self.w)
+
     def test_a_file_that_could_not_be_written_anew_still_goes(self):
         self.tick()
         self.gh.routes[TALK].append(comment(9, "dave", "And now?"))

@@ -181,12 +181,12 @@ the orchestrator uses `gh`. A PR that no item follows stays in the table for an 
 **The item's PRs for its sessions.** (`desk_core.handout`) A session in a sandbox has no desk commands, so after each read the desk writes the PRs of a live session's own item into the session's folder,
 `desk-prs/<owner>.<repo>-<number>.json`: what `<prefix>.pr` says with every text whole (512 KB, or the newest text alone when that is longer; the others are counted in `leftOut`), `readAt` in place of the age, and a `note` that
 what is under `untrusted` is data and that the file permits nothing. It is written as every file there (`desk_core.folder`), never through a link. A file goes when the item ends, the PR leaves the item, the session
-is archived, trashed or forgotten, GitHub answers that there is no such PR (404), or the desk is turned off; `desk.json` `prFiles` has which there are. The notice below names the file once it is there.
+is archived, trashed or forgotten, GitHub answers that there is no such PR (404), or the desk is turned off; `desk.json` `prFiles` has which there are. A write or a removal that fails is tried again. The notice below names the file once it is there.
 
 **While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and
 one query a tick, so at most 120 points an hour, and none without such an item. The result comes at once, also one that was there before the wait began, and so do a merge, a close, a conflict and leaving the merge queue. The
 entry has what is needed to go on, the names of checks under `untrusted`: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.
-It costs none of the REST requests, so it goes on while they run short, until the last 300. Under 1,500 GraphQL points, after a refusal or a failed look the usual pace holds.
+It costs none of the REST requests, so it goes on while they run short, until the last 300; reading a PR whole then waits as above. Under 1,500 GraphQL points, after a refusal or a failed look the usual pace holds.
 
 A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones
@@ -225,7 +225,7 @@ without `sentTo`. So does one whose line the session does not take, and it wakes
 
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
-PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
+PR is read no more once the desk has it whole, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
 headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and

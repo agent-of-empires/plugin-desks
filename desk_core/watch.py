@@ -65,14 +65,19 @@ def carded(it):
 
 
 def reads(w, it, st):
-    """Whether one of the item's PRs is read at what is left of GitHub's requests: a merged one never, and when they run short only those of
-    an item with an open card. What waits is read later, whole."""
-    return st.get("state") != "merged" and not low(w, QUOTA_LAST) and (carded(it) or not low(w))
+    """Whether one of the item's PRs is read at what is left of GitHub's requests: a merged one until the desk has it whole, and when they
+    run short only those of an item with an open card. What waits is read later, whole."""
+    if st.get("state") == "merged":
+        repo, _, n = st["pr"].rpartition("#")
+        if w.host.prs.known(repo, int(n)):
+            return False
+    return not low(w, QUOTA_LAST) and (carded(it) or not low(w))
 
 
 def due(w, it, st, now, part=1):
-    """Whether a PR is read now: WATCH_EVERY (CLOSED_EVERY for a closed one, which may be opened again), or a `part` of it, since its last read."""
-    return reads(w, it, st) and not 0 <= now - (st.get("t") or 0) < (CLOSED_EVERY if st.get("state") == "closed" else WATCH_EVERY) / part
+    """Whether a PR is read now: WATCH_EVERY (CLOSED_EVERY for a closed or merged one: it may be opened again, or a read failed), or a
+    `part` of it, since its last read."""
+    return reads(w, it, st) and not 0 <= now - (st.get("t") or 0) < (CLOSED_EVERY if st.get("state") in ("closed", "merged") else WATCH_EVERY) / part
 
 
 def low(w, floor=QUOTA_FLOOR):
@@ -283,6 +288,9 @@ def poll(w, it, repo, n, pic, pic_error, since):
             note_you(st, got, me, "comment")
             sift(st)
             ask_again(st, me, new)
+        elif not w.host.prs.known(repo, n):  # for `.pr` and the sessions' files; the watch has no use for it
+            w.host.prs.lists(repo, n, since)
+            w.host.prs.sure(repo, n, since)
         for k in ("error", "errors", "gone"):
             st.pop(k, None)
         if updated and pic["head"] == st.get("head"):  # else REST is behind: read it again next time
@@ -363,7 +371,8 @@ def look_at_checks(host):
                 continue
             st, new = watch_of(it, repo, n), []
             if pic["state"] != "open" or pic["head"] != st.get("head") or st.get("shape") != SHAPE:
-                safely(w, it, repo, n, pic, None, since)
+                if reads(w, it, st):
+                    safely(w, it, repo, n, pic, None, since)
                 continue
             note_picture(st, pic, (w.maintainer or "").lower(), new, soon=True)
             answer_wait(it, st, pic, new)
@@ -439,15 +448,15 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
             wake=urgent if sent else urgent or not all(map(rides, new)), urgent=urgent)
 
 
+# what of a new thing others wrote or named: a PR names its own checks, and each result says which are still open (standing)
+OTHERS = {"ci": ("text", "open", "optional"), **dict.fromkeys(("review", "comment", "review_comment"), ("path", "text"))}
+
+
 def fenced(x):
     """A new thing as the orchestrator gets it: a review's or comment's body and path and the checks' names under "untrusted"."""
     x = {k: v for k, v in x.items() if k != "member"}  # only theirs() reads it
-    if x["what"] == "ci":  # a PR names its own checks
-        said = {k: x.pop(k) for k in ("text", "open", "optional") if k in x}
-        return {**x, **({"untrusted": said} if said else {})}
-    if "text" not in x or x["what"] not in ("review", "comment", "review_comment"):
-        return x
-    return with_text(x)
+    said = {k: x.pop(k) for k in OTHERS.get(x["what"], ("open",)) if k in x}
+    return {**x, **({"untrusted": said} if said else {})}
 
 
 def with_text(x):

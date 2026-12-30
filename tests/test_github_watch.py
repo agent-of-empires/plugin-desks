@@ -1144,6 +1144,26 @@ class OnChecks(Watched):
         self.assertEqual((self.at_once, [x["what"] for x in ev["new"]]), ([True], ["merged"]))
         self.assertEqual((self.look(), self.asked), ([], 0))
 
+    def test_a_push_waits_to_be_read_while_requests_run_short(self):
+        self.poll()
+        self.wait()
+        self.item().pop("card", None)
+        self.gh.rate = {"remaining": 1400, "limit": 5000, "reset": 4e9}
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.gh.reads.clear()
+        self.assertEqual((self.look(), self.asked, self.gh.reads), ([], 1, []))
+        self.gh.rate = {}
+        self.assertEqual([x["what"] for e in self.look() for x in e["new"]][:1], ["pushed"])
+
+    def test_the_names_of_open_checks_are_marked_in_every_result(self):
+        self.poll()
+        self.wait()
+        self.look()
+        self.gh.routes[self.CI] = checks(("lint", "in_progress", None))
+        self.gh.merge = {12: {"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}}
+        (ev,) = self.look()
+        self.assertEqual(ev["new"], [{"what": "conflict", "untrusted": {"open": "lint"}, "canMerge": False, "merge": "dirty"}])
+
     def test_one_query_for_all_desks_and_at_most_ten_prs_in_it(self):
         for n in range(20, 32):
             self.run_("item.put", title=f"#{n}", repo=REPO, pr=n, waits={"for": "CI", "on": "checks"})

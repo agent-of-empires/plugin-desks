@@ -133,6 +133,13 @@ class Prs:
         was = self.row(repo, n).get("whole")
         return bool(updated and was and was[0] == updated and 0 <= now - was[1] < WHOLE_EVERY and self.has(repo, n))
 
+    def lists(self, repo, n, since):
+        """Read all that was written on it."""
+        at = paths(repo, n)
+        self.get(repo, n, "rc", at["rc"], None, since)
+        for name in ("reviews", "ic"):
+            pages(lambda part, path: self.get(repo, n, part, path, None, since)[0], {}, name, at[name])
+
     def read(self, repo, n, every=False):
         """Read it now for a desk that asks; `every`: each part, also when nothing seems to have changed. Why something of it could not
         be read, or ""."""
@@ -146,11 +153,11 @@ class Prs:
         since = time.time()  # younger than its `updated`, as in a round of the watch
         stood = not every and pic and self.stands(repo, n, pic["updated"], began)
         try:
-            self.get(repo, n, "rc", at["rc"], None, since)  # in any case: an edit there may not move `updated`
-            if not stood:
+            if stood:
+                self.get(repo, n, "rc", at["rc"], None, since)  # in any case: an edit there may not move `updated`
+            else:
                 self.get(repo, n, "pr", at["pr"], None, since)
-                for name in ("reviews", "ic"):
-                    pages(lambda part, path: self.get(repo, n, part, path, None, since)[0], {}, name, at[name])
+                self.lists(repo, n, since)
         except GhError as e:
             self.save()
             return short_reason(e)
@@ -174,6 +181,10 @@ class Prs:
     def has(self, repo, n):
         """Whether every part is there."""
         return all(k in self.row(repo, n)["parts"] for k in PARTS)
+
+    def known(self, repo, n):
+        """Whether it can be given whole, with the times it was read."""
+        return self.has(repo, n) and all(k in self.row(repo, n) for k in ("picAt", "textsAt"))
 
     def keep(self, followed):
         """The rows of PRs that no item follows any more go, their files too; one a desk asked for stays a while."""
