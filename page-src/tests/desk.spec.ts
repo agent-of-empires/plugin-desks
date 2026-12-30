@@ -3,7 +3,7 @@
 // within the card, and nothing logs an error. SCREENSHOTS=1 writes a picture of each to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { SCENES } from "../harness/fixtures";
+import { deskPayload, FULL, SCENES } from "../harness/fixtures";
 import { card, deskPage, deskTabs, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 /** The frame aoe gives a page: the browser window minus the dashboard's top bar (56px), and a phone. */
@@ -139,3 +139,12 @@ for (const size of [{ name: "wide", width: 1280, height: 800 }, { name: "phone",
     expect(sent).toEqual([["build", 120], ["build", null], ["manage", 30]]);
     expect(errors).toEqual([]);
   });
+
+test("the desk's page says to retry once after a hint that ends so itself", async ({ page }) => {
+  const payload = deskPayload(null, 1, "blocked", []);
+  // a new object: the fixture's orch is shared by every test of this worker
+  payload.orch = { ...payload.orch!, failure: { code: "agent_auth", reason: "The orchestrator's agent is signed out.", hint: "sign in to the agent, then Retry" } };
+  const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
+  const main = await deskPage(frame);
+  await expect(main.locator("[data-reason]")).toHaveText("agent_auth: The orchestrator's agent is signed out. Sign in to the agent, then retry.");
+});

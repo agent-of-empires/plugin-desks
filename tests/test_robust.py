@@ -284,7 +284,7 @@ class Settings(unittest.TestCase):
                                     "--no-sandbox", "--tool", "claude", "--model", "opus", "-l"])
         self.assertEqual(self.w.view(), "acp")
         self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
-        self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
+        self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b", opts={"tool": "claude"})["aoe add"])
 
     def test_the_view_is_the_setting_and_a_desk_s_own_from_before_is_only_kept(self):
         self.w.store.data["view"] = "acp"

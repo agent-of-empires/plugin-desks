@@ -352,6 +352,11 @@ class Create(Desk):
         self.assertNotIn("FAKE", json.dumps(self.w.store.data, default=str))
         self.assertEqual(self.w.orch.public()["failure"]["reason"], "The session could not be created.")
 
+    def test_a_sign_in_hint_that_an_older_version_kept_is_the_new_one_after_the_update(self):
+        self.o["failure"] = {"code": "agent_auth", "reason": "signed out", "hint": "sign in to the agent (claude auth login), then Retry"}
+        self.w.orch.forget_output()
+        self.assertEqual(self.w.orch.public()["failure"]["hint"], "sign in to the agent, then Retry")
+
     def test_output_without_an_id_is_a_failed_create(self):
         self.create = (0, "Created a session\n", "")
         self.w.orch.refresh()
@@ -900,6 +905,7 @@ class Status(Desk):
         self.assertEqual((self.o["session"], self.o["old"], self.o["briefed"], self.o["fails"]), (None, ["O1"], False, 1))
         self.assertEqual(self.o["failure"]["code"], "agent_auth")
         self.assertEqual(self.o["failure"]["reason"], "The orchestrator's agent is signed out.")
+        self.assertEqual(self.o["failure"]["hint"], "sign in to the agent, then Retry")
         self.assertNotEqual(self.o["status"], "idle")
         self.create = (0, "ID: O2", "")
         self.clock.tick(seconds=61)
