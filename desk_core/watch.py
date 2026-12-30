@@ -304,11 +304,23 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
 
 
 def fenced(x):
-    """A new thing as the orchestrator gets it: a review's or comment's body under "untrusted"."""
+    """A new thing as the orchestrator gets it: a review's or comment's body and path under "untrusted"."""
     x = {k: v for k, v in x.items() if k != "member"}  # only theirs() reads it
     if "text" not in x or x["what"] not in ("review", "comment", "review_comment"):
         return x
-    return {**{k: v for k, v in x.items() if k != "text"}, "untrusted": {"text": x["text"]}}
+    return with_text(x)
+
+
+def with_text(x):
+    """A comment or a finding with its text, and the path of the file it is on, under "untrusted"."""
+    said = {k: x[k] for k in ("path", "text") if k in x}
+    return {**{k: v for k, v in x.items() if k not in said}, "untrusted": said}
+
+
+def as_read(st):
+    """A PR's last read for the orchestrator: what others wrote or named in it under "untrusted"."""
+    said = {k: st[k] for k in ("failed", "optional", "said", "texts", "threads") if st.get(k)}
+    return {**{k: v for k, v in st.items() if k not in said}, **({"untrusted": said} if said else {})}
 
 
 def rides(x, it):

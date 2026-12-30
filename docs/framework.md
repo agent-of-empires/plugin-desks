@@ -183,7 +183,7 @@ The first read of a PR only records where it stands
 afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes a
 `github` event (what a named session gets is one of its own, below) `{key, repo, pr, session?, sentTo?, new: [{what:
 pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed |
-reopened, by?, state?, id?, path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the
+reopened, by?, state?, id?, line?, inReplyTo?, url, text?, untrusted?: {path?, text}}]}` (at most 20; `untrusted` for a review or a comment). Reviews and comments by the
 maintainer's own login are left out: the sessions post as them.
 
 `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
@@ -218,7 +218,7 @@ PR whose head its `head` names (`card.headOf`), else the item's own.
   write their points in too many shapes to count them, and a reply may meet only some, so no post closes a text by itself. An
   approval's own text is told as news and not kept.
 
-The first read takes a text as answered when the maintainer posted after it. `<prefix>.state` with a `key` lists them as `findings`.
+The first read takes a text as answered when the maintainer posted after it. `<prefix>.state` with a `key` lists them as `findings`, the `text` and the `path` of each under `untrusted`; what the item's `watch` there keeps of comments and checks is under `untrusted` too.
 
 `<prefix>.state` takes three optional fields, and a call without them answers as it always did. `limit` (a whole number above 0) returns the
 next `limit` items of the same list, ordered as before; while items remain the reply has `more: {cursor, left}`, `cursor` being the position after the last

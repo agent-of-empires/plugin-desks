@@ -360,8 +360,8 @@ class Watch(Watched):
         self.assertEqual((ev["key"], ev["repo"], ev["pr"], ev["session"]), ("w1", REPO, 12, "S1"))
         self.assertEqual([(x["what"], x.get("by"), x.get("state")) for x in ev["new"]], [
             ("ci", None, "failure"), ("review", "carol", "CHANGES_REQUESTED"), ("review_comment", "carol", None), ("comment", "dave", None)])
-        self.assertEqual({k: ev["new"][2][k] for k in ("id", "path", "line", "untrusted")},
-                         {"id": 6, "path": "src/a.py", "line": 10, "untrusted": {"text": "Rename this."}})
+        self.assertEqual({k: ev["new"][2][k] for k in ("id", "line", "untrusted")},
+                         {"id": 6, "line": 10, "untrusted": {"path": "src/a.py", "text": "Rename this."}})
         self.assertEqual(ev["new"][0]["text"], "test")
         full = build(self.w.store.data, "w1")["focus"]["watch"]
         self.assertEqual({k: full[k] for k in ("pr", "state", "ci", "approved", "changes")},
@@ -687,6 +687,24 @@ class Findings(Watched):
 
     def open(self):
         return [f["id"] for f in self.run_("state", key="w1")["item"].get("findings", [])]
+
+    def test_what_reviewers_wrote_and_named_is_marked_in_the_event_and_in_the_state(self):
+        self.poll()
+        talk = self.gh.routes[f"{P}/pulls/12/comments?per_page=100&sort=created&direction=desc"]
+        talk.insert(0, comment(60, "carol", "Theirs: rename it.", path="Theirs/a.py", line=3))
+        self.gh.routes[f"{P}/commits/h1/check-runs?per_page=100"] = checks(("Theirs / test", "completed", "failure"))
+        one = {**thread(60, ("carol", "2026-12-14T09:00:00Z")), "path": "Theirs/a.py"}
+        new = self.said([review(2, "carol", "CHANGES_REQUESTED", "Theirs: name it.")], [one])
+        inline = next(x for x in new if x["what"] == "review_comment")
+        whole, concise = (self.run_("state", key="w1", **p)["item"] for p in ({}, {"concise": True}))
+        self.assertEqual([f["untrusted"] for f in whole["findings"]], [{"text": "Theirs: name it."}, inline["untrusted"]])
+        self.assertEqual(inline["untrusted"], {"path": "Theirs/a.py", "text": "Theirs: rename it."})
+
+        def outside(x):
+            if isinstance(x, dict):
+                return [y for k, v in x.items() if k != "untrusted" for y in outside(v)]
+            return [y for v in x for y in outside(v)] if isinstance(x, list) else [x] if "Theirs" in str(x) else []
+        self.assertEqual(outside([[x for x in new if x["what"] != "ci"], whole, concise]), [])
 
     def test_a_thread_is_settled_also_when_no_review_was_ever_read(self):
         self.gh.fail = {f"{P}/pulls/12/reviews?per_page=100"}

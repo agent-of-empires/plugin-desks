@@ -134,10 +134,12 @@ def item_line(w, it, full=False):
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
     if full:
         x = {**it, **x, **({"files": attachments.for_orchestrator(w, it, it["files"])} if it.get("files") else {})}
-        found = [{**{k: v for k, v in f.items() if k != "text"}, "pr": f"{repo}#{n}", "untrusted": {"text": f["text"]}}
+        found = [{**watch.with_text(f), "pr": f"{repo}#{n}"}
                          for repo, n in watch.follows(it) for f in watch.findings(watch.watch_of(it, repo, n))]
         if found:
             x["findings"] = found
+        if x.get("watch"):
+            x["watch"] = watch.as_read(x["watch"])
         x.pop("stageAt", None)  # for the page's times
         x.pop("watches", None)  # long; "next" and the findings say what they hold
         x.pop("approvals", None)  # kept until 0.14, and no longer compared with the PR
@@ -154,9 +156,10 @@ def state(w, p):
     if p.get("key"):
         if limit is not None or cursor is not None:
             raise CommandError("limit and cursor page the list of items, not one item")
-        x = item_line(w, w.item(p), full=True)
+        it = w.item(p)
+        x = item_line(w, it, full=True)
         cut = {k: len(x[k]) for k in ("feed", "history", "findings") if p.get("concise") and len(x.get(k) or []) > CONCISE}
-        lean = {"watch": {k: v for k, v in x["watch"].items() if k not in watch.HEAVY}} if p.get("concise") and x.get("watch") else {}
+        lean = {"watch": watch.as_read({k: v for k, v in it["watch"].items() if k not in watch.HEAVY})} if p.get("concise") and x.get("watch") else {}
         return {"ok": True, "item": {**x, **lean, **{k: x[k][-CONCISE:] for k in cut}, **({"capped": cut} if cut else {})}}
     if p.get("concise") is not None:
         raise CommandError("concise: only with a key")
