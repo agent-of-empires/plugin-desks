@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from desk_core.config import PLUGIN_ID
+from tests import REAL_HOME
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -195,6 +196,7 @@ class Manifest(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("AOE_SRC"), "set AOE_SRC to an agent-of-empires checkout to run the crate parser")
     def test_crate_parser_accepts_it(self):
         r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],
+                           env={**os.environ, "HOME": REAL_HOME},  # cargo and its toolchain are there
                            capture_output=True, text=True, timeout=900)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("OK agent-of-empires.desks", r.stdout)

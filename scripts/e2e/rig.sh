@@ -30,18 +30,20 @@ fi
 # tmux and python3 where they are (Homebrew on macOS), taken before rig_env narrows PATH
 TOOLS="$(dirname "$(command -v tmux || echo /usr/bin/tmux)"):$(dirname "$(command -v python3 || echo /usr/bin/python3)")"
 
+# what would lead to the caller's own tmux, Claude Code, GitHub or aoe
+DROPPED="TMUX TMUX_PANE CLAUDE_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN AOE_DAEMON_URL AOE_DAEMON_TOKEN"
+
 rig_env() {
   # Everything aoe and its children see: a home of their own, its own tmux server (never the
   # caller's: TMUX would point tmux at it), and the fakes first on PATH.
   # GitHub credentials are dropped so even a stray real gh could not write anywhere.
-  unset TMUX TMUX_PANE
   export AOE_TMUX_SOCKET="$RIG/tmux/aoe.sock" HOME="$RIG/home" XDG_CONFIG_HOME="$RIG/home/.config" XDG_DATA_HOME="$RIG/home/.local/share" \
     XDG_STATE_HOME="$RIG/home/.local/state" XDG_CACHE_HOME="$RIG/home/.cache" TMUX_TMPDIR="$RIG/tmux" \
     GH_CONFIG_DIR="$RIG/home/.config/gh" PATH="$RIG/bin:$TOOLS:/usr/local/bin:/usr/bin:/bin" \
     E2E_STATE="$STATE" DESK_GH="$RIG/bin/gh" DESK_E2E_NO_SANDBOX=1 AOE_BIN="$RIG/bin/aoe" \
     DESK_TICK="${DESK_TICK:-5}" DESK_NUDGE_GAP="${DESK_NUDGE_GAP:-3}" DESK_BATCH="${DESK_BATCH:-5}" DESK_WAIT="${DESK_WAIT:-5}" AOE_SERVE_PORT="$PORT" \
     DESK_DISK_FLOOR_GB="${DESK_DISK_FLOOR_GB:-0}" DESK_SANDBOX_DISK_FLOOR_GB="${DESK_SANDBOX_DISK_FLOOR_GB:-0}"
-  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN AOE_DAEMON_URL AOE_DAEMON_TOKEN || true
+  unset $DROPPED || true
 }
 
 fetch_aoe() {
@@ -148,6 +150,6 @@ EOF
 case "${1:-}" in
   up) up ;;
   down) down ;;
-  env) rig_env; env | grep -E '^(HOME|XDG_[A-Z_]+|TMUX_TMPDIR|AOE_TMUX_SOCKET|GH_CONFIG_DIR|PATH|E2E_STATE|DESK_[A-Z_]+|AOE_SERVE_PORT|AOE_BIN)=' | sed 's/^/export /' ;;
+  env) rig_env; echo "unset $DROPPED"; env | grep -E '^(HOME|XDG_[A-Z_]+|TMUX_TMPDIR|AOE_TMUX_SOCKET|GH_CONFIG_DIR|PATH|E2E_STATE|DESK_[A-Z_]+|AOE_SERVE_PORT|AOE_BIN)=' | sed 's/^/export /' ;;
   *) echo "usage: $0 up|down|env" >&2; exit 2 ;;
 esac
