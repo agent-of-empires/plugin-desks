@@ -41,7 +41,7 @@ class Desk(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
         self.w.cfg = Config({"repo": REPO, "maintainer": "alice", "profile": "work", "desk_instructions": "Test desk rules."})
-        self.w.cfg["aoe"] = "/bin/aoe"
+        self.w.cfg["aoe"] = "/no/such/aoe"
         self.w.last_refresh = time.time()
         self.calls, self.spawned, self.refuse = [], [], {}
         self.create = (0, "Created\n  ID: O1\n", "")
@@ -129,7 +129,7 @@ class Create(Desk):
     def test_the_default_create_is_a_terminal_claude_in_the_desks_folder(self):
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv, ["/bin/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
+        self.assertEqual(argv, ["/no/such/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
                                 "Build desk", "--terminal-view", "--no-sandbox", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
@@ -1227,6 +1227,7 @@ class Messages(Desk):
         # a new worker on the same store: the events, and the window, are where they were
         w2 = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
         w2.cfg, w2.call, w2.spawn, w2.projects_read = self.w.cfg, self.w.call, self.w.spawn, True
+        w2.run_aoe = self.w.run_aoe
         w2.last_refresh = time.time()
         w2.orch = w2.make_orch()
         w2.orch.clock = self.clock

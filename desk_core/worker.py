@@ -2251,7 +2251,7 @@ class Worker:
         """The aoe CLI, with the state lock given up; (code, stdout, stderr)."""
         with self.lock.released():
             try:
-                r = subprocess.run([self.cfg.get("aoe") or "aoe", *args], capture_output=True, text=True,
+                r = subprocess.run([self.cfg.get("aoe") or aoe_bin(), *args], capture_output=True, text=True,
                                    timeout=timeout, stdin=subprocess.DEVNULL)
                 return r.returncode, r.stdout, r.stderr
             except (OSError, subprocess.TimeoutExpired) as e:

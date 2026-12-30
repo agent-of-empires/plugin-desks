@@ -9,6 +9,7 @@ from unittest import mock
 from desk_core import definition
 from desk_core.definition import Bad
 from desks import registry
+import tests  # noqa: F401 (its scratch folders)
 
 DESKS = registry()
 
