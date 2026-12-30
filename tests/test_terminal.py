@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 from desk_terminal import aoe
-from desk_terminal.__main__ import PULL, REFUSALS, App, Feed, keys
+from desk_terminal.__main__ import PULL, REFUSALS, App, Feed, joined, keys
 from desk_terminal.box import Editor
 from desk_terminal.screen import PLAIN, Pane, contrast, lines, look, nearest, painted
 from desk_terminal.text import cells, clean, wrap
@@ -42,6 +42,9 @@ def card(k, **more):
 LIST = {"ok": True, "head": "2 need you", "page": "/desks", "sections": [
     {"title": "Build desk", "note": "2 need you", "rows": [card("w1"), card("w2", text="w2 日本語のタイトル 🎉 " * 5)]},
     {"title": "Parked", "note": "1", "fold": True, "rows": [{"text": "w3 Later", "open": {"desk": "build", "key": "w3"}}]}]}
+TABS = [{"desk": "_needs", "title": "Needs you", "needs": 2},
+        {"desk": "build", "title": "Build", "needs": 1},
+        {"desk": "notes", "title": "Notes", "needs": 0}]
 CARD = {"ok": True, "head": "2 need you", "page": "/desks?link=build.w1", "sections": [
     {"rows": [{"text": "w1 A title", "style": "title"}, {"text": HOSTILE}, {"text": "x " * 300},
               {"text": "https://x.y/1", "open": {"url": "https://x.y/1"}}]},
@@ -72,6 +75,150 @@ class Screen(unittest.TestCase):
     def open(self):
         self.app.press("enter")
         self.app.took(("build", "w1"), LIST, CARD, "")
+
+    def test_tabs_switch_by_bracket_number_and_click(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab.next")
+        self.assertEqual(self.app.tab, "build")
+        self.app.press("tab.prev")
+        self.app.press("tab3")
+        self.assertEqual(self.app.tab, "notes")
+        self.click("Build")
+        self.assertEqual(self.app.tab, "build")
+
+    def test_a_late_escape_keeps_mouse_reports_home_end_and_pastes_whole(self):
+        self.assertEqual(joined("\x1b", "[H", True), (["\x1b[H"], ""))
+        self.assertEqual(joined("\x1b", "[<35;10;5M", True), ([(35, 9, 4, True)], ""))
+        self.assertEqual(joined("\x1b", "[200~a\x1b[201~", True), ([("paste", "a")], ""))
+        self.assertEqual(joined("\x1b", "[A", True), (["\x1b[A"], ""))
+        self.assertEqual(joined("\x1b", "q", True), (["\x1b", "q"], ""))
+        self.assertEqual(joined("\x1b[1", "o", True), (["o"], ""))
+        self.assertEqual(joined("\x1b", "[1;5C", True), (["\x1b[1;5C"], ""))
+        self.assertEqual(joined("\x1b", "[15~", True), (["\x1b[15~"], ""))
+
+    def test_a_small_screen_keeps_the_editor_visible_and_the_help_marker_is_inert_in_it(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "No answer from the desks, trying again: " + "a long reason " * 8)
+        self.draw(32, 10)
+        self.assertIn("help", set(self.app.spots.values()))
+        self.app.box = Editor({"act": "reply", "title": "Your reply", "hint": "", "max": 100, "desk": "build", "key": "w1"}, "my draft words")
+        got = "\n".join(self.draw(32, 10))
+        self.assertIn("my draft words", got)
+        self.assertNotIn("help", set(self.app.spots.values()))
+
+    def test_a_tab_switch_drops_the_old_rows_and_keeps_the_strip(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab2")
+        shown = "\n".join(self.draw())
+        self.assertIn("Needs you", shown)
+        self.assertIn("Notes", shown)
+        self.assertNotIn("w1 A title", shown)
+        self.app.press("tab3")
+        self.assertEqual(self.app.tab, "notes")
+
+    def test_passing_a_tab_before_its_list_arrives_keeps_its_selection(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
+        self.draw()
+        self.app.press("down")
+        self.draw()
+        pick = self.app.left.target()
+        self.assertEqual(pick, {"desk": "build", "key": "w2"})
+        self.app.press("tab1")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "_needs"}, None, "")
+        self.draw()
+        self.app.press("tab.next")  # to Build, whose list has not arrived yet
+        self.app.press("tab.next")  # on to Notes
+        self.assertEqual(self.app.tab, "notes")
+        self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
+        self.draw()
+        self.assertEqual(self.app.left.target(), pick)
+
+    def test_a_tab_keeps_a_saved_wheel_position_until_its_rows_or_window_change(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 0}, {"desk": "build", "title": "Build", "needs": 40}]
+        rows = [{"text": f"w{i} A title", "open": {"desk": "build", "key": f"w{i}"}} for i in range(40)]
+        view = {"ok": True, "head": "40 need you", "page": "/desks", "tabs": tabs, "active": "build",
+                "sections": [{"title": "Build desk", "rows": rows}]}
+        self.app.took(None, {**view, "active": "_needs", "sections": []}, None, "")
+        self.draw(160, 12)
+        self.app.press("tab2")
+        self.app.took(None, view, None, "")
+        self.draw(160, 12)
+        self.app.mouse(65, 5, 5, True)  # the wheel over the list
+        self.draw(160, 12)
+        saved = self.app.left.top
+        self.assertGreater(saved, 0)
+        self.assertIsNone(self.app.left.target())  # the wheel left the selection out of view
+        self.app.press("tab1")
+        self.app.took(None, {**view, "active": "_needs", "sections": []}, None, "")
+        self.draw(160, 12)
+        self.app.press("tab2")
+        self.app.took(None, view, None, "")
+        self.draw(160, 12)
+        self.assertEqual((self.app.left.top, self.app.left.target()), (saved, None))
+        self.app.press("tab1")
+        self.app.took(None, {**view, "active": "_needs", "sections": []}, None, "")
+        self.draw(160, 12)
+        self.app.press("tab2")
+        changed = {**view, "sections": [{"title": "New", "rows": [{"text": "w9x", "open": {"desk": "build", "key": "w9x"}}]}, *view["sections"]]}
+        self.app.took(None, changed, None, "")
+        self.draw(160, 12)
+        self.assertEqual(self.app.left.target(), {"desk": "build", "key": "w0"})
+
+    def test_a_small_screen_trims_a_note_before_an_open_editor_and_its_separator(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.app.box = Editor({"act": "reply", "title": "Your reply", "hint": "", "max": 100, "desk": "build", "key": "w1"}, "my draft words")
+        self.app.press("quit")
+        got = self.draw(32, 10)
+        self.assertIn("my draft words", "\n".join(got))
+        self.assertIn("Not quit", "\n".join(got))
+
+    def test_a_tab_keeps_the_open_cards_place(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("enter")
+        self.app.took(("build", "w1"), LIST, CARD, "")
+        self.draw(80, 12)
+        self.app.press("pgdn")
+        self.draw(80, 12)
+        top = self.app.right.top
+        self.assertGreater(top, 0)
+        self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
+        self.draw(80, 12)
+        self.app.press("tab1")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "_needs"}, None, "")
+        self.draw(80, 12)
+        self.assertEqual((self.app.tab, self.app.right.top), ("_needs", top))
+
+    def test_q_quits(self):
+        self.app.typed(keys("q")[0])
+        self.assertTrue(self.app.done)
+
+    def test_question_mark_opens_help_and_esc_closes_it(self):
+        self.app.typed(keys("?")[0])
+        self.assertTrue(self.app.help_open)
+        shown = "\n".join(self.draw())
+        self.assertIn("Next desk tab", shown)
+        self.assertIn("Quit the terminal view", shown)
+        self.app.press("back")
+        self.assertFalse(self.app.help_open)
+
+    def test_help_wraps_and_scrolls_to_show_every_instruction_at_a_narrow_width(self):
+        self.app.typed(keys("?")[0])
+        seen = []
+        for _ in range(20):
+            seen.append("\n".join(self.draw(32, 12)))
+            if not self.app.help_pane.more():
+                break
+            self.app.press("pgdn")
+        text = " ".join(" ".join(seen).split())
+        self.assertIn("refused while your words are unsent", text)
+        self.assertNotIn("refused while …", text)
 
     def test_every_size_is_filled_and_never_passed(self):
         for reading in (False, True):

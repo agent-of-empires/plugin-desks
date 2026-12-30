@@ -4,7 +4,8 @@ from .text import cells, clean, fit, head
 
 KEYS = {"\x1b[D": "left", "\x1bOD": "left", "\x1b[C": "right", "\x1bOC": "right", "\x1b[A": "up", "\x1bOA": "up", "\x1b[B": "down", "\x1bOB": "down",
         "\x1b[H": "home", "\x1bOH": "home", "\x1b[1~": "home", "\x01": "home", "\x1b[F": "end", "\x1bOF": "end", "\x1b[4~": "end", "\x05": "end",
-        "\x7f": "back", "\x08": "back", "\x1b[3~": "del", "\x15": "cut", "\x17": "word", "\x1b\x7f": "word", "\r": "line", "\n": "line", "\x1b\r": "line"}
+        "\x1b[5~": "pgup", "\x1b[6~": "pgdn", "\x7f": "back", "\x08": "back", "\x1b[3~": "del", "\x15": "cut", "\x17": "word", "\x1b\x7f": "word",
+        "\r": "line", "\n": "line", "\x1b\r": "line"}
 
 
 class Editor:
@@ -13,7 +14,7 @@ class Editor:
         self.do, self.text, self.at, self.max = do, text, len(text), do["max"]
         self.width = 80
         self.sel, self.held, self.rows, self.first = None, False, [(0, len(text))], 0  # the selected text, as two places in it; the rows last drawn, and which was on top
-        self.lead = 2  # lines over them
+        self.lead, self.page = 2, 5  # lines over them; text rows shown, one page of PgUp/PgDn
 
     @property
     def over(self):
@@ -43,6 +44,9 @@ class Editor:
             self.at = len(self.text) if end < 0 else end
         elif do in ("up", "down"):
             self.step(1 if do == "down" else -1)
+        elif do in ("pgup", "pgdn"):
+            for _ in range(max(1, self.page)):
+                self.step(1 if do == "pgdn" else -1)
         elif do == "del":
             self.text = self.text[:self.at] + self.text[self.at + 1:]
         else:
@@ -97,6 +101,7 @@ class Editor:
         out = [titled(clean(self.do["title"]), cols, style, True), ink(style["warn" if self.over else "dim"], fit(hint, cols))][:max(1, min(2, height - 1))]
         self.lead = len(out)
         rows, room = self.layout(), max(1, height - len(out))
+        self.page = room
         y = self.row(rows)
         first = max(0, min(y - room + 1 + (y + 1 < len(rows)), len(rows) - room))
         first = min(first, y)

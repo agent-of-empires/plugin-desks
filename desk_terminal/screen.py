@@ -259,7 +259,7 @@ class Pane:
             if on and active or lit and down:
                 out.append(marked([(style["fill"], pad(("▸ " if on and i == self.cur else "  ") + x["text"], width))], span, style))
                 continue
-            code, text = style.get(x["style"]), fit(x["text"], width - 2)
+            code, text = style.get(x.get("style")), fit(x["text"], width - 2)
             if on and i == self.cur:
                 code = f"{code};1" if code else "1"
             words = text.lstrip()
@@ -282,25 +282,107 @@ def titled(name, width, style, active, over=False, down=False):
     return f"{ink(line, bar)}{gap}{ink(word, name)}{gap}{ink(line, bar * (width - cells(name) - 3))}" if width > 6 else ink(line, bar * width)
 
 
-def keybar(hints, cols, style, most=1, over=None, down=False):
+def keybar(hints, cols, style, most=1, over=None, down=False, marker="help"):
     """The keys, in as many rows as they need and may have, and where each stands: (rows, {(row, from, to): what a click on it presses}).
-    over: what the one under the mouse presses; down: so is the button."""
-    out, at, spots = [[]], 0, {}
-    for key, word, press in hints:
+    over: what the one under the mouse presses; down: so is the button. A hint that does not fit leaves `… ?` at the end:
+    the bar never drops an action silently; marker is what a click on `?` presses, None when it is inert."""
+    rows_h, at, dropped = [[]], 0, False
+    for item in hints:
+        key, word = item[0], item[1]
         n = cells(f"{key} {word}")
         if at + n > cols:
-            if not at or n > cols or len(out) == most:
+            if not rows_h[-1] or n > cols or len(rows_h) == most:
+                dropped = True
                 break
-            out.append([])
+            rows_h.append([])
             at = 0
-        pieces = [(style["name"], key), ("", " "), (style["dim"], word)]
-        if press and press == over:
-            pieces = [(style["fill"], f"{key} {word}")] if down else [(under(style, c), s) for c, s in pieces]
-        out[-1].append("".join(ink(c, s) for c, s in pieces))
-        if press:
-            spots[len(out) - 1, at, at + n] = press
+        rows_h[-1].append(item)
         at += n + 2
-    return ["  ".join(x) for x in out], spots
+    if dropped:
+        row = rows_h[-1]
+        width = lambda items: sum(cells(f"{k} {w}") for k, w, _ in items) + 2 * (len(items) - 1)
+        while row and width(row) + 2 + 3 > cols:
+            row.pop()
+        rows_h[-1] = [*row, ("…", "?", marker)]
+    out, spots = [], {}
+    for r, items in enumerate(rows_h):
+        pieces_out, from_ = [], 0
+        for key, word, press in items:
+            n = cells(f"{key} {word}")
+            pieces = [(style["name"], key), ("", " "), (style["dim"], word)]
+            if press and press == over:
+                pieces = [(style["fill"], f"{key} {word}")] if down else [(under(style, c), s) for c, s in pieces]
+            pieces_out.append("".join(ink(c, s) for c, s in pieces))
+            if press:
+                spots[r, from_, from_ + n] = press
+            from_ += n + 2
+        out.append("  ".join(pieces_out))
+    return out, spots
+
+
+def tabbar(tabs, active, cols, style, over=None, down=False):
+    """One row of tabs: the active tab is always fully drawn, and a clipped bar ends with `…`.
+    Returns (row, [(from, to, press)]), the press being `tab:<desk>` when a tab is clicked."""
+    if not tabs:
+        return None, []
+    pieces = []
+    for t in tabs:
+        n = t.get("needs") or 0
+        text = f"{'▸ ' if t.get('desk') == active else ''}{clean(t.get('title'))}" + (f" {n}" if n else "")
+        pieces.append((t.get("desk"), text))
+    ids = [d for d, _ in pieces]
+    at = ids.index(active) if active in ids else 0
+
+    def render(chosen):
+        body = " · ".join(pieces[i][1] for i in chosen)
+        return ("… " if chosen[0] > 0 else "") + body + (" …" if chosen[-1] < len(pieces) - 1 else "")
+
+    chosen = list(range(len(pieces)))
+    if cells(render(chosen)) > cols:
+        chosen = [at]
+        room = True
+        while room:
+            room = False
+            for cand in ([chosen[0] - 1] if chosen[0] > 0 else []) + ([chosen[-1] + 1] if chosen[-1] < len(pieces) - 1 else []):
+                trial = sorted([*chosen, cand])
+                if cells(render(trial)) <= cols:
+                    chosen, room = trial, True
+            if len(chosen) == len(pieces) and chosen == list(range(len(pieces))):
+                break
+    # fit the titles into the room left by the markers and separators
+    left = 2 if chosen[0] > 0 else 0
+    right = 2 if chosen[-1] < len(pieces) - 1 else 0
+    room = max(0, cols - left - right - 3 * (len(chosen) - 1))
+    widths = [cells(pieces[i][1]) for i in chosen]
+    cut = sum(widths) - room
+    if cut > 0:  # only the active tab alone can be wider than the screen
+        widths[chosen.index(at)] = max(0, widths[chosen.index(at)] - cut)
+    out, x, spots = [], 0, []
+
+    def put(text, code, desk=None):
+        nonlocal x
+        a = x
+        out.append(ink(code, text) if code else text)
+        x += cells(text)
+        if desk is not None:
+            spots.append((a, x, f"tab:{desk}"))
+
+    if chosen[0] > 0:
+        put("… ", style["off"])
+    for n, i in enumerate(chosen):
+        if n:
+            put(" · ", style["off"])
+        desk, text = pieces[i]
+        text = fit(text, widths[n]) if widths[n] > 0 else ""
+        if desk == active or (over == f"tab:{desk}" and down):
+            put(text, style["fill"], desk)
+        elif over == f"tab:{desk}":
+            put(text, style["soft"], desk)
+        else:
+            put(text, style["off"], desk)
+    if chosen[-1] < len(pieces) - 1:
+        put(" …", style["off"])
+    return ("".join(out), spots) if x <= cols else ("", [])
 
 
 def linked(note, cols):
@@ -315,12 +397,21 @@ def linked(note, cols):
     return out
 
 
-def frame(cols, rows, head, trouble, note, style, build, box, keys):
-    """The whole screen: the count, what is wrong, build(height)'s rows, a note, the open box and keys' rows; and where the second begins."""
-    top = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
-    top += [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:3] if trouble else [])]
+def frame(cols, rows, head, trouble, note, style, build, box, keys, tabs_row=None):
+    """The whole screen: the count, what is wrong, the tab strip, build(height)'s rows, a note, the open box and keys' rows; and where the second begins."""
+    head_rows = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
+    trouble_rows = [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:4] if trouble else [])]
+    tab_rows = [tabs_row] if tabs_row is not None else []
     # a phone's browser takes a tap beside an address as one on it, so the keys keep their distance
-    foot = [ink(style["note"], x) for x in ([*linked(note, cols)[:5], ""] if note else [])]
-    foot += box
+    note_rows = [*linked(note, cols)[:5], ""] if note else []
+    show = len(trouble_rows)
+    if box:  # the open box stays in the frame: the note gives its rows first, before the box and keys
+        room = max(0, rows - len(keys) - len(head_rows) - len(tab_rows) - min(len(trouble_rows), 4) - len(box) - 1)
+        if len(note_rows) > room:
+            keep = max(0, room - 1)  # the blank separator takes one row too
+            note_rows = [*note_rows[:keep], ""] if keep else []
+        show = min(show, max(0, rows - len(keys) - len(head_rows) - len(tab_rows) - len(note_rows) - len(box) - 1))
+    foot = [ink(style["note"], x) for x in note_rows] + box
+    top = [*head_rows, *trouble_rows[:show], *tab_rows]
     out = [*top, *build(max(1, rows - len(top) - len(foot) - len(keys))), *foot]
     return [*out[:max(0, rows - len(keys))], *keys][:rows], len(top)

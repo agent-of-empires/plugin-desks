@@ -37,6 +37,7 @@ from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
 from .worker import DESIGN_ACTIONS
 
 ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a label's cards, on every desk
+TAB_NEEDS = "_needs"  # the leading tab: every desk, what waits for you first (not a valid desk id)
 LEFT_ROWS = 3  # jobs of a desk that are left for now; the group Parked has them all
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
@@ -49,14 +50,34 @@ WAITS = {"paused": "The desk is paused: your question waits until you resume it.
 CLOSED = {"replaced": "replaced by the next card", "withdrawn": "withdrawn", "ended": "the item ended", "set aside": "set aside"}
 
 
+def tabs(host, need):
+    """The terminal's tab strip: Needs you (every desk) first, then one tab per desk in registry order.
+    Empty while there is only one desk: Needs you and that desk show the same list.
+    `needs` is what the first line counts: cards, stuck desks and drafts. `cards` are its waiting cards' keys,
+    and the current label keys, whose reply drafts are protected on every tab."""
+    if len(host.registry) < 2:
+        return []
+    rows = host.waiting(whole=True)
+    labels = [[ALL, LABEL + name] for name in host.labels.groups()]
+    out = [{"desk": TAB_NEEDS, "title": "Needs you", "needs": need, "cards": [[r["desk"], r["key"]] for r in rows] + labels}]
+    for did in host.registry:
+        w = host.workers.get(did)
+        row = host.desk_row(did)
+        title = (w.desk.name if w else host.registry[did].name).removesuffix(" desk")
+        out.append({"desk": did, "title": title, "needs": row.get("need", 0) + slots.stuck(row),
+                    "cards": [[r["desk"], r["key"]] for r in rows if r["desk"] == did]})
+    return out
+
+
 def view(host, params):
     p = params if isinstance(params, dict) else {}
     need = host.front()["desks"]["need"]
     w = host.workers.get(p.get("desk")) if isinstance(p.get("desk"), str) else None
     page, more = slots.PAGE, {}
     key = p.get("key") if isinstance(p.get("key"), str) else ""
+    tab = p.get("tab") if isinstance(p.get("tab"), str) else None
     if p.get("key") is None:
-        sections = listed(host, p.get("order") == "time")
+        sections = listed(host, p.get("order") == "time", tab)
     elif p.get("desk") == ALL and key.startswith(LABEL):
         rows = host.labels.groups().get(key[len(LABEL):], [])
         press = host.labels.public(key[len(LABEL):])
@@ -80,7 +101,8 @@ def view(host, params):
         more = {**form(it), **({"hold": {"at": it["answer"]["at"], "ms": hold}} if (hold := state.hold_ms(it)) else {})}
     else:
         sections = [{"rows": [{"text": "This item is not there any more."}]}]
-    return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]], **more}
+    return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]],
+            "tabs": tabs(host, need), "active": tab or TAB_NEEDS, **more}
 
 
 def form(it):
@@ -108,19 +130,24 @@ def typed(p):
 
 
 # the list ------------------------------------------------------------------------------------
-def listed(host, by_time=False):
-    """by_time: the cards that wait in one group, the longest first, as on the page's All."""
+def listed(host, by_time=False, tab=None):
+    """by_time: the cards that wait in one group, the longest first, as on the page's All. tab: one desk's tab, else every desk."""
+    one = tab not in (None, TAB_NEEDS)
     if len(host.registry) > 1 and all((w := host.workers.get(did)) and w.is_new() for did in host.registry) and not host.designing("waiting"):
-        return [*waits_on_github(host), *places.added(host)]
+        if one:
+            return [*waits_on_github(host, tab), *(s for s in places.added(host) if (s.get("open") or {}).get("desk") == tab)]
+        return [*waits_on_github(host, next(iter(host.workers), None)), *places.added(host)]
+    dids = [tab] if one and tab in host.registry else [] if one else list(host.registry)
+    workers = [w for did in dids if (w := host.workers.get(did))]
     out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
     for r in host.waiting(whole=True):
         waits[r["desk"], r["key"]] = r
-    for did in host.registry:
+    for did in dids:
         row, w = host.desk_row(did), host.workers.get(did)
         rows = [{"text": row["why"], "style": "warn"}] if row.get("why") and not w else []
         if w:
             rows += places.warned(w)
-            which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
+            which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 and not one else ""
             mine = grouped(w, waits)
             if by_time:
                 groups["need"] += [{**r, "text": which + r["text"]} for r in mine["need"]]
@@ -132,27 +159,30 @@ def listed(host, by_time=False):
             rows += jobs(w, row)
         out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
                     "note": places.status(row)})
-    out[:0] = labelled(host)
+    if not one:
+        out[:0] = labelled(host)
     if by_time and groups["need"]:
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
-    out[:0] = waits_on_github(host)
-    out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
+    out[:0] = waits_on_github(host, tab if one else next(iter(host.workers), None))
+    out += [*folded(workers, groups, one), *loose(workers)]
     orch = []
-    for w in host.workers.values():
+    for w in workers:
         orch += [ask] if (ask := asking(host, w)) else []
         if sid := w.store.data["orch"]["session"]:
-            orch.append({"text": f"Open the {w.desk.orch_title}", "open": session(w, sid)})
+            orch.append({"text": f"Open the {w.desk.orch_title}", "open": {**session(w, sid), "desk": w.desk.id}})
     if orch:
         out.append({"title": "Orchestrators", "rows": orch})
-    drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
-    return [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+    if not one:
+        drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
+        out = [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+    return out
 
 
-def waits_on_github(host):
-    """The first line of places.reads_wait: the list cuts a long one, so it opens a desk, whose page has the reason too."""
-    did = next(iter(host.workers), None)
+def waits_on_github(host, did):
+    """The first line of places.reads_wait: the list cuts a long one, so it opens a desk, whose page has the reason too.
+    It is about every desk, so every desk tab shows it; did is the desk it opens."""
     return [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host)]
 
 
@@ -262,7 +292,7 @@ def waits_row(it):
     return f"{waits_note(it)}, {age(it['waits']['since'])}" if it.get("waits") else ""
 
 
-def folded(workers, groups):
+def folded(workers, groups, one=False):
     """The groups but the first, each with whether its desks keep it open, and what was done today."""
     out, workers = [], list(workers)
     today = sum(len(w.progress()[1]) for w in workers)
@@ -270,16 +300,18 @@ def folded(workers, groups):
         if g == "need" or not groups[g]:
             continue
         dids = [*dict.fromkeys(r["open"]["desk"] for r in groups[g])]
-        is_open = all(not w.store.data["listFolds"].get(g, g in FOLDED) for w in workers if w.desk.id in dids)
-        out.append({"title": label, "note": f"{today} today, {len(groups[g])} in all" if g == "done" and today else str(len(groups[g])), "rows": groups[g],
-                    "fold": True, "group": {"name": g, "desks": dids, "open": is_open}})
+        opens = [not w.store.data["listFolds"].get(g, g in FOLDED) for w in workers if w.desk.id in dids]
+        group = {"name": g, "desks": dids, "open": all(opens)}
+        note = f"{today} today, {len(groups[g])} in all" if g == "done" and today and not one else str(len(groups[g]))
+        out.append({"title": label, "note": note, "rows": groups[g], "fold": True, "group": group})
     return out
 
 
 def loose(workers):
-    """The maintainer's open PRs that no item names (look.py)."""
+    """The maintainer's open PRs that no item names (look.py), each with the desk that saw it."""
     prs = {(x["repo"], x["num"]): x["untrusted"]["title"] for w in workers for x in w.loose_prs()}
-    rows = [{"text": f"{repo.split('/')[-1]}#{num} {title}", "open": {"url": f"https://github.com/{repo}/pull/{num}"}} for (repo, num), title in prs.items()]
+    rows = [{"text": f"{repo.split('/')[-1]}#{num} {title}", "open": {"url": f"https://github.com/{repo}/pull/{num}"}}
+            for (repo, num), title in prs.items()]
     return [{"title": "Open PRs on no item", "note": str(len(rows)), "rows": rows}] if rows else []
 
 
