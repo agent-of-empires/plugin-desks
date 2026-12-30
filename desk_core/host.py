@@ -23,6 +23,7 @@ from .choices import Choices
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
+from .dream import NOTICE, Dreams
 from .fields import shown
 from .gh import Gh
 from .labels import SHOWN as LABELS_SHOWN, Labels
@@ -114,6 +115,7 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.designer = Designer(self)
+        self.dreams = Dreams(self)
         self.jobs = Jobs()
         self.actions = queue.Queue()
         self.tick_due = threading.Event()  # a __tick__ is queued or running
@@ -249,6 +251,14 @@ class Host:
             return getattr(self.designer, what)(*args)
         except Exception as e:
             log(f"designer: {what} failed: {type(e).__name__}: {e}")
+            return None
+
+    def dreaming(self, what, *args):
+        """The same for the dreams."""
+        try:
+            return getattr(self.dreams, what)(*args)
+        except Exception as e:
+            log(f"dream: {what} failed: {type(e).__name__}: {e}")
             return None
 
     def approved(self, did, data):
@@ -539,12 +549,13 @@ class Host:
         else:
             self.handle(method, {})
 
-    def spawn(self, argv, done, worker=None):
-        """Run the aoe CLI beside the jobs; done(code, out, err) is a job of its own, for the desk's worker when
-        one asked."""
+    def spawn(self, argv, done, worker=None, text=None, cwd=None):
+        """Run the aoe CLI, or Claude with `text` to read, beside the jobs; done(code, out, err) is a job of its own, for the
+        desk's worker when one asked."""
         def go():
             try:
-                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, cwd=cwd,
+                                   **({"stdin": subprocess.DEVNULL} if text is None else {"input": text}))
                 res = (r.returncode, r.stdout, r.stderr)
             except (OSError, subprocess.TimeoutExpired) as e:
                 res = (-1, "", str(e))
@@ -783,6 +794,7 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.dreaming("tick")
             self.attachments.sweep()
             self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
@@ -828,6 +840,8 @@ class Host:
         elif method == "session.status.changed" and self.designing("status", params.get("session_id"), params.get("to")):
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
+            if method == "plugin.settings.changed":
+                self.dreaming("switched", params)
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "project.add"):
             self.page_action(method, params)
@@ -955,6 +969,7 @@ class Host:
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"readsWait": wait} if (wait := self.reads_wait()) else {}),
+                          **({"dreams": list(NOTICE)} if self.dreaming("notice") else {}),
                           **({"message": message} if message else {}),
                           **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}

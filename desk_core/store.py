@@ -43,6 +43,7 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
+        "dream": {},      # when it last dreamed and what came of it (dream.py)
         "notify": False,  # whether the maintainer wants a notification for each new card
         "orchestrator": {},  # {agent?, model?}: this desk's orchestrator session overrides over the global settings
         "every": None,    # minutes between two batches of them (times.EVERY); None: as all desks

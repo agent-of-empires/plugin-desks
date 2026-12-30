@@ -672,7 +672,8 @@ def open_card(w, item, c, looked=None):
     w.keep_media(item, looked)
     w.show_media(item["key"])
     w.host.make(w.desk.id, item["key"])
-    w.host.phone.card(w, item)
+    if not c.get("dream"):  # made at night, and it waits for the morning
+        w.host.phone.card(w, item)
 
 
 def drop_card(w, p):
