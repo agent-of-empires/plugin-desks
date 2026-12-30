@@ -672,8 +672,8 @@ class Worker:
                *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
-               # never -y: in the terminal view every session runs in a mode that judges each action
-               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") and not acp else []),
+               # never -y; only a named claude gets its mode flag, which another agent refuses
+               *(["--extra-args", "--permission-mode auto"] if tool == "claude" and not acp else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
@@ -1202,9 +1202,13 @@ class Worker:
         if new is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
+            it = self.proposal()
+            dreamed = it and (it.get("card") or {}).get("dream")
             gone = self.withdraw_proposal()
+            if dreamed:  # the desk's own: nobody proposes it again, and dream mode waits while it is open
+                self.end(it, "dropped", "A Restore replaced the text it was made from.")
             self.event({"type": "rules_changed", "kind": "restore", "why": why, "version": new["id"],
-                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone else {})})
+                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone and not dreamed else {})})
             self.msg("instructions", "Restored. The orchestrator hears of it now." + (
                 " The change that waited on a card was made from the text before, so that card is withdrawn." if gone else ""))
         self.save()

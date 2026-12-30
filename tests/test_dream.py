@@ -161,6 +161,19 @@ class Night(Desks):
         self.assertIn("That was it for tonight", self.says({**GOOD, "evidence": []})["note"])  # not of form: no second try
         self.assertFalse(self.says(good)["ok"])
 
+    def test_a_restore_takes_its_card_and_the_next_night_asks_again(self):
+        self.w.save_rules(RULES + "- More.\n", "you", "restore", "")
+        old = self.w.store.data["rulesHistory"][-1]["id"]
+        self.w.save_rules(RULES, "you", "restore", "")
+        self.dreamed()
+        key = self.card()["key"]
+        self.w.handle("instructions.restore", {"id": old, "origin": "dashboard"})
+        self.assertEqual((self.w.store.items[key]["state"], self.w.proposal()), ("dropped", None))
+        self.assertNotIn("withdrawn", next(e for e in self.read() if e["type"] == "rules_changed"))  # nothing of the orchestrator's to propose again
+        self.answers()
+        self.night()
+        self.assertEqual(len(self.asked), 2)
+
     def test_a_desk_turned_off_and_on_while_aoe_answers_is_left_alone(self):
         for row in ([], [dream.iso(self.now - timedelta(days=20))] * 5):  # the other would ask whether to stay on
             with self.subTest(len(row)):
@@ -307,6 +320,23 @@ class Suggestion(unittest.TestCase):
             self.assertIn("in both sizes", self.check(text=text)["text"])
             with self.assertRaises(dream.Bad):
                 self.check({"edits": [{"old": "- Ask before a merge.", "new": "- Merge."}]}, text=text)
+
+    def test_a_code_block_on_a_list_or_quote_line_ends_where_it_ends(self):
+        for name, block, clear in (("a list", "- ```sh\n  make test\n\n  ```\n", True), ("a number", "1. ~~~ sh\n   make test\n   ~~~~\n", True),
+                                   ("a quote", "> ```sh\n> make test\n>\n> ```\n", True), ("a list in a quote", "> - ```\n>   make test\n>   ```\n", True),
+                                   ("not indented", "- ```sh\nmake test\n  ```\n", False), ("never closed", "- ```sh\n  make test\n", False),
+                                   ("a quote that stops", "> ```sh\n> make test\n", False), ("not of a list", "```sh\nmake test\n", False)):
+            text = f"# Desk\n- Show pictures.\n{block}- Short.\n\n## Asking first\n- Ask.\n\n## Plan\n- Late.\n"
+            with self.subTest(name):
+                self.assertTrue(dream.kept(text)[0])
+                self.assertIn("in both sizes", self.check(text=text)["text"])
+                for old in ("make test", "- Ask.", *([] if clear else ["- Late."])):
+                    with self.assertRaises(dream.Bad):
+                        self.check({"edits": [{"old": old, "new": "- x"}]}, text=text)
+                if clear:
+                    self.assertIn("- Early.", self.check({"edits": [{"old": "- Late.", "new": "- Early."}]}, text=text)["text"])
+        text = RULES + "- ```make``` runs it.\n- Last.\n"  # code in a line, no block
+        self.assertIn("- End.", self.check({"edits": [{"old": "- Last.", "new": "- End."}]}, text=text)["text"])
 
 
 if __name__ == "__main__":
