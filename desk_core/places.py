@@ -345,7 +345,8 @@ def desk(host, did, asks, agent=None, probe=False):
         rows.append(do(did, DESK, "Working hours edit", "desk.schedule", f"Change the {d.name}'s working hours?",
                        f"Current: {names} {sched.get('start')}-{sched.get('end')}.",
                        fields={"days": "days", "start": "start", "end": "end"},
-                       defaults={"days": ",".join(str(dd) for dd in sched.get("days", [])), "start": sched.get("start"), "end": sched.get("end")}))
+                       defaults={"days": ",".join(DAYS[dd] for dd in sched.get("days", []) if isinstance(dd, int) and 0 <= dd <= 6),
+                                 "start": sched.get("start"), "end": sched.get("end")}))
     else:
         rows.append(do(did, DESK, "Working hours on", "desk.schedule", f"Turn the {d.name}'s working hours on?",
                        "Mon-Fri 09:00-17:00.", params={"enabled": True, "days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}))

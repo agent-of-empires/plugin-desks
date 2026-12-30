@@ -750,7 +750,7 @@ class Worker:
                 return None
             if isinstance(part, str):
                 p = part.strip().lower()
-                if p.isdigit():
+                if p.isdecimal():
                     n = int(p)
                     if 0 <= n <= 6:
                         out.append(n)
@@ -811,7 +811,9 @@ class Worker:
             return None
         sh, sm = divmod(start, 60)
         best = None
-        for offset in range(0, 8):
+        # two weeks cover every weekday twice, so a weekly window skipped by a daylight-saving gap is
+        # found on its next occurrence instead of leaving the desk with no next start
+        for offset in range(0, 15):
             d = local.date() + timedelta(days=offset)
             if d.weekday() not in days:
                 continue
@@ -830,7 +832,10 @@ class Worker:
             for cand in cands:
                 if cand > local and (best is None or cand < best):
                     best = cand
-        return iso(best.astimezone(timezone.utc)) if best is not None else None
+        if best is not None:
+            return iso(best.astimezone(timezone.utc))
+        # never let a missing next-window time mean the desk runs outside its hours
+        return iso(now() + timedelta(days=1))
 
     def paused(self):
         manual = self.store.data.get("paused")
@@ -848,7 +853,7 @@ class Worker:
                 pass
         if self.in_schedule_window(sched):
             return None
-        return self.schedule_paused_until()
+        return self.schedule_paused_until() or iso(now() + timedelta(days=1))
 
     def call(self, method, params=None, **kw):
         return self.host.call(method, params, **kw)
@@ -1569,11 +1574,15 @@ class Worker:
     def _after_schedule_change(self, before, changed=True):
         """Save a schedule change; when it lets the desk run again, catch up as a manual resume does."""
         self.msgs.pop("schedule", None)  # a successful change clears an earlier refusal
+        if not changed:
+            # an unchanged resubmission leaves the last tick's state alone, so a window that opened
+            # since then still catches up on the next tick
+            return self.push()
         after = self.paused()
         self._last_paused = after
         self.save()
         self.push()
-        if changed and before and not after:
+        if before and not after:
             log("desk resumed by schedule: one catch-up refresh")
             self.orch.waited()
             self.orch.note("The desk's working hours changed; this refresh catches up.")
