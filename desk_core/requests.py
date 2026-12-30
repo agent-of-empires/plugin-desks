@@ -115,12 +115,10 @@ def news(folder, s, looks):
     return out
 
 
-def newest(folder, s):
-    """What the session stopped with, for its item: {text, file}; None when nothing is new since its last stop. A question
-    that its own file ends with goes before what another file says."""
-    each = {says(found): rel for rel, found in news(folder, s, "stops")}
-    text = says(sorted(each, key=lambda x: bool(ASKS.match(x)))) if each else None
-    return text and {"text": text, "file": each[text]}
+def stopped(folder, s):
+    """What the session stopped with, for its item: [{text, file}], one of each file with a line new since its last stop, the
+    newest last. Those that say how the work stands come after the others."""
+    return sorted(({"text": says(found), "file": rel} for rel, found in news(folder, s, "stops")), key=lambda x: bool(SAYS.match(x["text"])))
 
 
 def new(folder, s):

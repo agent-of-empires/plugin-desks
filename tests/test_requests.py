@@ -170,6 +170,22 @@ class Requests(Awake, Case):
             self.stop()
             self.assertEqual((self.item().get("asks") or {}).get("text"), asks)
 
+    def test_the_item_takes_the_new_lines_of_each_file_in_their_order(self):
+        ask = ("state.txt", "QUESTION: which base?")
+        for name, looks, shown in (("one text in two files", [[("state.md", "DONE-x"), ("review/state.txt", "DONE-y"), ("state.txt", "DONE-x")]], "DONE-x"),
+                                   ("answered in its file, then another file", [[ask], [("state.txt", "DONE-work"), ("review/state.txt", "DONE-review")]], "DONE-review"),
+                                   ("another file only", [[ask], [("review/state.txt", "DONE-review")]], ask[1]),
+                                   ("a fact last", [[("state.txt", "DONE-work"), ("review/state.txt", "HEAD abc")]], "DONE-work")):
+            with self.subTest(name):
+                self.setUp()
+                ago = 0
+                for lines, status in zip(looks, ("Waiting", "Idle")):  # it does not work in between
+                    for rel, line in lines:
+                        ago -= 1
+                        self.state(rel, line + "\n", ago=ago)
+                    self.w.session_status("S1", status)
+                self.assertEqual(self.item()["asks"]["text"], shown)
+
     def test_only_its_own_file_takes_a_question_back(self):
         later = lambda: setattr(self, "at", getattr(self, "at", 0) + 1) or -self.at
         for fact in ("HEAD abc", "DONE-review x"):
