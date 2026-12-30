@@ -27,7 +27,7 @@ FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages 
 SHAPE = 4  # of item["watch"]; one from before is read afresh once (upgrade)
 SAID_MAX, SAID_TEXT = 100, 300  # the comments a drafted reply can quote: how many are kept, and how much of each
 GONE = (404, 410)  # a PR that is not there, or that the gh login cannot see: no next read will find it
-MARKUP = re.compile(r"<!--.*?-->|</?[a-zA-Z][^>]*>", re.S)
+MARKUP = re.compile(r"</?[a-zA-Z][^<>]*>")
 
 
 def clip(s, n=TEXT_MAX):
@@ -566,8 +566,12 @@ def merge_phrase(st):
 
 
 def plain(body):
-    """A review's text without the markup bots wrap theirs in."""
-    return MARKUP.sub(" ", str(body or ""))
+    """A review's text without the markup bots wrap theirs in, in one pass over it."""
+    text, out, at = str(body or ""), [], 0
+    while (start := text.find("<!--", at)) >= 0 and (end := text.find("-->", start + 4)) >= 0:
+        out.append(text[at:start])
+        at = end + 3
+    return MARKUP.sub(" ", " ".join([*out, text[at:]]))
 
 
 def review_texts(st, got, me):

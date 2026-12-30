@@ -4,6 +4,7 @@ floor, and no more reads once the PR merged or closed."""
 import hashlib
 import json
 import re
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,6 +110,24 @@ def checks(*runs):
 def rules(*names):
     """The base branch's rules: these checks are required."""
     return {"rules": {"nodes": [{"parameters": {}}, {"parameters": {"requiredStatusChecks": [{"context": n} for n in names]}}]}}
+
+
+class Plain(unittest.TestCase):
+    def test_markup_goes_and_the_words_stay(self):
+        for body, text in (("<details><summary>Walkthrough</summary>\n\nTwo files</details>", "Walkthrough Two files"), ("a<!-- <b>not shown</b> -->b", "a b"),
+                           ("one <!-- x --> two <!-- y\nz --> three", "one two three"), ("a <!-- not closed", "a <!-- not closed"), ("1 < 2 and 3 > 2", "1 < 2 and 3 > 2"),
+                           ("<!--> --> z", "z"), (None, "")):
+            self.assertEqual(" ".join(watch.plain(body).split()), text)
+
+    def test_a_long_text_takes_one_pass(self):
+        """Ten times the text, about ten times the work, not a hundred."""
+        for piece in ("<!--", "<a ", "</a", "-->", "<!-- --"):
+            took = []
+            for n in (400, 4000):
+                start = time.process_time()
+                watch.plain(piece * n)
+                took.append(time.process_time() - start)
+            self.assertLess(took[1], max(took[0], 0.004) * 40, piece)
 
 
 class Watched(Case):
