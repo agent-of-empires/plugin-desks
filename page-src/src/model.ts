@@ -544,6 +544,8 @@ export interface DeskState {
   connected: boolean;
   lastRev: number;
   busy: Record<string, Busy>;
+  /** Look again or Start new ones is under way: of all desks, so it is no `busy`, which each desk has its own of */
+  listing?: "look" | "start";
   msgs: Record<string, string>;
   /** a Pause or Resume under way, or why it was not sent, per desk: for the desk's own page and the overview */
   pauses: Record<string, { busy?: boolean; msg?: string }>;
@@ -754,6 +756,7 @@ export type Action =
   | { type: "draft"; key: string; text: string; desk?: string }
   | { type: "msg"; key: string; text: string | null; desk?: string }
   | { type: "busy"; key: string; busy: Busy | null; desk?: string }
+  | { type: "listing"; action?: "look" | "start" }
   | { type: "pause"; desk: string; busy?: boolean; msg?: string };
 
 const without = <T>(o: Record<string, T>, ...keys: string[]) => {
@@ -1400,6 +1403,8 @@ function step(s: DeskState, a: Action): DeskState {
     case "busy":
       if (a.busy && isAnswer(a.busy)) s = { ...s, given: give(s, a.key, a.busy) };
       return { ...s, busy: a.busy ? { ...s.busy, [a.key]: a.busy } : without(s.busy, a.key) };
+    case "listing":
+      return { ...s, listing: a.action };
     case "pause":
       return { ...s, pauses: { ...s.pauses, [a.desk]: { busy: a.busy, msg: a.msg } } };
   }

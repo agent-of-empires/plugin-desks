@@ -279,7 +279,7 @@ class OwningSession(Watched):
                 ("Stopped as last seen", session(lastStatus="Stopped"), failed, False),
                 ("Error as last seen", session(lastStatus="Error"), failed, False),
                 ("Stopped as listed now", lambda: self.listed[0].update(status="Stopped"), failed, False),
-                ("not listed", lambda: self.listed.clear(), failed, False),
+                ("not listed", self.purged, failed, False),
                 ("listed with no status", lambda: self.listed[0].pop("status"), failed, False),
                 ("someone else's PR", theirs, failed, False)):
             with self.subTest(name):

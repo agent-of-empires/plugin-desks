@@ -171,7 +171,7 @@ function deskList() {
   const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state) && r.step !== "starting").length;
   return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, cards, need,
     ...(H.desks.message ? { message: { at: H.desks.message.at, text: H.desks.message.text, n: H.desks.message.to.length } } : {}),
-    ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}), ...(H.desks.readsWait ? { readsWait: H.desks.readsWait } : {}) };
+    ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}), ...(H.desks.readsWait ? { readsWait: H.desks.readsWait } : {}), ...(H.desks.noneListed ? { noneListed: H.desks.noneListed } : {}) };
 }
 // what is in progress on each desk and what it finished today (the fixtures' day); H.desks.progress has made-up lines
 function progress() {
@@ -582,6 +582,8 @@ function onRequest({ data: m }) {
         };
         setTimeout(said, H.desks.moveLate || 0);
       }
+      if (m.params.method === "desks.look" && H.desks.noneListed && !H.desks.mute) H.desks.noneListed = H.desks.back ? null : { looks: H.desks.noneListed.looks + 1, none: true };
+      if (m.params.method === "desks.start" && H.desks.noneListed) H.desks.noneListed = H.desks.fails ? { looks: H.desks.noneListed.looks } : null;
       if (m.params.method === "desks.message" && !H.desks.mute) {
         const { text, by, desks } = m.params.params;
         const why = H.desks.messageRefused || "";

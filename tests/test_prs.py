@@ -42,7 +42,7 @@ class Two(unittest.TestCase):
     def start(self):
         """The plugin starts, with what is on the disk."""
         self.host = Host(registry(), io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
-        self.host.t.call = lambda *a, **k: {}  # no aoe answers here
+        self.host.t.call = lambda m, *a, **k: {"sessions": []} if m == "sessions.list" else {}  # an aoe with nothing in it
         from desk_core.worker import Worker
         for did, desk in registry().items():
             w = self.host.workers[did] = Worker(desk, host=self.host)

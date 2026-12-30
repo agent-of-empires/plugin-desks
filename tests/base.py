@@ -63,6 +63,11 @@ class Case(unittest.TestCase):
         self.panes = {}  # session id -> what aoe session capture prints (--json: as a dict)
         self.w.run_aoe = lambda args, timeout=60: Case.fake_aoe(self, args, timeout)
 
+    def purged(self):
+        """The sessions are gone from aoe, which still lists one of the maintainer's own."""
+        self.listed[:] = [{"id": "mine"}]
+        self.w.host.listing.seen = {"mine"}
+
     def fake_aoe(self, args, timeout=60):
         self.aoe_calls.append(list(args))
         if args == ["profile", "list"]:

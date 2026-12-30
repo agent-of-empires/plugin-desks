@@ -328,7 +328,10 @@ class Designer:
             if error.kind in PROMPTED:
                 x["state"] = "asks"
             elif error.kind in GONE:
-                self.failed(x, "Its session is gone.")
+                ids = self.host.listing.look()
+                same = (x.get("session"), x.get("say"), x.get("tells")) == (sid, line, tells)  # the look gave up the lock too
+                if same and ids is not None and sid not in ids and self.host.listing.before is None:
+                    self.failed(x, "Its session is gone.")
             return
         x.pop("say")
         if x["state"] == "asks":
@@ -347,6 +350,8 @@ class Designer:
 
     # what it does ---------------------------------------------------------------------------------
     def tick(self):
+        if self.host.listing.before is not None:
+            return
         before = json.dumps(self.designs)
         for x in list(self.designs):  # a click can drop one while the host answers
             if x["state"] in OPEN:
@@ -358,17 +363,21 @@ class Designer:
     def find_gone(self):
         """A session that ended, or that aoe lists no more, writes no draft: its design says so. At the second tick
         that finds it so: aoe may list a new one late, and one that stops can have written its draft just then."""
-        busy = [x for x in self.designs if x["state"] in BUSY]
+        busy = [(x, x.get("session")) for x in self.designs if x["state"] in BUSY]
         was, self.went = self.went, {}
         if not busy:
             return
         try:
-            rows = (self.host.call("sessions.list", {}) or {}).get("sessions") or []
+            rows = self.host.listing.rows()
         except HostError as e:
             return log(f"sessions.list: {e}")
+        if self.host.listing.before is not None:
+            return
         rows = {r.get("id"): r for r in rows}
-        for x in busy:
-            r = rows.get(x["session"]) or {"trashed": True}
+        for x, sid in busy:
+            if x.get("session") != sid or x["state"] not in BUSY:
+                continue  # started over while aoe listed
+            r = rows.get(sid) or {"trashed": True}
             why = ("Its session is gone from aoe." if r.get("trashed") else "Its session was archived." if r.get("archived")
                    else "Its session has stopped." if r.get("status") in ("Stopped", "Error") else None)
             if why and x["n"] in was:

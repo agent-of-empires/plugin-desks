@@ -21,6 +21,15 @@ of a desk turned off, whose orchestrator session and data it leaves alone; a com
 is off answers `ok: false` with the reason, and its page entry says it is off. It sends the home
 pane its count across desks.
 
+**When aoe lists none of the sessions.** (`desk_core.listing`) aoe can suddenly answer `sessions.list` from another data folder. So a session that is missing counts as gone only when aoe
+lists it as trashed or archived, or still lists another one that was there at the last good look, the maintainer's own too. When all of them are missing, no desk starts an orchestrator or a
+session, forgets one or sends a message, until one is listed again; the page's frame has `noneListed {looks, none?, said?}` meanwhile, and the page action
+`desks.look` asks aoe at once. A `deleted` event and a `session_not_found` only make it ask, since aoe makes that event by comparing its lists, and a look that fails changes nothing.
+Nor does an answer that was asked for before the hold began or ended: the lock is free while aoe answers, and `Listing.turn` counts these changes. Once `desks.look`
+got an answer and found none (`none`), `desks.start` looks once more and then starts a new orchestrator for each desk that is on; a desk turned off and on meanwhile starts its own (`orch.anew`), and
+once each has, the desks go on too. The missing ids go to `away.json` first, and while that can't be saved the desks wait on (`said`): nothing needs them any more, and the work sessions stay attached as Stopped. When one of them is listed again, the old list is
+back: they go on, an earlier orchestrator is listed for removal, and one still missing is gone. The worker sets `AOE_NO_AUTOSTART`, so no call of the CLI starts a daemon in whatever data folder it finds.
+
 **The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
 which desks there are, in the order both views show them. `desk.move {desk, to, after?}` puts a desk right before another, or right after it; a new one, and one brought back, goes to the end. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
@@ -604,7 +613,7 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
 (`rev` counts what was sent).
 
-- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?, readsWait?}` is the list for the
+- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?, readsWait?, noneListed?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
   `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one, `late` how many of them are late; `live` counts its sessions at work and `left` its parked items. `named` has the
   token of a page's rename (`by`) with why it was not taken, or "".

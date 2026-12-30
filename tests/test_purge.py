@@ -72,7 +72,7 @@ class Purge(Case):
         self.assertEqual(self.purges(), ["S1"])
         self.w.forget("w1")  # the item went, 14 days on; its session is still there
         self.assertEqual(self.purges(), ["S1"])
-        self.listed.clear()
+        self.purged()
         self.w.sync_sessions()
         self.assertEqual(self.purges(), [])
 

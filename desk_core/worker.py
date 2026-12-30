@@ -63,7 +63,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASK_TITLE = 80
 ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.move", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "desk.schedule", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.move", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", "desks.look", "desks.start", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "desk.schedule", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -480,14 +480,15 @@ class Worker:
         """Each waiting answer into its card's session, and each PR notice into the session named for
         it (watch.notice). An answer that does not arrive is an event, unless its item ended
         meanwhile; a notice's news goes to the orchestrator either way, marked "sentTo" when it arrived.
-        One a restart or a failed save left waiting goes at the next tick."""
+        One a restart or a failed save left waiting goes at the next tick, as all do while aoe can't list its sessions."""
         waiting = self.store.data["relays"]
-        while waiting:
+        if waiting and self.host.listing.look() is None:
+            return
+        while r := next((x for x in waiting if not self.host.listing.hides(self, x["session"])), None):
             self.save()  # the answer is read for good before its session hears of it
-            r = waiting[0]
             if "news" in r:
                 self.relay_news(r)
-                waiting.pop(0)
+                waiting.remove(r)
                 continue
             try:
                 self.tell(r["session"], r["text"], f"card-{r['card']}")
@@ -497,7 +498,7 @@ class Worker:
                 else:
                     self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
                                 "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
-            waiting.pop(0)
+            waiting.remove(r)
 
     def relay_news(self, r):
         row = self.session_row(r["session"])  # before the checks, as the pane read: both give up the lock
@@ -598,6 +599,8 @@ class Worker:
         only), the quota floor."""
         if self.paused():
             raise CommandError("Not started: the desk is paused; the maintainer resumes it.")
+        if self.host.listing.holds(self):
+            raise CommandError("Not started: aoe lists none of the desks' sessions right now; try again when it does.")
         disk = self.disk()
         if disk and disk["low"]:
             raise CommandError(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
@@ -685,6 +688,8 @@ class Worker:
     def make_orch(self):
         o = Orchestrator(self.store.data["orch"], self.call, self.cfg, self.spawn, desk=self.desk)
         o.paused = lambda: self.paused() or self.retired()  # no message to the orchestrator and no new one
+        o.waits_for_list = lambda: self.host.listing.holds(self)
+        o.missing = lambda sid: self.host.listing.missing(self, sid)
         o.save = self.save
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
         o.session_settings = self.orch_session_settings
@@ -2213,7 +2218,7 @@ class Worker:
         out += [(sid, {}, None, "an earlier orchestrator session, replaced since")
                 for sid in self.store.data["orch"]["old"] if sid not in self.store.data["sessions"]]
         return [{"id": sid, "key": s.get("key"), "since": at, "run": self.purge_cmd(sid), "why": why}
-                for sid, s, at, why in out]
+                for sid, s, at, why in out if sid not in self.host.listing.away]  # nothing there to purge
 
     def disk_free_gb(self):
         return self.host.disk_free_gb()  # one disk for every desk
@@ -2309,8 +2314,11 @@ class Worker:
 
     def all_rows(self):
         """sessions.list's rows, and the rows of every other profile a tracked session is in. A
-        profile aoe can't list keeps its sessions as the desk last knew them."""
-        rows = (self.call("sessions.list", {}) or {}).get("sessions", [])
+        profile aoe can't list keeps its sessions as the desk last knew them. None while the list is not to be trusted (listing.py),
+        also when that began or ended while the other profiles were listed."""
+        rows, turn = self.host.listing.rows(), self.host.listing.turn
+        if self.host.listing.holds(self):
+            return None
         data = self.store.data
         others = {}
         for sid in [*data["sessions"], *data["trashed"]]:
@@ -2322,7 +2330,7 @@ class Worker:
             if got is None:
                 got = [{"id": sid, "trashed": sid in data["trashed"], "stale": True} for sid in sids]
             rows = [*rows, *got]
-        return rows
+        return rows if self.host.listing.turn == turn else None
 
     def session_row(self, sid, profile=None):
         """The listed row for sid in its profile (the stored one, or the one given), trashed
@@ -2334,7 +2342,7 @@ class Worker:
                 return None
         else:
             try:
-                rows = (self.call("sessions.list", {}) or {}).get("sessions") or []
+                rows = self.host.listing.asked()
             except HostError as e:
                 log(f"sessions.list: {e}")
                 return None
@@ -2350,7 +2358,9 @@ class Worker:
         except HostError as e:
             log(f"sessions.list: {e}")
             return
-        data, o = self.store.data, self.store.data["orch"]
+        if sessions is None:
+            return
+        data, o, turn = self.store.data, self.store.data["orch"], self.host.listing.turn
         pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")
@@ -2375,7 +2385,7 @@ class Worker:
                     # only the message: a background command may still run, so a session to replace waits for aoe's own Idle
                     self.orch.host_status, self.orch.assumed = "Idle", False
                     self.orch.nudge()
-        self.forget_gone(sessions, listed_then)
+        self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
             self.session_status(sid, status, row)
 
@@ -2389,8 +2399,12 @@ class Worker:
         return ((self.profile_of(sid), sid) in self.acp_known or bool(rec.get("acp"))
                 or any(k in (rec.get("stall") or {}) for k in ("pos", "rl")))
 
-    def forget_gone(self, sessions, listed_then):
-        data, o = self.store.data, self.store.data["orch"]
+    def forget_gone(self, sessions, listed_then, turn):
+        """turn: Listing.turn when this list was judged. What it says is over once that moved, also in the middle: an event can
+        wake the orchestrator, which gives up the lock."""
+        data, o, listing = self.store.data, self.store.data["orch"], self.host.listing
+        if listing.turn != turn:
+            return
         stale = {s.get("id") for s in sessions if s.get("stale")}
         parked = {}
         for s in sessions:
@@ -2404,18 +2418,36 @@ class Worker:
         self.reconcile_sessions(stale)
         live = {s.get("id") for s in sessions if not s.get("trashed")}
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
-        for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"]]:
+        hidden = lambda sid: sid not in in_trash and listing.keeps(self, sid)
+        for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"] and not hidden(sid)]:
+            if listing.turn != turn:
+                return
+            if sid not in data["sessions"]:
+                continue
             self.gone(sid, "in aoe's trash" if sid in in_trash else "missing from sessions.list", trashed=sid in in_trash)
-        for sid in [sid for sid in data["trashed"] if sid not in in_trash]:
+        for sid in [sid for sid in data["trashed"] if sid in live or sid not in in_trash and not hidden(sid)]:
+            if listing.turn != turn:
+                return
+            if sid not in data["trashed"]:
+                continue
             if sid in live:
                 self.restored(sid, archived="archived" in self.parked.get(sid, []))
             else:
                 del data["trashed"][sid]  # purged: it stops counting
+        if listing.turn != turn:
+            return
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
-            self.orch.gone("missing from sessions.list")
+            if o["session"] not in in_trash and (listing.before is not None or listing.unread):
+                pass  # one a desk made anew meanwhile: it stays until the list can be trusted
+            elif o["session"] in listing.away:  # this desk was off: listed for removal should it come back
+                self.orch.retire("the maintainer started new ones while aoe did not list it")
+            else:
+                self.orch.gone("missing from sessions.list")
         elif o["session"] and "archived" in self.parked.get(o["session"], []):
             self.orch.gone("archived")
-        o["old"] = [sid for sid in o["old"] if sid in live or sid not in listed_then["old"]]
+        o["old"] = [sid for sid in o["old"] if sid in live or sid not in listed_then["old"] or hidden(sid)]
+        for sid in [sid for sid in data["sessions"] if sid not in live and sid in listing.away]:
+            self.session_status(sid, "Stopped")  # last: it reads the session's pane
 
     def forget_gone_at_start(self):
         o = self.store.data["orch"]
@@ -2425,7 +2457,9 @@ class Worker:
         except HostError as e:
             log(f"sessions.list: {e}")
             return
-        self.forget_gone(sessions, then)
+        if sessions is None:
+            return
+        self.forget_gone(sessions, then, self.host.listing.turn)
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
         st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None
@@ -2541,6 +2575,9 @@ class Worker:
         if kind not in ("deleted", "trashed"):
             return
         o = self.store.data["orch"]
+        known = sid == o["session"] or any(sid in x for x in (o["old"], self.store.data["sessions"], self.store.data["trashed"]))
+        if kind == "deleted" and known and self.host.listing.missing(self, sid):
+            return
         self.gone(sid, f"session {kind} at {params.get('at') or '?'}", trashed=kind == "trashed")
         o["old"] = [x for x in o["old"] if x != sid]
         if sid == o["session"]:

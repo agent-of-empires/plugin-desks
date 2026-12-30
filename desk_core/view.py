@@ -2,10 +2,10 @@
 card whole, or a place (places.py): a desk, its instructions, Manage desks, a draft. Looking changes no state, and not which card is open on the page. Every word, group and order is
 decided here; the program draws what it gets and knows no desk.
 
-{ok, head, page, sections: [{title?, note?, fold?, group?, open?, rows: [{text, note?, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
+{ok, head, page, sections: [{title?, note?, fold?, group?, open?, rows: [{text, note?, style?, indent?, sub?, aside?, more?, whole?, live?, part?, open?}]}], form?}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
 on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for, where the answer to the maintainer's message is, or how it ended. `style` is title, head, dim, code, warn, add or del.
-`more`: the row goes with the one above. `fold`: the rows start hidden; with `group` {name, desks, open}, the desks keep whether it is open, as the page
+`more`: the row goes with the one above; `whole`: the list doesn't cut it. `fold`: the rows start hidden; with `group` {name, desks, open}, the desks keep whether it is open, as the page
 does. `open` is what Enter does: {desk, key} a card or a place; {url} an address, {page} a place on the dashboard, {session,
 profile?} an aoe session; or {act, desk, key?, ...}, a part of what the maintainer sends with `desks.act` (Host.act): the program
 marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a confirm.
@@ -42,7 +42,7 @@ LEFT_ROWS = 3  # jobs of a desk that are left for now; the group Parked has them
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
 AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "desk.schedule", "orch.retry", "project.add", "notify.set", "orch.set", "instructions.restore"}
-ACTS = AT_WORK | {"notify.every", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
+ACTS = AT_WORK | {"notify.every", "desks.look", "desks.start", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
          "stopped": "Its orchestrator stopped: your question waits until you retry it.",
@@ -199,9 +199,9 @@ def listed(host, by_time=False, tab=None):
 
 
 def waits_on_github(host, did):
-    """The first line of places.reads_wait: the list cuts a long one, so it opens a desk, whose page has the reason too.
-    It is about every desk, so every desk tab shows it; did is the desk it opens."""
-    return [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host)]
+    """What holds every desk up, so every tab shows it: that aoe lists no session, and the first line of places.reads_wait. The list
+    cuts a long one, so it opens a desk, whose page has the reason too; did is that desk."""
+    return [*places.none_listed(host, did), *({"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host))]
 
 
 def jobs(w, row):

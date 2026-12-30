@@ -233,7 +233,7 @@ class Relay(Case):
     def test_a_relay_that_fails_says_why_and_the_answer_still_arrives(self):
         self.started()
         self.run_("card.put", key="w1", body="b", session="S1", buttons=["Go"])
-        self.listed.clear()  # the session is gone from aoe
+        self.purged()
         self.w.sync_sessions = lambda: None
         self.refuse["sessions.message.send"] = __import__("desk_core.rpc", fromlist=["HostError"]).HostError(
             {"message": "session not found", "data": {"kind": "session_not_found"}})
