@@ -2483,7 +2483,8 @@ class Worker:
         return st if self.acp_orch_read() == (st, seq) else None
 
     def acp_orch_read(self):
-        """(status, highest_seq) of the orchestrator's history (its last 60 frames, all of a fresh session's), (None, None) when aoe can not be read."""
+        """(status, highest_seq) of the orchestrator's history (its last 60 frames, all of a fresh session's), (None, None) when aoe can
+        not be read, or another session took its place meanwhile."""
         sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
         base = [*(["-p", prof] if prof else []), "acp"]
         code, out, _err = self.run_aoe([*base, "status", sid, "--no-autostart", "--json"], timeout=20)
@@ -2497,6 +2498,8 @@ class Worker:
         # a fresh session is read from its first frame: only then can its startup count as Idle (stall.acp_status)
         since = 0 if not o["turns"] and not o["briefed"] else max(seq - 60, 0)
         code, out, _err = self.run_aoe([*base, "history", sid, "--no-autostart", "--json", "--since", str(since)], timeout=20)
+        if self.store.data["orch"]["session"] != sid:
+            return None, None
         try:
             return (stall.acp_status(out, whole=since == 0) if code == 0 else None), seq
         except ValueError:

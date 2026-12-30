@@ -248,19 +248,20 @@ class Designer:
 
     def add(self, x, tries):
         cfg = Config({"profile": aoe_profile(), "aoe": aoe_bin()})
-        s = {}
+        s, attempt = {}, x["try"]
         for k in ORCH_SETTINGS:
             try:
                 s[k] = (self.host.call("config.get", {"key": k}) or {}).get("value")
             except HostError as e:
                 log(f"config.get {k}: {e}")
+        if x not in self.designs or x["try"] != attempt:
+            return  # dropped or started over while aoe answered
         home = self.host.root / "designer"
         home.mkdir(parents=True, exist_ok=True)
         title, self.titles = f"Desk designer {self.titles}", self.titles + 1
         argv = add_argv(cfg, orch_settings(s), str(home), title, GROUP)
         self.save()  # what was asked for is kept, whatever becomes of the session
         log(f"designer {x['n']}: {' '.join(argv)}")
-        attempt = x["try"]
 
         def done(code, out, err):
             m = ADDED.search(out or "")

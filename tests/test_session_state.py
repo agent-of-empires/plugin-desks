@@ -35,6 +35,29 @@ class SessionState(Case):
         self.w.session_status("S3", "Idle")
         self.assertEqual(named(), ["S1", "S2", "S3"])
 
+    def test_a_session_that_is_attached_while_aoe_lists_it_is_taken_once(self):
+        first, second = self.work_item(), self.work_item(title="Another thing")
+        call = self.w.call
+
+        def beside(then):
+            def listing(m, p=None, **kw):
+                if m == "sessions.list":
+                    self.w.call = call
+                    then()
+                return call(m, p, **kw)
+            self.w.call = listing
+        for sid, key, ok, said in (("S1", second, False, f"works on {first}"), ("S2", first, True, "already tracked")):
+            with self.subTest(sid):
+                self.listed.append({"id": sid, "title": "x", "status": "Running"})
+                beside(lambda: self.run_("session.attach", key=first, session=sid))
+                out = self.run_("session.attach", key=key, session=sid)
+                self.assertEqual((bool(out.get("ok")), said in str(out)), (ok, True), out)
+                self.assertEqual(self.w.store.data["sessions"][sid]["key"], first)
+        self.assertIsNone(self.item(second).get("session"))
+        self.listed.append({"id": "S3", "title": "x", "status": "Running"})
+        beside(lambda: self.w.store.data["orch"].update(session="S3"))  # the orchestrator's own by now
+        self.assertIn("your own session", str(self.run_("session.attach", key=first, session="S3")))
+
     def test_an_adopted_idle_session_still_reports_its_first_status(self):
         key = self.work_item()
         self.listed.append({"id": "A1", "title": "t", "tool": "claude", "status": "Idle"})

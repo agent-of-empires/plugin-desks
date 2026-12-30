@@ -216,6 +216,14 @@ class NoneListed(Desks):
         self.restart()
         self.assertEqual((self.orchs(), self.made(), "noneListed" in self.entry()["desks"]), (["N1", "O2"], [], True))
 
+    def test_a_desk_that_starts_before_one_that_started_anew_still_waits(self):
+        self.notes.store.data["orch"].update({"session": "N2", "anew": True})
+        for w in (self.build, self.notes):
+            w.save()
+        self.listed = [row("N2")]
+        self.restart()
+        self.assertEqual((self.orchs(), self.made(), list(self.host.workers["build"].store.data["sessions"])), (["O1", "N2"], [], ["S1"]))
+
     def press(self, method, origin="dashboard"):
         self.host.handle(method, {"origin": origin})
         return self.entry()["desks"].get("noneListed")
@@ -303,6 +311,55 @@ class NoneListed(Desks):
         self.assertEqual(self.made(), ["Notes orchestrator", "Build orchestrator"])
         self.assertEqual((list(self.build.store.data["sessions"]), self.build.store.data["orch"]["old"]), (["S1"], ["O1"]))
 
+    def test_the_same_wrong_folder_a_second_time_holds_again(self):
+        def flip(ids):  # a look alone, before a desk reads the list
+            self.listed = [row(sid) for sid in ids]
+            self.host.listing.look()
+
+        def turned(sid):
+            self.set("build", False)
+            self.set("build", True)
+            self.build = self.host.workers["build"]
+            self.build.orch.created(0, f"ID: {sid}", "")
+        for how in ("one desk", "all"):
+            with self.subTest(how):
+                self.setUp()
+                flip([])
+                if how == "one desk":
+                    turned("N1")
+                    turned("N2")  # N1 is one to remove
+                else:
+                    self.press("desks.look")
+                    self.press("desks.start")
+                    for n, w in enumerate((self.build, self.notes), 1):
+                        w.orch.created(0, f"ID: N{n}", "")
+                flip(["N1", "N2"])
+                flip(["O1", "O2", "S1"])
+                self.assertIsNone(self.host.listing.before)
+                self.listed = [row("N1"), row("N2")]
+                self.tick()
+                self.assertEqual((list(self.build.store.data["sessions"]), self.host.listing.before is None), (["S1"], False))
+                self.listed = [*self.all, row("N1")]  # shown beside a known one, it counts again
+                self.tick()
+                self.assertEqual((self.host.listing.before, "N1" in self.host.listing.seen), (None, True))
+
+    def test_a_desk_turned_off_and_on_twice_keeps_its_missing_ones_also_after_a_restart(self):
+        self.build.store.data["sessions"]["F1"] = {**self.build.store.data["sessions"]["S1"], "session": "F1", "profile": "other"}
+        self.listed = []
+        self.tick()
+        for sid in ("N1", "N2"):  # the second time N1 is its orchestrator, which aoe does list
+            self.set("build", False)
+            self.set("build", True)
+            self.build = self.host.workers["build"]
+            self.build.orch.created(0, f"ID: {sid}", "")
+            self.listed = [*self.listed, row(sid)]
+            self.tick()
+            self.assertEqual(self.host.listing.away, {"O1", "S1"})
+        self.restart()
+        self.build = self.host.workers["build"]
+        self.tick()
+        self.assertEqual((self.orchs(), "S1" in self.build.store.data["sessions"], "noneListed" in self.entry()["desks"]), (["N2", "O2"], True, True))
+
     # the lock is free while aoe answers: what others do then ------------------------------------------------
     def during(self, then, method="sessions.list", nth=1):
         """`then`, once, while aoe is asked for `method` the nth time: its answer is from before."""
@@ -367,18 +424,20 @@ class NoneListed(Desks):
             for did in ("build", "notes"):  # the other way out waits for it too
                 self.set(did, False)
                 self.set(did, True)
-            self.build, self.notes = (self.host.workers[d] for d in ("build", "notes"))
+            for n, did in enumerate(("build", "notes"), 1):
+                if (w := self.host.workers[did]).orch.creating:
+                    w.orch.created(0, f"ID: N{n}", "")
+                    self.listed.append(row(f"N{n}"))
+                w.save()
             self.tick()
-            self.assertIn("noneListed", self.entry()["desks"])
-        self.spawned.clear()
-        for n, w in enumerate((self.build, self.notes), 1):
-            w.orch.created(0, f"ID: N{n}", "")
-        self.listed = [row("N1"), row("N2")]
-        self.tick()
-        self.assertNotIn("noneListed", self.entry()["desks"])
-        self.restart()
-        self.build = self.host.workers["build"]
-        self.assertEqual((list(self.build.store.data["sessions"]), self.build.store.items["w1"].get("session")), (["S1"], "S1"))
+            self.restart()  # and it still can't be saved
+            self.tick()
+            self.assertEqual((self.made(), self.orchs(), "noneListed" in self.entry()["desks"]), ([], ["O1", "O2"], True))
+            self.build = self.host.workers["build"]
+            self.assertEqual((list(self.build.store.data["sessions"]), self.build.store.items["w1"].get("session")), (["S1"], "S1"))
+        self.set("build", False)
+        self.set("build", True)
+        self.assertEqual((self.made(), "S1" in self.host.listing.away), (["Build orchestrator"], True))
 
     def test_the_saved_missing_ones_that_cannot_be_read_yet_are_not_forgotten(self):
         self.started_anew()
