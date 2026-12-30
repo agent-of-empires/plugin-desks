@@ -304,6 +304,11 @@ aoe's terminal interface has a row *Desks* above the sessions, with the number o
 set up, and desks being designed that wait for you. `Enter` or a click opens the desks there, `Tab` opens them full screen. They do what the page does, without a browser. The row is no session: it is not in the
 dashboard, and a session *Desks* from before can be hidden or deleted.
 
+Under the count stands a strip of tabs: **Needs you** first, then one tab per desk. `[` and `]` or `Tab` and `Shift-Tab`
+move between tabs, `1`–`9` go straight to a tab, and a click on a tab does the same. With only one desk the strip is
+hidden. Each tab keeps its selection, scroll, open card and trail. `?` opens help with every key, and `q` or `Ctrl-C`
+quits; `q` is refused while you have words not sent, and a second `q` quits and loses them.
+
 `↑↓` select, `Enter` opens or chooses what is selected (a card, a folded group, a link, a session, a part of your answer), `Esc` goes back,
 `n` and `p` go to the next and the previous card that waits, `o` lists the longest waiting first, `a` asks and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on,
 the card stands beside the list, and `<` and `>` move the line between them. A click does what `Enter` does on what is under it, also on the keys in the last lines, and the wheel scrolls
@@ -338,7 +343,7 @@ changes; then read the new card, choose again, and find your earlier words under
   `Shift` while you drag instead, which selects the screen as it stands.
 - On a phone a tap is a click, and *Type in terminal* opens the keyboard.
 - It has the colours of aoe's theme, read when it starts: after a change of theme, restart it from the row's menu.
-- It has no key to quit. If it stops, its row says so; `Enter` starts it again.
+- It quits with `q` or `Ctrl-C`. If it stops, its row says so; `Enter` starts it again.
 - After an update of the plugin it starts its new version by itself, once nothing you wrote is unsent.
 - Without a browser where you sit, as over SSH, it shows the address instead of opening it.
 - For the desks in the dashboard's terminal, start them as a session: `aoe add --scratch --tool desks -t Desks -l`. Its row reads Waiting

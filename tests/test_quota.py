@@ -143,6 +143,7 @@ class Shown(Designs):
         self.assertEqual(shown(), gone)
         gh.rate = {"remaining": QUOTA_FLOOR - 1, "reset": now + 600}
         self.assertEqual(shown(), ({"until": at(600)}, True, True))
+        self.assertIn("Not reading pull requests until", json.dumps(view.view(self.host, {"tab": "notes"})["sections"]))
         gh.rate, gh.refused = {}, {"core": {"at": now, "until": now + 3000}}
         self.assertEqual(shown(), ({"until": at(3000), "used": True}, True, True))
         with mock.patch("time.time", lambda: now + 3000):

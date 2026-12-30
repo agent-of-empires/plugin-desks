@@ -17,9 +17,9 @@ from pathlib import Path
 from desk_core.actions import ACTION_BY_ID, TAB_NEEDS
 
 from . import aoe
-from .box import Confirm, Editor
+from .box import KEYS as BOX_KEYS, Confirm, Editor
 from .draft import Draft, filled, one_line, rows
-from .screen import MIN_COLS, MIN_ROWS, PLAIN, REACH, SPLIT, Pane, folding, frame, ink, keybar, lines, look, painted, tabbar, titled
+from .screen import PLAIN, REACH, SPLIT, Pane, folding, frame, ink, keybar, lines, look, painted, tabbar, titled
 from .text import clean, fit, wrap
 
 EVERY = 3.0  # seconds between two looks
@@ -77,12 +77,14 @@ def keys(data, over=False):
 
 def joined(rest, text, late):
     """The keys of bytes that follow a begun sequence in `rest`. late: its time ran out while they waited; it then
-    goes on only if they complete a key or still leave it unfinished, and what follows them is read on its own."""
+    goes on only if they complete a known sequence (a click or paste tuple, or a key of the list or of a field) or
+    still leave it unfinished, and what follows them is read on its own."""
     got, left = keys(rest + text)
     if late and rest:
         before, pending = keys(rest)
         cross = got[len(before):len(before) + 1]
-        if pending and not left and cross and not (isinstance(cross[0], str) and cross[0] in KEYS):
+        whole = bool(cross) and (isinstance(cross[0], tuple) or (isinstance(cross[0], str) and (cross[0] in KEYS or cross[0] in BOX_KEYS)))
+        if pending and not left and cross and not whole:
             got, left = [*keys(rest, over=True)[0], *keys(text)[0]], keys(text)[1]
     return got, left
 
@@ -118,7 +120,9 @@ class App:
         self.undoable = None  # ((desk, key), the answer's at, until when on self.clock) while u takes it back
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
         self.tab = TAB_NEEDS  # the active tab: TAB_NEEDS (every desk) or a desk id
-        self.memory, self.restore_mem, self.tabs_seen = {}, None, None  # per-tab selection, scroll, open card and trail
+        self.tab_list = []  # the strip's tabs from the last view, kept while another tab's list is on its way
+        self.memory, self.restore_mem, self.restore_right, self.tabs_seen = {}, None, None, None  # per-tab selection, scroll, open card and trail
+        self.quit_once = False  # q was refused once: a second q quits anyway
         self.waiting_cards = {}  # tab -> {(desk, key)} of the cards that wait there, across tabs
         self.help_open, self.help_pane = False, Pane()  # ? help over the same state, Esc closes it
         self.done = False  # q or Ctrl-C asked to quit
@@ -173,6 +177,8 @@ class App:
             self.waiting_cards = {TAB_NEEDS: pairs}
         else:
             self.waiting_cards[active] = pairs
+            for tab in [t for t in self.waiting_cards if t != active]:  # this desk's cards that stopped waiting go everywhere
+                self.waiting_cards[tab] = {c for c in self.waiting_cards[tab] if c[0] != active or c in pairs}
 
     def unsent(self):
         """Whose words an update of the program would lose: an answer counts while its card waits, on any tab."""
@@ -231,16 +237,7 @@ class App:
         return out
 
     def tabs(self):
-        return list((self.list or {}).get("tabs") or [])
-
-    def context(self):
-        if self.help_open:
-            return "help"
-        if isinstance(self.box, Editor):
-            return "editor"
-        if self.box:
-            return "confirm"
-        return "card" if self.reading else "list"
+        return list(self.tab_list)
 
     def hints(self):
         """The key bar's hints for the current context: every one is a real binding."""
@@ -274,12 +271,11 @@ class App:
         return {"sections": sections}
 
     def drawn(self, cols, rows):
-        tiny = cols < MIN_COLS or rows < MIN_ROWS
         (over, down), wide = self.lit or (None, False), cols >= SPLIT
         card = self.cards.get(self.open)
         listed = max(40, min(cols - 40, cols * 2 // 5 + self.wider)) if wide else cols
         self.split = listed if wide else None
-        tabs = [] if tiny else self.tabs()
+        tabs = self.tabs()
         active = self.tab if any(t.get("desk") == self.tab for t in tabs) else (tabs[0]["desk"] if tabs else None)
         tabs_row, tab_spots = tabbar(tabs, active, cols, self.style, over if isinstance(over, str) and over.startswith("tab:") else None, down)
 
@@ -296,7 +292,7 @@ class App:
             self.body = int(named), height
             if wide or not self.reading:
                 self.left.show(lines(filled(self.list or {}, self.draft), listed, self.folds, compact=True), height)
-                if self.restore_mem is not None and (self.list or {}).get("active") in (None, self.tab):
+                if self.restore_mem is not None and self.list and self.list.get("active") in (None, self.tab):
                     mem, self.restore_mem = self.restore_mem, None
                     pane = self.left
                     if mem.get("fresh"):
@@ -317,6 +313,13 @@ class App:
             if wide or self.reading:
                 view = self.cards.get(self.open) or {"sections": [{"rows": [{"text": "Reading…" if self.open else "", "style": "dim"}]}]}
                 self.right.show(lines(filled(view, self.draft), cols - listed - 3 if wide else cols, self.folds), height)
+                if self.restore_right is not None and (not self.open or self.open in self.cards):
+                    mem, self.restore_right = self.restore_right, None
+                    idx = next((i for i, x in enumerate(self.right.lines) if mem.get("cur") and x.get("id") == mem["cur"]), None)
+                    if idx is not None:
+                        self.right.cur = idx
+                    self.right.top = max(0, min(mem.get("top", 0), max(0, len(self.right.lines) - self.right.height)))
+                    self.right.scroll(0)
             if not wide:
                 top = [titled(("‹ Back" if self.trail else "‹ Back to the list") if self.reading else "Desks", cols, self.style, True, over == "title", down)] * named
                 return [*top, *(self.right if self.reading else self.left).drawn(cols, self.style, True, on_side(self.reading), down)]
@@ -327,7 +330,7 @@ class App:
         box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box and not self.help_open else []
         bar, self.spots = keybar(self.hints(), cols, self.style, 3 if rows >= 16 else 1, over, down)
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
-        trouble = f"Make the terminal wider (at least {MIN_COLS}x{MIN_ROWS}). Enter still opens; q quits." if tiny else self.trouble or ("" if self.list else "Reading the desks…") or (
+        trouble = self.trouble or ("" if self.list else "Reading the desks…") or (
             f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
             if self.late and self.unsent() else "")
         left = self.taking()
@@ -552,14 +555,22 @@ class App:
         """Keep the active tab in the tabs the view gives; a desk that disappeared moves to its neighbour and says so."""
         tabs = (view or {}).get("tabs") or []
         ids = [t["desk"] for t in tabs]
+        self.tab_list = tabs
+        if not tabs:  # one desk at most: it and Needs you show the same list, and the strip is hidden
+            prev, self.tabs_seen = self.tabs_seen or [], None
+            if self.tab != TAB_NEEDS:
+                alive = any((s.get("open") or {}).get("desk") == self.tab for s in (view or {}).get("sections") or [])
+                if alive:  # the desk stays: keep its view, selection and open field, only the tab's name changes
+                    self.tab = TAB_NEEDS
+                else:
+                    old_title = next((t.get("title") for t in prev if t["desk"] == self.tab), self.tab)
+                    self.save_tab()
+                    self.tab = TAB_NEEDS
+                    self.load_tab()
+                    self.note = f"The {old_title} desk is gone: moved to Needs you."
+            return
         for gone in [t["desk"] for t in (self.tabs_seen or []) if t["desk"] not in ids]:
             self.waiting_cards.pop(gone, None)
-        if not tabs:  # one desk at most: it and Needs you show the same list
-            self.tabs_seen = None
-            if self.tab != TAB_NEEDS:
-                self.tab = TAB_NEEDS
-                self.load_tab()
-            return
         if self.tab not in ids:
             old = [t["desk"] for t in (self.tabs_seen or [])]
             at = old.index(self.tab) if self.tab in old else 0
@@ -573,10 +584,21 @@ class App:
         self.tabs_seen = tabs
 
     def save_tab(self):
-        """What this tab keeps while another is shown: selection, scroll, open card and trail."""
+        """What this tab keeps while another is shown: selection, scroll, open card, trail and the card's place."""
         pane, cur = self.left, self.left.cur
-        cid = pane.lines[cur].get("id") if cur is not None and cur < len(pane.lines) else None
-        self.memory[self.tab] = {"cur": cid, "top": pane.top, "reading": self.reading, "open": self.open, "trail": list(self.trail)}
+        if self.restore_mem is not None:  # never restored: what was kept still holds
+            cid, top = self.restore_mem.get("cur"), self.restore_mem.get("top", 0)
+        else:
+            cid = pane.lines[cur].get("id") if cur is not None and cur < len(pane.lines) else None
+            top = pane.top
+        right, rcur = self.right, self.right.cur
+        if self.restore_right is not None:
+            rcid, rtop = self.restore_right.get("cur"), self.restore_right.get("top", 0)
+        else:
+            rcid = right.lines[rcur].get("id") if rcur is not None and rcur < len(right.lines) else None
+            rtop = right.top
+        self.memory[self.tab] = {"cur": cid, "top": top, "reading": self.reading, "open": self.open, "trail": list(self.trail),
+                                 "right_cur": rcid, "right_top": rtop}
 
     def load_tab(self):
         """Back to what this tab kept, or its top; its view is looked at again in the loop."""
@@ -584,10 +606,13 @@ class App:
         if mem:
             self.reading, self.open, self.trail = mem["reading"], mem["open"], list(mem["trail"])
             self.restore_mem = mem
+            self.restore_right = {"cur": mem.get("right_cur"), "top": mem.get("right_top", 0)}
         else:
             self.reading, self.open, self.trail = False, None, []
-            self.restore_mem = {"fresh": True}
-        self.left, self.right, self.box = Pane(), Pane(REACH), None
+            self.restore_mem, self.restore_right = {"fresh": True}, None
+        box = self.box if isinstance(self.box, Editor) and self.box.text.strip() else None  # words typed stay in the field
+        self.left, self.right, self.box = Pane(), Pane(REACH), box
+        self.list = None  # the last tab's rows go; the strip stays in tab_list
         self.looked()
 
     def switch_tab(self, target=None, by=0):
@@ -616,12 +641,20 @@ class App:
 
     def press(self, key, calm=None):
         """calm: when it came, if it can be no part of pasted text."""
+        if key != "quit":
+            self.quit_once = False
         self.note = ""
         if key == "quit":
             if isinstance(self.box, Editor) and self.box.text.strip():
                 self.note = "Not quit: your words are not sent. Esc keeps them and closes the field."
             elif words := self.unsent():
-                self.note = f"Not quit: what you wrote on {', '.join(map(clean, words))} is not sent. Open it to send it, or clear the field and close it to discard it."
+                if self.quit_once:
+                    self.done = True
+                else:
+                    self.quit_once = True
+                    self.note = f"Not quit: what you wrote on {', '.join(map(clean, words))} is not sent. Press q again to quit and lose it, or open it to send it."
+            elif self.out or self.sending:
+                self.note = "Not quit yet: an answer is on its way. Press q again when it is sent."
             else:
                 self.done = True
             return

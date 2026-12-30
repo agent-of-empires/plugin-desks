@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 from desk_terminal import aoe
-from desk_terminal.__main__ import PULL, REFUSALS, App, Feed, keys
+from desk_terminal.__main__ import PULL, REFUSALS, App, Feed, joined, keys
 from desk_terminal.box import Editor
 from desk_terminal.screen import PLAIN, Pane, contrast, lines, look, nearest, painted
 from desk_terminal.text import cells, clean, wrap
@@ -91,16 +91,63 @@ class Screen(unittest.TestCase):
         self.app.took(None, {**LIST, "tabs": TABS}, None, "")
         self.draw()
         self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
         self.draw()
         self.app.press("down")
         self.draw()
         pick = self.app.left.target()
         self.assertEqual(pick, {"desk": "build", "key": "w2"})
         self.app.press("tab1")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "_needs"}, None, "")
         self.draw()
         self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
         self.draw()
         self.assertEqual(self.app.left.target(), pick)
+
+    def test_a_late_escape_keeps_mouse_reports_home_end_and_pastes_whole(self):
+        self.assertEqual(joined("\x1b", "[H", True), (["\x1b[H"], ""))
+        self.assertEqual(joined("\x1b", "[<35;10;5M", True), ([(35, 9, 4, True)], ""))
+        self.assertEqual(joined("\x1b", "[200~a\x1b[201~", True), ([("paste", "a")], ""))
+        self.assertEqual(joined("\x1b", "[A", True), (["\x1b[A"], ""))
+        self.assertEqual(joined("\x1b", "q", True), (["\x1b", "q"], ""))
+        self.assertEqual(joined("\x1b[1", "o", True), (["o"], ""))
+
+    def test_small_screens_keep_the_strip_and_the_error(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.app.took(None, None, None, "no local daemon is running")
+        got = "\n".join(self.draw(32, 22))
+        self.assertIn("Needs you", got)
+        self.assertIn("No answer from the desks", got)
+
+    def test_a_tab_switch_drops_the_old_rows_and_keeps_the_strip(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("tab2")
+        shown = "\n".join(self.draw())
+        self.assertIn("Needs you", shown)
+        self.assertIn("Notes", shown)
+        self.assertNotIn("w1 A title", shown)
+        self.app.press("tab3")
+        self.assertEqual(self.app.tab, "notes")
+
+    def test_a_tab_keeps_the_open_cards_place(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.draw()
+        self.app.press("enter")
+        self.app.took(("build", "w1"), LIST, CARD, "")
+        self.draw(80, 12)
+        self.app.press("pgdn")
+        self.draw(80, 12)
+        top = self.app.right.top
+        self.assertGreater(top, 0)
+        self.app.press("tab2")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "build"}, None, "")
+        self.draw(80, 12)
+        self.app.press("tab1")
+        self.app.took(None, {**LIST, "tabs": TABS, "active": "_needs"}, None, "")
+        self.draw(80, 12)
+        self.assertEqual((self.app.tab, self.app.right.top), ("_needs", top))
 
     def test_q_quits(self):
         self.app.typed(keys("q")[0])

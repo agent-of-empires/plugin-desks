@@ -351,6 +351,68 @@ class Answer(unittest.TestCase):
         self.assertFalse(self.app.done)
         self.assertIn("not sent", self.app.note)
 
+    def test_a_desk_list_newer_than_needs_you_clears_superseded_waiting_cards(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1}]
+        self.click("Your reply")
+        self.type("Mine")
+        self.type("\x1b")
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.assertEqual(self.app.unsent(), ["w1"])
+        self.type("]")
+        self.assertEqual(self.app.tab, "build")
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "build",
+                             "sections": [{"title": "Build desk", "rows": [{"text": "w1 answered", "open": TO}]}]}, None, "")
+        self.assertEqual(self.app.unsent(), [])
+
+    def test_one_desk_left_keeps_the_open_editor_and_the_kept_reply(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
+                {"desk": "notes", "title": "Notes", "needs": 0}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.type("]")
+        self.assertEqual(self.app.tab, "build")
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "build"}, None, "")
+        self.draw()
+        self.type("\r")
+        self.app.took(("build", "w1"), LIST, view(1), "")
+        self.draw()
+        self.click("Your reply")
+        self.type("Mine")
+        one = {"ok": True, "head": "1 needs you", "page": "/desks", "tabs": [], "active": "build",
+               "sections": [{"title": "Build desk", "open": {"desk": "build", "key": "desk"},
+                             "rows": [{"text": "w1 A title", "sub": "Which?", "open": TO}]}]}
+        self.app.took(None, one, None, "")
+        self.assertEqual(self.app.tab, "_needs")
+        self.assertIsInstance(self.app.box, Editor)
+        self.assertEqual(self.app.box.text, "Mine")
+        self.type("\x1b")  # keeps the words in the card's draft
+        self.assertEqual(self.app.unsent(), ["w1"])
+
+    def test_removing_the_active_desk_with_one_left_says_so(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
+                {"desk": "notes", "title": "Notes", "needs": 0}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.app.press("tab3")
+        self.assertEqual(self.app.tab, "notes")
+        gone = {"ok": True, "head": "1 needs you", "page": "/desks", "tabs": [], "active": "notes",
+                "sections": [{"title": "Build desk", "open": {"desk": "build", "key": "desk"}, "rows": []}]}
+        self.app.took(None, gone, None, "")
+        self.assertEqual(self.app.tab, "_needs")
+        self.assertIn("The Notes desk is gone", self.app.note)
+
+    def test_q_waits_for_a_confirmed_answer_on_its_way_and_a_second_q_quits_past_words(self):
+        self.app.sending = {"act": "send", **TO}
+        self.app.press("quit")
+        self.assertFalse(self.app.done)
+        self.assertIn("on its way", self.app.note)
+        self.app.sending = None
+        self.click("One")  # a picked option counts as unsent
+        self.assertEqual(self.app.unsent(), ["w1"])
+        self.type("q")
+        self.assertFalse(self.app.done)
+        self.assertIn("not sent", self.app.note)
+        self.type("q")
+        self.assertTrue(self.app.done)
+
     def test_every_size_holds_a_field_and_a_confirm_and_every_key_shows(self):
         for opened in ("Your reply", "[ Send the answer ]"):
             self.click(opened)

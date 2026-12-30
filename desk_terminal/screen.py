@@ -5,7 +5,6 @@ import re
 from .text import cell, cells, clean, fit, head, pad, wrap, wrapped
 
 SPLIT = 100  # columns from which the list and the card stand side by side
-MIN_COLS, MIN_ROWS = 40, 10  # below this the screen says what size it needs and the keys that still work
 # without aoe's theme: the terminal's own colours. fill: the selected thing; soft: the one under the mouse; rule: the line over the side the keys go to; mark: text selected with the mouse
 PLAIN = {"base": "", "fill": "1;7", "soft": "22;97;100", "mark": "0;30;46", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
          "link": "4;36", "note": "36", "trouble": "31", "calm": "32", "add": "32", "del": "31"}

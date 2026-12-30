@@ -63,6 +63,7 @@ class Shown(Desks):
 
 class View(Shown):
     def test_the_view_names_the_tab_strip_in_registry_order_and_one_desk_per_tab(self):
+        self.w.store.items["d1"] = {"key": "d1", "title": "Finished", "state": "done", "closedAt": iso(datetime.now(timezone.utc)), "result": "merged"}
         out = self.view()
         tabs = out["tabs"]
         self.assertEqual([(t["desk"], t["title"]) for t in tabs],
@@ -75,6 +76,8 @@ class View(Shown):
         self.assertTrue(rows and all((r.get("open") or {}).get("desk") == "build" for r in rows))
         self.assertFalse(any("Notes desk" in (s.get("title") or "") for s in build["sections"]))
         self.assertEqual([t["desk"] for t in build["tabs"]], [t["desk"] for t in tabs])
+        done = next(s for s in build["sections"] if s.get("title") == "Done")
+        self.assertEqual((done["group"]["desks"], done["note"]), (["build"], "1"))
 
     def test_one_desk_hides_the_tabs(self):
         root = Path(self.tmp.name) / "one"
