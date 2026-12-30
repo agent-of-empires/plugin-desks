@@ -41,7 +41,8 @@ SECRET = re.compile(r"\b(?:(?:sk|pk|rk)[-_]|gh[pousr]_|github_pat_|glpat-|xox[a-
 PLACE = re.compile(r"[a-z][a-z0-9+.-]{1,20}://\S+|\bmailto:|(?<![:\w])//\w\S*|www\.\S+|[^\s@]{1,64}@[^\s@]{1,64}\.\w+|\b\d{1,3}(?:\.\d{1,3}){3}\b"
                    r"|(?:/Users|/home|~)/\S+|(?<![\w-])[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\.[a-z]{2,6}/\w\S*|(?<![\w-])[\w-]{1,63}\.(?:com|org|net|io|dev|ai|app|co|xyz|me|info|link|site|top)\b|(?<!\w)@[\"'~./]\S*", re.I)
 MARKS, ESCAPED = re.compile(r"([][`*_<>#|~!\\])"), r"\\\1"
-HEADING, ASKING, FENCE = re.compile(r" {0,3}(#{1,6})\s"), re.compile(r"\bask", re.I), re.compile(r"\s*(`{3,}|~{3,})\s*(.*)")
+HEADING, ASKING = re.compile(r" {0,3}(#{1,6})\s"), re.compile(r"\bask", re.I)
+FENCE = re.compile(r"\s*(?:(?:[-*+]|\d{1,9}[.)])\s+|>\s*)*(`{3,}(?=[^`]*$)|~{3,})")  # also on the line of a list or a quote
 FRAME = re.compile(r"\s*(?:#{1,6}(?:\s|$)|(?:[-*+>]\s+)*</?[a-z])|.*(?:<!--|--!?>)", re.I)  # what makes the sections, or hides text
 UNDERLINE = re.compile(r" {0,3}(?:=+|-+)\s*$")  # makes the line above it a heading
 PLAIN = re.compile(r"(?:yes|no|ok(?:ay)?|sure|approved?|go ahead|merge|not now|later|skip)\b\W*", re.I)  # says nothing about the next time
@@ -119,16 +120,30 @@ def flat(text):
     return " ".join(str(text).split()).translate(QUOTES).casefold()
 
 
+def block(lines):
+    """How many of these lines are the code block that the first one opens: 0 when it opens none, None when its end is not clear,
+    as it is not closed inside the list or quote it stands in."""
+    m = FENCE.match(lines[0])
+    if not m:
+        return 0
+    inside = re.sub(r"[^>\s]", " ", lines[0][:m.start(1)]).expandtabs(4)
+    for n, line in enumerate(lines[1:], 2):
+        line = line.expandtabs(4)
+        if not f"{line} ".startswith(inside) and (line.strip() or ">" in inside):
+            return None
+        if re.fullmatch(rf" {{0,3}}{m[1]}{m[1][0]}*\s*", line[len(inside):]):
+            return n
+    return None
+
+
 def kept(text):
     """(whether there is a section on asking first, what a dream leaves as it is, line by line): those sections, headings, fenced code, comments and HTML."""
-    out, level, fence, asks, above = [], 0, None, False, None
-    for line in text.splitlines():
-        code, m = fence, FENCE.match(line)
-        if m and not fence:
-            code = fence = m[1]
-        elif m and m[1].startswith(fence) and not m[2]:
-            fence = None
-        elif not fence and (m := HEADING.match(line)) and not 0 < level < len(m[1]):  # a deeper one is of the section
+    lines, out, level, code, asks, above = text.splitlines(), [], 0, 0, False, None
+    for i, line in enumerate(lines):
+        code = max(0, code - 1) or block(lines[i:])
+        if code is None:  # nobody can say what is code from here on: all of it stays
+            return asks or any(HEADING.match(x) and ASKING.search(x) for x in lines[i:]), out + lines[i:]
+        if not code and (m := HEADING.match(line)) and not 0 < level < len(m[1]):  # a deeper one is of the section
             level = len(m[1]) if ASKING.search(line) else 0
             asks = asks or level > 0
         if level or code or FRAME.match(line):

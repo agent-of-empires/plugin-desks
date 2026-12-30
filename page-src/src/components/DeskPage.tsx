@@ -256,7 +256,7 @@ function Stopped({ p }: { p: Payload }) {
   return (
     <p data-reason className={clsx("m-0 max-w-prose pt-2 select-text wrap-anywhere", MORE)}>
       <span className="text-status-error-text">{f?.code && !p.ctx?.step ? `${f.code}: ` : ""}{end(f?.reason || p.orch?.reason || "Two sessions failed the same way")}</span>{" "}
-      {f?.hint ? end(`${f.hint[0].toUpperCase()}${f.hint.slice(1).replace(/\.$/, "")}, then retry`) : "Nothing starts until you retry."}
+      {f?.hint ? end(`${f.hint[0].toUpperCase()}${f.hint.slice(1).replace(/(, then retry)?\.?$/i, "")}, then retry`) : "Nothing starts until you retry."}
     </p>
   );
 }

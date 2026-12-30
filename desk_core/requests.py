@@ -1,5 +1,5 @@
-"""Why a work session stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line in the state files it writes in its
-folder (`state`, `state.md`, `state.txt`, there or one folder down), read when it turns Idle or Waiting. The desk only
+"""What a work session says of its own work: each new line that starts with a word in capitals (DONE-x, QUESTION: ..., SLOT wait)
+in the state files it writes in its folder (`state`, `state.md`, `state.txt`, there or one folder down). The desk only
 reports it, as text the session wrote: nothing acts on it."""
 import hashlib
 import os
@@ -13,8 +13,12 @@ NAMES = ("state", "state.md", "state.txt")
 DIRS_MAX = 20  # folders looked into for a `state`
 TAIL = 8 * 1024  # bytes read from a file's end
 LINE_MAX = 300
-KEPT = 20  # lines already reported, per session
-LINE = re.compile(r"^(?:(?:NEED|PLAN|DONE|SLOT)-\S|(?:READY|QUESTION)\b)")
+LINES = 100  # looked at in a file's end
+TOLD = 20  # lines told at once, the newest
+KEPT = 100  # files remembered, per session
+LINE = re.compile(r"^[A-Z]{3}[A-Z0-9]*(?![\w/]|\.\w)")
+SAYS = re.compile(r"^(?:NEED|PLAN|DONE|SLOT|READY|QUESTION)\b")  # says how the work stands: goes before a HEAD or a SHA
+ASKS = re.compile(r"^(?:NEED|QUESTION)\b")  # waits for somebody: goes before what another file says
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|.)?", re.S)
 
 
@@ -22,7 +26,7 @@ def files(folder):
     """The state files in the session's folder, newest first, as (path in the folder, its stat)."""
     try:
         with folders.opened(folder, []) as d:
-            below = sorted(x for x in os.listdir(d) if not x.startswith(".")
+            below = sorted(x for x in os.listdir(d) if not x.startswith(".") and x.isprintable()
                            and stat.S_ISDIR(os.stat(x, dir_fd=d, follow_symlinks=False).st_mode))[:DIRS_MAX]
     except OSError:
         below = []
@@ -36,13 +40,36 @@ def files(folder):
     return sorted(out, key=lambda x: x[1].st_mtime, reverse=True)
 
 
-def last_line(folder, rel, size):
-    try:
-        _, data = folders.part(folder, rel, max(0, size - TAIL), TAIL)
-    except OSError:
-        return None
-    lines = data.decode(errors="replace").splitlines()[1 if size > TAIL else 0:]  # the first may be cut
-    return next((x for x in (clean(x) for x in reversed(lines)) if LINE.match(x)), None)
+def end(folder, rel, size):
+    """The file's end from the start of a line on, and where in the file that is."""
+    at = max(0, size - TAIL)
+    _, data = folders.part(folder, rel, at, size - at)
+    whole = data.partition(b"\n")[2] if at else data  # the first may be cut
+    return whole, at + len(data) - len(whole)
+
+
+def lines(data):
+    """Such lines in it, the last one last; not an indented one, such as pasted output."""
+    return [y for x in data.decode(errors="replace").splitlines()
+            if not x[:1].isspace() and LINE.match(y := clean(x))][-LINES:]
+
+
+def added(rel, data, at, was):
+    """The lines that were not there at the last look: those after its end when the file only grew, else those it did not
+    have. In doubt a line is told again, never lost."""
+    _, size, old = was
+    cut = max(0, size - at)
+    before = [digest(rel, x) for x in lines(data[:cut])]
+    if at + len(data) > size and (not cut or b"\n" in (data[cut - 1:cut], data[cut:cut + 1])) \
+            and before == old[len(old) - len(before):] and (at or len(before) == len(old)):
+        return lines(data[cut:])
+    had, out = list(old), []
+    for line in lines(data):
+        if digest(rel, line) in had:
+            had.remove(digest(rel, line))
+        else:
+            out.append(line)
+    return out
 
 
 def clean(s):
@@ -51,20 +78,65 @@ def clean(s):
     return s if len(s) <= LINE_MAX else s[: LINE_MAX - 1] + "…"
 
 
-def newest(folder, s):
-    """{request, file} for the newest such line not reported for this session yet; None when there is none. Marks it
-    reported."""
+def digest(rel, line):
+    return hashlib.sha1(f"{rel}\0{line}".encode()).hexdigest()[:16]
+
+
+def says(found):
+    """The line of these that says how the work stands: the newest that starts with such a word, else the newest."""
+    return next((x for x in reversed(found) if SAYS.match(x)), found[-1])
+
+
+def news(folder, s, looks):
+    """[(file, its lines that were not there at the last look of this kind)], the newest last. s[looks] keeps [mtime, size,
+    digests] of each file, and one whose mtime and size are the same is not read. The first look gives one line of each
+    file, and none that a version before "lines" told."""
     if folder is None:
-        return None
-    for rel, st in files(folder):
-        line = last_line(folder, rel, st.st_size)
-        if not line:
+        return []
+    first = looks not in s
+    seen, out = s.setdefault(looks, {}), []
+    for rel, st in reversed(files(folder)):
+        at, was = [st.st_mtime_ns, st.st_size], seen.get(rel) or [0, 0, []]
+        if was[:2] == at or not st.st_size:  # empty: about to be written anew
             continue
-        mark = hashlib.sha1(f"{rel}\0{line}".encode()).hexdigest()[:16]
-        seen = s.setdefault("requests", [])
-        if mark in seen:
-            return None
-        seen.append(mark)
-        del seen[:-KEPT]
-        return {"request": line, "file": rel}
-    return None
+        try:
+            data, start = end(folder, rel, st.st_size)
+        except OSError:
+            continue
+        seen.pop(rel, None)
+        seen[rel] = [*at, [digest(rel, x) for x in lines(data)]]
+        got = added(rel, data, start, was)
+        if first and got:
+            got = [x for x in [says(got)] if digest(rel, x) not in s.get("requests", [])]
+        if got:
+            out.append((rel, got))
+    for rel in list(seen)[:-KEPT]:
+        del seen[rel]
+    return out
+
+
+def stopped(folder, s):
+    """What the session stopped with, for its item: [{text, file}], one of each file with a line new since its last stop, the
+    newest last. Those that say how the work stands come after the others."""
+    return sorted(({"text": says(found), "file": rel} for rel, found in news(folder, s, "stops")), key=lambda x: bool(SAYS.match(x["text"])))
+
+
+def new(folder, s):
+    """{request, file, earlier?}: the newest line since the last tick or stop, and the ones before it; None without any."""
+    out = news(folder, s, "lines")
+    return told([x for _, found in out for x in found], out[-1][0]) if out else None
+
+
+def told(found, rel):
+    *earlier, line = found[-TOLD:]
+    return {"request": line, "file": rel, **({"earlier": earlier} if earlier else {})}
+
+
+def join(was, got):
+    """Two of them as one: `was` is not read yet."""
+    return told([*was.get("earlier", []), was["request"], *got.get("earlier", []), got["request"]], got["file"])
+
+
+def is_plan(got):
+    """Whether it can wait for the next message: a plan, with nothing else before it."""
+    return all(re.match(r"PLAN\b", x) for x in [got["request"], *got.get("earlier", [])])

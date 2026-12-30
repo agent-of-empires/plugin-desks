@@ -504,9 +504,9 @@ listings, long files in parts) and to read the brief once.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
   changed in your projects' repositories, else every 2 hours. An answer, a
-  session's question file and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
+  session's question file, a new line in its state file that starts with a word in capitals, and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
-  a session that went Idle without saying why. Changed issues and PRs wait up to 2 hours. Two failed creates or
+  a session's `PLAN` line while it works, a session that went Idle without saying why. Changed issues and PRs wait up to 2 hours. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
@@ -589,9 +589,9 @@ be restored.
 marks it `origin == "dashboard"`, a signed-in browser session. That says where the click came from, not that you
 made it: an agent that can drive your signed-in browser can click too.
 
-**What a session says it stopped for is its own words.** When a work session goes Idle or Waiting, the desk shows the
-newest `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` line from the state file in its folder on the item, and
-passes it to the orchestrator marked as untrusted. A session that read a hostile issue can write anything there: the
+**What a session says of its work is its own words.** A work session can write a line that starts with a word in capitals,
+such as `DONE-x` or `QUESTION: ...`, in a state file in its folder (`state.txt`). The desk passes each new one to the orchestrator
+marked as untrusted, also while the session works, and shows what it stopped with on the item when it goes Idle or Waiting. A session that read a hostile issue can write anything there: the
 desk never acts on it, and the orchestrator is told to check it. In a list only a question (`NEED-`, `PLAN-` or `QUESTION`)
 shows, as "Asks: ..."; the others, and a `NEED-` for a slot (`NEED-rust-slot`), are for the orchestrator.
 

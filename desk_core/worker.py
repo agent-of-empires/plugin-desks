@@ -48,6 +48,7 @@ FOLDERS_SHOWN = 6  # to choose a project from
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
+LINE_GAP = 60  # seconds between two looks at what a session writes, after one that woke the orchestrator
 DEFAULT_PROFILE_RETRY = 300  # seconds before aoe is asked again for a default profile it could not name
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
@@ -671,8 +672,8 @@ class Worker:
                *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
-               # never -y: in the terminal view every session runs in a mode that judges each action
-               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") and not acp else []),
+               # never -y; only a named claude gets its mode flag, which another agent refuses
+               *(["--extra-args", "--permission-mode auto"] if tool == "claude" and not acp else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
@@ -1201,9 +1202,13 @@ class Worker:
         if new is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
+            it = self.proposal()
+            dreamed = it and (it.get("card") or {}).get("dream")
             gone = self.withdraw_proposal()
+            if dreamed:  # the desk's own: nobody proposes it again, and dream mode waits while it is open
+                self.end(it, "dropped", "A Restore replaced the text it was made from.")
             self.event({"type": "rules_changed", "kind": "restore", "why": why, "version": new["id"],
-                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone else {})})
+                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone and not dreamed else {})})
             self.msg("instructions", "Restored. The orchestrator hears of it now." + (
                 " The change that waited on a card was made from the text before, so that card is withdrawn." if gone else ""))
         self.save()
@@ -1778,6 +1783,7 @@ class Worker:
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         self.release()  # should a timer be lost
+        self.watch_lines()  # first: a refresh ends the tick
         # a hold that ran out no longer keeps the desk running
         hold = self.store.data.get("scheduleHoldUntil")
         before = self._last_paused  # effective paused state at the previous tick
@@ -1849,6 +1855,27 @@ class Worker:
         for it in self.store.items.values():
             self.check_drafts(it)
 
+    def watch_lines(self):
+        """The new lines in the state files of its sessions, also of one that works, for the tick's nudge."""
+        for sid, s in self.store.data["sessions"].items():
+            if self.session_is_live(s) and not 0 <= time.time() - s.get("lineAt", 0) < LINE_GAP:
+                self.tell_lines(sid, s)
+
+    def tell_lines(self, sid, s):
+        """What the session wrote since the last look is an event, urgent unless it is only a plan; the caller wakes the
+        orchestrator. One event for a session: the lines it has not read yet come with the new ones."""
+        got = requests.new(self.session_dir(sid), s)
+        if not got:
+            return
+        urgent = not requests.is_plan(got)
+        if urgent:
+            s["lineAt"] = time.time()
+        for e in self.orch.st["events"]:
+            if e.get("type") == "session_line" and e.get("session") == sid:
+                got, urgent = requests.join(e["untrusted"], got), urgent or bool(e.get("now")) and not e.get("told")
+        self.event({"type": "session_line", "key": s.get("key"), "session": sid, "untrusted": got},
+                   wake=None if urgent else False, urgent=urgent)
+
     @staticmethod
     def may_repeat(s):
         """The session goes on from what it asked: a file it writes from now is told, also with the content it had."""
@@ -1883,24 +1910,29 @@ class Worker:
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        asked = self.asked(sid, s) if status in ("Idle", "Waiting") else None
-        if asked:
-            ev["untrusted"], turned = asked, True
-        self.event(ev, wake=bool(asked) or status != "Idle")
+        if status in ("Idle", "Waiting") and self.session_is_live(s):
+            self.tell_lines(sid, s)
+            turned = self.show_line(sid, s) or turned
+        # a line it was not told of, such as a plan: it waits for an answer now
+        self.event(ev, wake=status != "Idle" or any(e.get("type") == "session_line" and e.get("session") == sid and not e.get("told")
+                                                    for e in self.orch.st["events"]))
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
         if turned:
             self.push()
 
-    def asked(self, sid, s):
-        """The line in the session's state files that says why it stopped, new since the last one: on the event and
-        on its item until it works again. Only shown: nothing acts on it."""
-        got = requests.newest(self.session_dir(sid), s) if self.session_is_live(s) else None
+    def show_line(self, sid, s):
+        """What the session stopped with, new since its last stop: on its item until it works again; a question there gives
+        way only to another, or to what its own file says of the work since. Only shown: nothing acts on it."""
+        found = requests.stopped(self.session_dir(sid), s)
         it = self.store.items.get(s.get("key") or "")
-        if got and it and it.get("state") not in ENDED:
-            it["asks"] = {"text": got["request"], "session": sid, "at": iso(now())}
-        return got
+        for got in found if it and it.get("state") not in ENDED else ():
+            was = it.get("asks") or {}
+            over = requests.SAYS if was.get("file") == got["file"] else requests.ASKS
+            if was.get("session") != sid or not requests.ASKS.match(was["text"]) or over.match(got["text"]):
+                it["asks"] = {**got, "session": sid, "at": iso(now())}
+        return bool(found)
 
     def orch_status(self, status):
         """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane (or an ACP one's history) for a stall."""
