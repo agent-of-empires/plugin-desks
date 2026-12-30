@@ -148,9 +148,13 @@ the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each
 sync); a session in a project's own checkout, or one the desk knows nothing of, never gets it.
 
-**The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PRs of every live item
-(its `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
-floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
+**The GitHub watch.** (`desk_core.watch`) On each tick the host reads the PRs of every desk's live items
+(their `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
+floor, none below the floor or for a paused desk, at most 6 PRs a tick for each running desk, the longest unread first. **A PR is read once for all the desks that follow it**
+(`desk_core.prs`): what GitHub sent stays in a row for each PR, in memory and in `.prs/<owner>~<name>~<number>.json` in the data folder, slimmed to the fields a desk uses, with GitHub's tags.
+What is new to a desk is told from its own store as ever, so a row that is lost, damaged or of another version costs one more read (4 requests) and no news, and a version before
+the rows goes on from the same stores. A row goes when no live item follows its PR.
+The folder and its files are the owner's alone; a row over 4 MB, or over 64 MB with the others, has no file and is read again after a restart. One
 read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
 nothing changed costs no quota. While the PR's `updatedAt`, which the GraphQL query below reads, stands, these requests are not
 made, but once an hour. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
@@ -160,8 +164,8 @@ account may have several counts, and of those seen the lowest stands until its r
 A refusal of GraphQL alone stops only the checks and the merge state: each PR's `next` then says `last read failed`
 and why. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
 own reads left out, a `github_fast` event `{perMinute, left, resetAt}` tells each orchestrator once until the count starts again.
-Its checks and its merge state come from one GraphQL query for all
-the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour. It reads the review threads of the maintainer's own PRs too:
+Its checks and its merge state come from one GraphQL query for each
+10 PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour. It reads the review threads of the maintainer's own PRs too:
 the last 20, and the ones before them by 100 where there are more, since GitHub counts what is asked for, not what is there.
 
 **While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and

@@ -149,7 +149,7 @@ class Watched(Case):
     def poll(self, advance=watch.WATCH_EVERY):
         self.clock += advance
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         evs = [e for e in self.w.orch.take()["events"] if e["type"] == "github"]
         return evs
 
@@ -374,21 +374,21 @@ class Watch(Watched):
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "dave", "Nice.")]
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         (e,) = self.w.store.data["orch"]["events"]
         self.assertNotIn("now", e)  # a comment waits for the batch
         self.w.orch.take()
         self.gh.routes[f"{P}/commits/h1/check-runs?per_page=100"] = checks(("test", "completed", "success"))
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         (e,) = self.w.store.data["orch"]["events"]
         self.assertEqual((e["new"][0]["state"], "now" in e, "quiet" in e), ("success", False, True))
         self.w.orch.take()
         self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
-            watch.tick(self.w)
+            watch.tick(self.w.host)
         (e,) = self.w.store.data["orch"]["events"]
         self.assertEqual((e["new"], "quiet" in e), ([{"what": "merged", "url": f"https://github.com/{REPO}/pull/12", "by": "bob"}], True))
 
@@ -1111,6 +1111,7 @@ class OnChecks(Watched):
         self.wait()
         self.assertEqual((self.look(), self.asked), ([], 1))
         self.assertEqual((self.look(30), self.asked), ([], 0))
+        self.assertEqual([(self.look(s), self.asked)[1] for s in (-400, 30, 30)], [1, 0, 1])  # the clock was set back
         reads = len(self.gh.reads)
         self.gh.routes[self.CI] = checks(("test", "completed", "failure"), *((f"lint {i:03}", "in_progress", None) for i in range(60)))
         self.gh.merge = {12: {"mergeStateStatus": "BLOCKED", "reviewDecision": "REVIEW_REQUIRED", "isInMergeQueue": True}}

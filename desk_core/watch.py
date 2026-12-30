@@ -1,5 +1,5 @@
 """The GitHub watch on each item's PRs (docs/framework.md "The GitHub watch"): every WATCH_EVERY the
-worker reads the PR, its reviews, its review comments and its conversation with conditional
+host reads the PR, once for all the desks that follow it (prs.py), its reviews, its review comments and its conversation with conditional
 requests (a 304 costs no quota), and its checks and whether it can merge with one GraphQL query for
 all of them (picture.py), and raises a `github` event for what is new since the last
 read: a push, a review, a comment, a CI conclusion, a conflict, a merge or a close. What the session
@@ -12,6 +12,7 @@ import time
 
 from . import picture
 from .gh import FAST_OVER, GhError, LimitError, short_reason
+from .prs import paths
 from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
@@ -61,13 +62,13 @@ def on_checks(it):
     return (it.get("waits") or {}).get("on") == "checks"
 
 
-def due(w, st, now):
+def due(w, st, now, part=1):
     """Whether a PR is read now: not merged, and WATCH_EVERY (CLOSED_EVERY for a closed one, which may be opened
-    again; twice that while the quota is under twice its floor) since its last read."""
+    again; twice that while the quota is under twice its floor), or a `part` of it, since its last read."""
     if st.get("state") == "merged":
         return False
     every = (CLOSED_EVERY if st.get("state") == "closed" else WATCH_EVERY) * (SLOW_FACTOR if low(w, SLOW_FACTOR) else 1)
-    return now - (st.get("t") or 0) >= every
+    return not 0 <= now - (st.get("t") or 0) < every / part
 
 
 def low(w, factor=1):
@@ -96,30 +97,73 @@ def warn(w):
         w.event({"type": "github_fast", "perMinute": f["perMinute"], "left": f["left"], "resetAt": iso_at(f["reset"])})
 
 
-def tick(w):
-    """Read the PRs that are due, the longest unread first, while the desk runs and the quota allows."""
-    if w.paused():
+def followed(host, paused=False):
+    """The PRs of the desks' live items: {(repository in small letters, number): [(worker, item, repo, number)]}; those of a paused desk
+    only when asked for."""
+    from .rpc import log
+    rows = {}
+    for w in host.workers.values():
+        try:
+            mine = [(w, it, repo, n) for it in w.store.items.values() if (paused or not w.paused()) and it.get("state") not in ("done", "dropped")
+                    for repo, n in follows(it)]
+        except Exception as e:  # what is wrong in one desk's store never stops the others
+            log(f"{w.desk.id}: its PRs: {type(e).__name__}: {e}")
+            continue
+        for x in mine:
+            rows.setdefault((x[2].lower(), x[3]), []).append(x)
+    return rows
+
+
+def tick(host):
+    """Read the PRs that are due, the longest unread first, while the desks run and the quota allows: each once, for all the desks
+    that follow it."""
+    host.prs.keep(followed(host, paused=True))
+    if not host.workers or low(host):
         return
-    warn(w)
-    if low(w):
+    now, rows = time.time(), {}
+    for k, on in followed(host).items():
+        reads = [(x, watch_of(x[1], *x[2:])) for x in on]
+        if any(due(host, st, now) for _, st in reads):  # those half due go along, so that all desks get into one rhythm
+            rows[k] = [(x, st) for x, st in reads if due(host, st, now, 2)]
+    running = sum(not w.paused() for w in host.workers.values())
+    first = sorted(rows, key=lambda k: min(st.get("t") or 0 for _, st in rows[k]))[:WATCH_PER_TICK * running]
+    for i in range(0, len(first), CHECKS_MOST):
+        read_round(host, [rows[k] for k in first[i:i + CHECKS_MOST]])
+    host.prs.save()
+    for w in list(host.workers.values()):
+        if w.store.data["relays"]:
+            w.relay_soon()
+
+
+def read_round(host, prs):
+    """One query for these PRs' checks, then each PR for each of its desks; GitHub is asked for it once."""
+    if low(host):
         return
-    now, me = time.time(), (w.maintainer or "").lower()
-    prs = [(it, repo, n, watch_of(it, repo, n)) for it in w.store.items.values()
-           if it.get("state") not in ("done", "dropped") for repo, n in follows(it)]
-    prs = sorted((x for x in prs if due(w, x[3], now)), key=lambda x: x[3].get("t") or 0)[:WATCH_PER_TICK]
-    if not prs:
-        return
-    want = {}
-    for _, repo, n, st in prs:  # what reviewers said is followed on the maintainer's own PRs
-        want[repo, n] = want.get((repo, n)) or st.get("mine") is not False or st.get("me") != me
-    pics, why = picture.read(w.gh, list(want), {k for k, ours in want.items() if ours})
-    for it, repo, n, _ in prs:
-        if low(w):
-            break
-        if live(w, it, repo, n):
-            poll(w, it, repo, n, pics.get((repo, n)), why)
-    if w.store.data["relays"]:
-        w.relay_soon()
+    began, want = time.time(), {}
+    for on in prs:  # what reviewers said is followed on the maintainer's own PRs
+        want[on[0][0][2:]] = any(st.get("mine") is not False or st.get("me") != (x[0].maintainer or "").lower() for x, st in on)
+    pics, why = picture.read(host.gh, list(want), {k for k, ours in want.items() if ours})
+    for k, pic in pics.items():
+        host.prs.note(*k, pic, began)
+    since = time.time()  # what is read of a PR must be younger than its `updated` there, or a comment in between is missed
+    for on in prs:
+        for (w, it, repo, n), _ in on:
+            if low(host):
+                return
+            if host.workers.get(w.desk.id) is w and live(w, it, repo, n):
+                safely(w, it, repo, n, pics.get(on[0][0][2:]), why, since)
+
+
+def safely(w, it, repo, n, *read):
+    """One desk's read of a PR: what is wrong with one never stops the others."""
+    from .host import as_desk
+    from .rpc import log
+    with as_desk(w.desk.id):
+        try:
+            poll(w, it, repo, n, *read)
+        except Exception as e:
+            log(f"watch {repo}#{n}: {type(e).__name__}: {e}")
+            w.host.prs.forget(repo, n)
 
 
 def live(w, it, repo, n):
@@ -154,10 +198,11 @@ def baseline(it, repo, n):
     return st
 
 
-def poll(w, it, repo, n, pic=None, pic_error=None):
+def poll(w, it, repo, n, pic, pic_error, since):
     """One read of one of the item's PRs: what changed since the last read becomes a github event
     (what the session named on the item gets is one of its own).
-    `pic`: its checks and merge state (picture.py), None when that read failed."""
+    `pic`: its checks and merge state (picture.py), None when that read failed. `since`: when the read of these had ended; what another
+    desk read after it is not asked for again (prs.py)."""
     pr_id = f"{repo}#{n}"
     st = baseline(it, repo, n)
     first = "state" not in st
@@ -176,18 +221,19 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
     new, unread, settled = [], False, False
     # [updatedAt, when] of the last REST read that went through; gone while one is under way, so a failed one is made again
     updated, whole = (pic or {}).get("updated"), st.pop("whole", None)
-    same = bool(updated and whole and whole[0] == updated and st["t"] - whole[1] < WHOLE_EVERY)
+    same = bool(updated and whole and whole[0] == updated and st["t"] - whole[1] < WHOLE_EVERY and w.host.prs.has(repo, n))
 
     def get(name, path):
         if same:  # as a 304 would say, without asking
             return None
-        status, body, etag = w.gh.get_cached(path, etags.get(name))
+        body, etag = w.host.prs.get(repo, n, name, path, etags.get(name), since)
         if etag:
             etags[name] = etag
-        return None if status == 304 else body
+        return body
 
+    at = paths(repo, n)
     try:
-        pr = get("pr", f"repos/{repo}/pulls/{n}")
+        pr = get("pr", at["pr"])
         if pr is not None:
             state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
             head = (pr.get("head") or {}).get("sha") or ""
@@ -215,7 +261,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                 note_picture(st, pic, me, new)
             if pic and pic["threads"] is not None:
                 note_threads(st, pic, me)
-            got = pages(get, st, "reviews", f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+            got = pages(get, st, "reviews", at["reviews"])
             if got is not None:
                 st["moves"] = moves_of(got, me, st.get("moves"))
                 reviews(st, got, me, new)
@@ -223,12 +269,12 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                     review_texts(st, got, me)
                     w.host.dreams.heard(w, it, pr_id, "review", got)
                 note_you(st, got, me, "review")
-            got = get("rc", f"repos/{repo}/pulls/{n}/comments?per_page=100&sort=created&direction=desc")
+            got = get("rc", at["rc"])
             comments(st, "review_comment", "rc", got, me, new)
             if st.get("mine"):
                 w.host.dreams.heard(w, it, pr_id, "review_comment", got)
             note_you(st, got, me, "comment")
-            got = pages(get, st, "ic", f"repos/{repo}/issues/{n}/comments?per_page=100")
+            got = pages(get, st, "ic", at["ic"])
             comments(st, "comment", "ic", got, me, new)
             if st.get("mine"):
                 w.host.dreams.heard(w, it, pr_id, "comment", got)
@@ -239,6 +285,8 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
             st.pop(k, None)
         if updated and pic["head"] == st.get("head"):  # else REST is behind: read it again next time
             st["whole"] = whole if same else [updated, st["t"]]
+            if not same and st["state"] == "open":  # of a closed one only the PR itself was read
+                w.host.prs.whole(repo, n, updated, since)
         if pic_error:
             st["error"] = pic_error
     except LimitError:  # nothing is wrong with the PR: it is read again when the desk may
@@ -290,31 +338,33 @@ def look_at_checks(host):
     """Every minute the PRs whose item waits on checks: those of all desks in one query, without review threads. One that was pushed
     to, merged or closed is read whole at once. Near the end of GraphQL's points they keep to the usual pace, as after a look that failed."""
     now, rows = time.time(), {}
-    for w in host.workers.values():
-        for it in w.store.items.values() if not w.paused() else ():
-            if on_checks(it) and it.get("state") not in ("done", "dropped"):
-                for repo, n in follows(it):
-                    if watch_of(it, repo, n).get("state") not in ("merged", "closed"):
-                        rows.setdefault((repo.lower(), n), []).append((w, it, repo, n))
+    for k, on in followed(host).items():
+        if on := [x for x in on if on_checks(x[1]) and watch_of(x[1], *x[2:]).get("state") not in ("merged", "closed")]:
+            rows[k] = on
     at = host.checked = {k: t for k, t in host.checked.items() if k in rows}
-    if not any(now - at.get(k, 0) >= CHECKS_EVERY for k in rows) or near(next(iter(rows.values()))[0][0]):
+    waited = lambda k, s: not -WATCH_EVERY <= now - at.get(k, 0) < s  # one from later: the clock was set back
+    if not any(waited(k, CHECKS_EVERY) for k in rows) or near(next(iter(rows.values()))[0][0]):
         return
     # those half due go along, so that all get into one rhythm
-    soonest = sorted((k for k in rows if now - at.get(k, 0) >= CHECKS_EVERY / 2), key=lambda k: at.get(k, 0))[:CHECKS_MOST]
+    soonest = sorted((k for k in rows if waited(k, CHECKS_EVERY / 2)), key=lambda k: at.get(k, 0))[:CHECKS_MOST]
     pics, why = picture.read(host.gh, [rows[k][0][2:] for k in soonest])
+    since = time.time()
     for k in soonest:
         at[k] = now + (WATCH_EVERY - CHECKS_EVERY if why else 0)
         pic = pics.get(rows[k][0][2:])
+        if pic:
+            host.prs.note(*rows[k][0][2:], pic, now)
         for w, it, repo, n in rows[k] if pic else ():
             if host.workers.get(w.desk.id) is not w or not live(w, it, repo, n) or not on_checks(it):
                 continue
             st, new = watch_of(it, repo, n), []
             if pic["state"] != "open" or pic["head"] != st.get("head") or st.get("shape") != SHAPE:
-                poll(w, it, repo, n, pic)
+                safely(w, it, repo, n, pic, None, since)
                 continue
             note_picture(st, pic, (w.maintainer or "").lower(), new, soon=True)
             answer_wait(it, st, pic, new)
             tell(w, it, repo, n, st, new)
+    host.prs.save()
 
 
 def near(w):

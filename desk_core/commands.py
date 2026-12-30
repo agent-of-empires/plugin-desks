@@ -268,8 +268,8 @@ def num_of(v, what="num"):
         n = int(str(v).lstrip("#"))
     except (TypeError, ValueError):
         raise CommandError(f"{what} {v!r} is not a number") from None
-    if n <= 0:
-        raise CommandError(f"{what} must be positive")
+    if not 0 < n < 2 ** 31:  # one GitHub can't take would spoil the query it shares with other PRs
+        raise CommandError(f"{what} must be positive, and a number GitHub gives")
     return n
 
 

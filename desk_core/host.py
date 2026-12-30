@@ -30,6 +30,7 @@ from .gh import Gh
 from .labels import SHOWN as LABELS_SHOWN, Labels
 from .orchestrator import archive_argv
 from .phone import Phone
+from .prs import Prs
 from .rpc import NAME, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
@@ -136,6 +137,7 @@ class Host:
         self.checked = {}  # (repository, PR) -> when its checks were last looked at (watch.look_at_checks)
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.seal = Seal(self.root)
+        self.prs = Prs(self)
         self.broadcast = Broadcast(self)
         self.attachments = Attachments(self)
         self.labels = Labels(self)
@@ -881,10 +883,11 @@ class Host:
             if self.held:
                 self.read_definitions(list(self.held))
                 self.apply()
-            try:
-                watch.look_at_checks(self)
-            except Exception as e:  # the desks' own tick goes on
-                log(f"checks: {type(e).__name__}: {e}")
+            for read in (watch.look_at_checks, watch.tick):
+                try:
+                    read(self)
+                except Exception as e:  # the desks' own tick goes on
+                    log(f"{read.__name__}: {type(e).__name__}: {e}")
             self.each(lambda w: w.tick(), "tick")
             self.dreaming("tick")
             self.attachments.sweep()
