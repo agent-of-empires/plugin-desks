@@ -1,4 +1,5 @@
 """desks.view, what the terminal program shows: the list, a card whole, and a card's Markdown as plain rows."""
+import contextlib
 import copy
 import io
 import json
@@ -487,6 +488,18 @@ class Signed(Shown):
             new = seal.Seal(store.data_dir(aoe.PLUGIN))
             new.ready()
             self.assertEqual(new.opened(aoe.signed(self.call)), self.call)
+
+    def test_both_read_a_relative_folder_from_the_home_folder(self):
+        home, plugin = Path(self.tmp.name), Path(store.__file__).parent.parent
+        with mock.patch.dict(os.environ, HOME=str(home), DESK_DATA_DIR="desks-data"):
+            with contextlib.chdir(plugin):  # where aoe starts the worker
+                new = seal.Seal(store.data_dir(aoe.PLUGIN))
+                self.assertEqual(new.path, home / "desks-data" / seal.FILE)
+                new.path.parent.mkdir()
+                new.ready()
+            for at in (home, plugin):  # aoe starts the program at home, a person anywhere
+                with self.subTest(at), contextlib.chdir(at):
+                    self.assertEqual(new.opened(aoe.signed(self.call)), self.call)
 
     def test_the_program_sends_nothing_without_the_key(self):
         self.file.unlink()

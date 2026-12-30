@@ -3,7 +3,8 @@
 The host gives a worker no data directory (it sets only AOE_PLUGIN_ID and AOE_PLUGIN_WORKER_ID,
 with the plugin directory as cwd, which an update replaces), so the store lives at
 ~/.agent-of-empires/plugin-data/<plugin id>/<desk id>/desk.json, a folder per desk. DESK_DATA_DIR
-overrides the plugin folder (tests). A store of an older version, from before the first release,
+overrides the plugin folder (tests); a relative one is read from the home folder, for the worker and
+the terminal view alike. A store of an older version, from before the first release,
 is moved aside like one that does not parse.
 """
 import json
@@ -21,7 +22,7 @@ HISTORY_MAX = 30  # closed cards kept on an item: what each showed, what was ans
 def data_dir(plugin_id):
     env = os.environ.get("DESK_DATA_DIR")
     if env:
-        return Path(env)
+        return Path.home() / env
     return Path.home() / ".agent-of-empires" / "plugin-data" / plugin_id
 
 
