@@ -532,4 +532,3 @@ label:has(> input[type="checkbox"]),
 [data-lead] [data-full] {
   display: none;
 }
-

@@ -5,6 +5,7 @@ change is a version here, newest last, at most HISTORY_MAX. A version holds its 
 import difflib
 
 HISTORY_MAX = 50
+APPROVE = "Approve"  # the button of a proposed change that puts it in use
 DIFF_MAX = 8 * 1024  # a diff's bytes in the page payload and in an event turn
 
 

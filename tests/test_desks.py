@@ -617,11 +617,30 @@ class OnePage(Desks):
         w.store.data["orch"].update({"status": "blocked", "failure": {"code": "auth", "reason": "Its sign-in expired"}})
         w.push()
         entry = self.entry()
-        self.assertEqual((entry["desks"]["cards"], entry["desks"]["need"], entry["aoe"]), (1, 3, {"count": 3, "label": "3 need you"}))
+        self.assertEqual((entry["desks"]["cards"], entry["desks"]["need"], entry["aoe"]), (1, 3, {"count": 3, "label": "3 need you", "sessions": []}))
         self.assertEqual([(r["value"], r.get("sublabel")) for r in self.home_pane()["blocks"]], [("Failed", None), ("1 needs you", "Stopped")])
         self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", "The desk has no project to start sessions in."), ("stopped", "Its sign-in expired")])
         self.choose()
-        self.assertEqual(self.entry()["aoe"], {"count": 0, "label": "Nothing needs you"})
+        self.assertEqual(self.entry()["aoe"], {"count": 0, "label": "Nothing needs you", "sessions": []})
+
+    def test_aoe_hears_which_sessions_the_count_speaks_for(self):
+        self.host.start()
+        self.set_up()
+        w = self.host.workers["build"]
+        w.store.data["orch"].update({"session": "O1", "old": ["O0"]})
+        self.host.designer.designs.append({"n": 1, "title": "Triage", "state": "working", "session": "D1"})
+        items = w.store.items
+        items["job"], items["asked"] = ({"key": k, "title": k, "state": "active"} for k in ("job", "asked"))
+        for sid, key in (("S1", "job"), ("S2", "asked"), ("S3", "job")):
+            w.store.data["sessions"][sid] = {"session": sid, "key": key, "files": {}, "lastStatus": "Idle", "archived": sid == "S3"}
+        w.push()
+        named = lambda: self.entry()["aoe"]["sessions"]
+        self.assertEqual((self.entry()["aoe"]["count"], named()), (0, ["O1", "O0", "S1", "S2", "D1"]))
+        self.host.handle("session.status.changed", {"session_id": "S2", "to": "Waiting"})
+        self.assertEqual(named(), ["O1", "O0", "S1", "D1"])  # its own question, with no card: aoe counts it
+        items["asked"].update({"state": "open", "card": {"n": 1, "body": "Which one?", "buttons": [{"label": "A"}]}})
+        w.push()
+        self.assertEqual((self.entry()["aoe"]["count"], named()), (1, ["O1", "O0", "S1", "S2", "D1"]))
 
     def test_the_list_says_what_is_under_way(self):
         self.host.start()
@@ -752,8 +771,10 @@ class OnePage(Desks):
         for i in range(200):
             first.store.items[f"w{i}"] = {"key": f"w{i}", "title": "x" * 200, "note": "y" * 300, "state": "open"}
         self.calls.clear()
+        first.store.data["orch"]["old"] = [f"{i:016x}" for i in range(2000)]
         first.push()
         sent = {p["slot"]: p["payload"] for m, p in self.calls if m == "ui.state.set"}
+        self.assertTrue(300 < len(sent["page"]["aoe"]["sessions"]) < 2000)
         for slot, payload in sent.items():
             self.assertLess(len(json.dumps(payload, ensure_ascii=False).encode()), 64 * 1024, slot)
         desks = sent["page"]["desks"]

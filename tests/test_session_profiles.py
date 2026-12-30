@@ -53,6 +53,12 @@ class OtherProfile(Case):
         self.assertEqual((line["profile"], line["tool"], line["purge"]),
                          ("aoe", "codex", "aoe -p aoe remove --purge --delete-worktree S1"))
 
+    def test_a_snoozed_session_of_another_profile_gets_no_line_of_the_desks_own(self):
+        self.started(profile="aoe", tool="codex")
+        self.assertTrue(self.w.awake("S1", self.w.session_row("S1")))
+        self.aoe["aoe"][0]["snoozed_until"] = "2099-01-01T00:00:00Z"
+        self.assertFalse(self.w.awake("S1", self.w.session_row("S1")))
+
     def test_a_session_that_names_aoes_default_profile_is_read_from_the_hosts_list(self):
         self.started()
         self.w.store.data["sessions"]["S1"]["profile"] = "main"  # the plugin has none configured: this is its own

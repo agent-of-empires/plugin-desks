@@ -23,6 +23,7 @@ from .choices import Choices
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
+from .dream import Dreams
 from .fields import shown
 from .gh import Gh
 from .labels import SHOWN as LABELS_SHOWN, Labels
@@ -44,6 +45,7 @@ MANAGE = "manage"  # where desks are chosen, added and removed
 ABOUT_BYTES = 6 * 1024  # of the page's payload for what each desk is for, on Manage desks
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
+SESSIONS_BYTES = 8 * 1024  # and for the sessions aoe leaves to its count
 CHOICES_WAIT = 8  # seconds the page's request waits for the lists; then it asks again
 SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
@@ -113,6 +115,7 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.designer = Designer(self)
+        self.dreams = Dreams(self)
         self.jobs = Jobs()
         self.actions = queue.Queue()
         self.tick_due = threading.Event()  # a __tick__ is queued or running
@@ -249,6 +252,13 @@ class Host:
         except Exception as e:
             log(f"designer: {what} failed: {type(e).__name__}: {e}")
             return None
+
+    def dreaming(self, what, *args):
+        """The same for the dreams."""
+        try:
+            getattr(self.dreams, what)(*args)
+        except Exception as e:
+            log(f"dream: {what} failed: {type(e).__name__}: {e}")
 
     def approved(self, did, data):
         """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
@@ -782,6 +792,7 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.dreaming("tick")
             self.attachments.sweep()
             self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
@@ -827,6 +838,8 @@ class Host:
         elif method == "session.status.changed" and self.designing("status", params.get("session_id"), params.get("to")):
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
+            if method == "plugin.settings.changed":
+                self.dreaming("switched", params)
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "project.add"):
             self.page_action(method, params)
@@ -921,10 +934,22 @@ class Host:
             out.append(r)
         return out
 
+    def covered_sessions(self):
+        """The sessions of the desks and of the designer that `need` speaks for, as many as fit in SESSIONS_BYTES: aoe counts
+        the others itself."""
+        out, room = [], SESSIONS_BYTES
+        designs = [x["session"] for x in self.designer.designs if isinstance(x.get("session"), str)]
+        for sid in dict.fromkeys([*(sid for w in self.workers.values() for sid in w.covered_sessions()), *designs]):
+            room -= state.size(sid) + 2
+            if room < 0:
+                break
+            out.append(sid)
+        return out
+
     def front(self):
         """What every page gets, whichever desk it shows: the list of desks, or as many from `list_from` on as fit in
         LIST_BYTES, with how many cards (`cards`) and what in all (`need`) waits for the maintainer; the cards
-        that wait; the desks being designed that need the maintainer; and the count for aoe's sidebar."""
+        that wait; the desks being designed that need the maintainer; and the count for aoe's sidebar, with the sessions it covers."""
         rows = [self.desk_row(did) for did in self.registry]
         at = min(max(self.list_from, 0), max(len(rows) - 1, 0))
         if state.size(rows) <= LIST_BYTES:
@@ -948,7 +973,8 @@ class Host:
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
                 **({"labels": found} if (found := self.labels.counts()[:LABELS_SHOWN]) else {}),
                 **({"press": press} if (press := self.labels.public()) else {}),
-                "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
+                "waiting": self.waiting(),
+                "aoe": {"count": need, "label": slots.need_text(need), "sessions": self.covered_sessions()}}
 
     def reads_wait(self):
         """{until, used?} while the desks read no PRs, the same for each: they share one quota."""

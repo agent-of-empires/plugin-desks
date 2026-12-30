@@ -79,11 +79,12 @@ def events(w, p):
     for (by, it), a in zip(read, answers):  # one press on cards that share a label
         if rest := by and [x["key"] for b, x in read if b == by and x is not it]:
             a["with"] = rest[:WITH_MAX]
-    rest = [e for e in out["events"] if e.get("type") != "answer"]
+    rest = [e for e in out["events"] if e.get("type") not in ("answer", "dream")]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
     res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
                       for x in w.to_purge()]  # as things stand now, not kept with the batch
+    res["events"] += w.host.dreams.question(w)  # the last, and never again
     if not res["changes"]:
         del res["changes"]
     if res["answers"]:
@@ -122,7 +123,7 @@ def item_line(w, it, full=False):
          "stage": it.get("stage"), "state": it.get("state"),
          **({"parked": True} if it.get("parked") else {}),
          **({"next": nxt} if nxt else {}),
-         **due.public(it), "session": it.get("session"), "note": it.get("note"),
+         **due.public(it), "session": it.get("session"), "news": it.get("news"), "note": it.get("note"),
          **({"sessions": live_ids} if len(all_sessions) > 1 else {}),
          **({"archivedSessions": archived_ids} if archived_ids else {}),
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"rewritten": True} if c.get("rewritten") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
@@ -465,7 +466,8 @@ def put_item(w, p):
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
     A stage on an ended item reopens it as active, without its old result and close time.
     "" as pr or issue takes that number off an item.
-    settled: the open findings on its PRs that were answered."""
+    settled: the open findings on its PRs that were answered.
+    news: the item's session that hears of its PR itself; "" takes it off."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     flag = parked_of(p)
@@ -477,6 +479,10 @@ def put_item(w, p):
         if not reopen:
             it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
+        if news := p.get("news"):
+            if (w.store.data["sessions"].get(news) or {}).get("key") != it["key"]:
+                raise CommandError(f"news: a session of {it['key']}; nothing changed")
+            said["news"] = news
         gone = taken_off(p, it, said)
         if p.get("settled"):
             try:
@@ -489,11 +495,15 @@ def put_item(w, p):
             it.pop("closedAt", None)
             it.pop("result", None)
         it.update({**said, "updatedAt": w.stamp()})
+        if p.get("news") == "":
+            it.pop("news", None)
         take_off(it, gone, before, said)
         apply_parked(it, flag)
         moved(w, it, was)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),
                 **({"parked": True} if it.get("parked") else {})}
+    if p.get("news"):
+        raise CommandError("news: a session of the item, which has none yet; nothing changed")
     it = new_item(w, p)
     apply_parked(it, flag)
     w.store.items[it["key"]] = it
@@ -663,7 +673,8 @@ def open_card(w, item, c, looked=None):
     w.keep_media(item, looked)
     w.show_media(item["key"])
     w.host.make(w.desk.id, item["key"])
-    w.host.phone.card(w, item)
+    if not c.get("dream"):  # made at night, and it waits for the morning
+        w.host.phone.card(w, item)
 
 
 def drop_card(w, p):
@@ -810,6 +821,8 @@ def attach(w, p):
     # the state now, from the listed status, but lastStatus stays unset so the first poll still reads
     # its state files (an existing QUESTION line is reported and added to the item's asks)
     rec["state"] = session_state({**rec, "lastStatus": row.get("status")})
+    if row.get("status") == "Waiting":
+        rec["waited"] = True  # for covered_sessions, until lastStatus is set
     w.store.data["sessions"][sid] = rec
     w.point_item_session(item)
     item["updatedAt"] = w.stamp()
@@ -912,6 +925,8 @@ def forget(w, p):
 
 
 def instructions_put(w, p):
+    if "dream" in p:
+        return {"ok": True, "note": w.host.dreams.answer(w, p["dream"])}
     entry, problem = instructions_entry(p)
     if problem:
         raise CommandError(problem)
