@@ -60,3 +60,58 @@ test("a long history is folded with no card waiting too", async ({ page }) => {
   await expect(h.locator("summary")).toContainText("4 decisions");
   await expect(h.getByText("Question 4?")).toBeHidden();
 });
+
+const ROUNDS = Array.from({ length: 9 }, (_, i) => round(i + 4, { body: `Question ${i + 4}?\n\n${LONG}` }));
+const old = round(2, { answer: { at: ago(48), button: "One each", summary: "One each", text: "Not a shared one." } });
+
+for (const size of SIZES)
+  test(`${size.name}: a link to an old answer opens the History there and marks it for a moment, each time`, async ({ page }) => {
+    const o = withRounds("w20", ROUNDS, "replies");
+    const { frame, errors } = await open(page, { ...size, ...o, link: "build.w20.2", extra: { ...size.extra, found: { "w20.2": { key: "w20", n: 2, round: old } } } });
+    const two = (await loaded(frame)).locator("[data-record='2']");
+    await expect(two.locator("[data-record-text]")).toBeInViewport();
+    await expect(two).toHaveAttribute("data-marked", "");
+    await expect(frame.locator("[data-marked]")).toHaveCount(1);
+    await expect(frame.getByText("Card 2 of its History is marked.")).toBeAttached();
+    await expect(two).not.toHaveAttribute("data-marked", "", { timeout: 6000 });
+    await expect(two).toBeVisible(); // the History stays open
+    const link = (to: string) => page.evaluate((link) => (window as unknown as { __push(e: string, d: unknown): void }).__push("link", { link }), to);
+    if (size.name === "phone") await frame.getByRole("button", { name: "Back" }).click();
+    await frame.locator("[data-key]:not([data-key='w20'])").first().click(); // another card, and then the same link again
+    await expect(two).toHaveCount(0);
+    await link("build.w20.2");
+    await expect(two).toHaveAttribute("data-marked", "");
+    await frame.locator("[data-record='12']").scrollIntoViewIfNeeded();
+    await expect(two).not.toBeInViewport();
+    await link("build.w20.2");
+    await expect(two).toHaveAttribute("data-marked", "");
+    await expect(two.locator("[data-record-text]")).toBeInViewport();
+    await frame.locator("[data-history] summary").first().click();
+    await expect(two).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+test("a link to what is gone says so, and shows no other card in its place", async ({ page }) => {
+  const { frame } = await open(page, { ...withRounds("w20", ROUNDS, "replies"), link: "build.w20.1", extra: { found: { "w20.1": { key: "w20", n: 1, gone: true } } } });
+  const main = await loaded(frame);
+  await expect(main.getByText("Card 1 is not kept any more: a job keeps its last 30.")).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __push(e: string, d: unknown): void }).__push("link", { link: "build.w999.4" }));
+  await expect(frame.getByRole("main", { name: "Card" })).toHaveText("This card is not there any more: a finished one goes after 14 days.");
+});
+
+test("a link the worker can't answer for says so; one to a card that is on its way says nothing is marked yet", async ({ page }) => {
+  const { frame } = await open(page, { ...withRounds("w20", ROUNDS, "replies"), link: "build.w20.2", extra: { found: { "w20.2": null, "w20.5": null, "w998.4": { ok: false, error: "the desks are still starting" }, "w999.4": { key: "w999", n: 4, round: old } } } });
+  const main = await loaded(frame);
+  const link = (to: string) => page.evaluate((link) => (window as unknown as { __push(e: string, d: unknown): void }).__push("link", { link }), to);
+  await expect(main.getByText("Card 2 could not be opened. Search for it again.")).toBeVisible();
+  await link("build.w20.5"); // one the page has itself
+  await expect(frame.locator("[data-record='5']")).toHaveAttribute("data-marked", "");
+  await expect(main.getByText("could not be opened")).toHaveCount(0);
+  await link("build.w998.4");
+  const card = frame.getByRole("main", { name: "Card" });
+  await expect(card).toHaveText("This card could not be opened. Search for it again.");
+  await link("build.w999.4");
+  await expect(card).toHaveText("Loading…");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __requests: { link?: string }[] }).__requests.some((r) => r.link === "w999.4"))).toBe(true);
+  await expect(frame.getByText("is marked.")).toHaveCount(0);
+});

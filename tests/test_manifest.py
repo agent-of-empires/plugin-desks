@@ -18,7 +18,7 @@ M = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())
 TOP = {"id", "name", "version", "api_version", "description", "aoe_version", "capabilities", "command_groups",
        "screenshots", "suggestions", "setting_defaults", "agent_integrations", "provider_calls", "commands",
        "keybinds", "settings", "ui", "status", "themes", "runtime", "hooks", "icon", "icon_asset"}
-UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "web_images", "terminal", "lazy"}
+UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "web_images", "terminal", "lazy", "search"}
 
 
 def documented_capabilities():
@@ -33,7 +33,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(M["id"], PLUGIN_ID)
         self.assertRegex(M["id"], r"^agent-of-empires\.[a-z][a-z0-9-]*$")  # reserved: aoe's featured index pins it
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(M["api_version"], 74)
+        self.assertEqual(M["api_version"], 75)
         self.assertEqual(M["aoe_version"], ">=1.30.0, <2.0.0")  # the api_version keeps out 1.30.0 itself
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
@@ -43,7 +43,7 @@ class Manifest(unittest.TestCase):
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
                                      "fs.read", "fs.write", "browser_open", "notifications", "session.integration",
-                                     "speech.input", "acp.capabilities.read", "acp.capabilities.probe"})
+                                     "speech.input", "acp.capabilities.read", "acp.capabilities.probe", "search.provide"})
 
     def test_the_guide_says_that_a_new_permission_needs_an_approval(self):
         guide = (ROOT / "docs/guide.md").read_text()
@@ -54,9 +54,10 @@ class Manifest(unittest.TestCase):
         self.assertIn("asks for `session.integration`", guide)
         self.assertIn("asks for `speech.input`", guide)
         self.assertIn("asks for `acp.capabilities.read` and `acp.capabilities.probe`", guide)
+        self.assertIn("asks for `search.provide`", guide)
 
-    def test_only_dictation_needs_api_above_43(self):
-        # speech.input needs 74, split_view 43, sidebar placement 41. Still unused above 35: 36
+    def test_only_dictation_and_the_search_need_api_above_43(self):
+        # search and search.provide need 75, speech.input 74, split_view 43, sidebar placement 41. Still unused above 35: 36
         # launch.blocked_markers, 37 acp tables / acp.agent.provide, 38 free_text_options,
         # 42 adapter_args. The pane rules of agent_integrations need 39.
         (agent,) = M["agent_integrations"]
@@ -94,9 +95,10 @@ class Manifest(unittest.TestCase):
         prefixes = "|".join(d.prefix for d in registry().values())
         # the page's own, for the pictures: one slice in base64 fits, and a worker that hangs is given up soon
         from desk_core.host import SLICE
-        (page, files, look, act, *commands) = M["provider_calls"]
+        (page, files, look, act, find, *commands) = M["provider_calls"]
         self.assertEqual(look, {"name": "desks.view", "timeout_ms": 10000})
         self.assertEqual(act, {"name": "desks.act", "timeout_ms": 15000})
+        self.assertEqual(find, {"name": "desks.find", "timeout_ms": 2000, "max_bytes": 128 * 1024})
         self.assertEqual(page, {"name": "desks.media", "timeout_ms": 10000, "max_bytes": 3 * 1024 * 1024})
         self.assertLess(SLICE * 4 / 3 + 200, page["max_bytes"])
         self.assertEqual(files, {**page, "name": "desks.attach"})
@@ -133,7 +135,7 @@ class Manifest(unittest.TestCase):
                                 "deep_link": True, "placement": "sidebar",  # desktop sidebar; api_version >= 41
                                 "split_view": True,  # the orchestrator's pane; api_version >= 43
                                 "web_images": True,  # the https images of a card's text; api_version >= 64
-                                "terminal": [".aoe-build/bin/desk-terminal"]})  # its row in the terminal; api_version >= 61
+                                "terminal": [".aoe-build/bin/desk-terminal", "page"], "search": "desks.find"})  # its row in the terminal; api_version >= 61
         self.assertTrue((ROOT / page["entry"]).is_file())
 
     def test_worker_publishes_to_the_declared_slots(self):

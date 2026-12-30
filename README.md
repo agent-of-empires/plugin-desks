@@ -27,7 +27,7 @@ A plugin for <a href="https://agent-of-empires.com">Agent of Empires</a> that ru
 3. A work session builds it on its own branch.
 4. Every next decision is a card too: a question, a demo, the pull request, the merge.
 
-You answer on the dashboard, on a desktop or a phone. The **Build** desk takes ideas to merged pull requests, the
+You answer on the dashboard, on a desktop or a phone, and `Cmd+K` finds any card again by a word of it, its number or your answer. The **Build** desk takes ideas to merged pull requests, the
 **Review** desk drafts your reviews, and you can design desks of your own.
 
 ## Install
@@ -37,8 +37,7 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 ```
 
 Then serve the dashboard with a sign-in (`aoe serve --auth passphrase`), open the *Desks* page, and click
-**Answer questions** once it says *Needs you*. It needs an aoe that has `speech.input` (until a release after 1.30.0 has it, a build
-of aoe's current main: an older one refuses the plugin or shows no Stop while you dictate), Python 3.11 or later, and `gh` signed in.
+**Answer questions** once it says *Needs you*. It needs aoe 1.32.0 or later (an older one refuses the plugin), Python 3.11 or later, and `gh` signed in.
 
 ## You set the rules
 

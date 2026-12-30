@@ -4,7 +4,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, Unplug } from "lucide-react";
 import { flushSync } from "react-dom";
-import { useState, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
 import {
   asksOf,
@@ -34,6 +34,7 @@ import {
   queueOf,
   refOf,
   repliesLine,
+  roundsOf,
   replyEdits,
   replyLink,
   replyGroups,
@@ -48,6 +49,7 @@ import {
   unanswered,
   updatesOf,
   watchAttention,
+  wentTo,
   when,
   SEND_KEYS,
 } from "../model";
@@ -149,8 +151,11 @@ function Facts({ d, s, c, context }: { d: Desk; s: Item; c: Item; context: boole
 
 /** What its PR needs, what its session asks, and how it ended. */
 function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
+  const w = wentTo(d.s);
   return (
     <>
+      {w?.gone === "round" && <Note className="mt-1">Card {w.n} is not kept any more: a job keeps its last 30.</Note>}
+      {w?.gone === "unread" && w.n && !arr(c.history).some((h) => h.n === w.n) && <Note className="mt-1">Card {w.n} could not be opened. Search for it again.</Note>}
       {c.watch && <PrLine d={d} at={c.key} w={c.watch} />}
       {(s.line?.of === "session" || s.line?.of === "idle") && (
         // the other facts have their own lines here
@@ -874,12 +879,35 @@ const CLOSED: Record<string, [string, string]> = {
   "set aside": ["Set aside", "It was left for later."],
 };
 
-/** One round: what a closed card asked, what the maintainer answered, and what the orchestrator reported on it. */
-function Round({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
+/** How long the round a link led to stands out. */
+const MARKED_MS = 4000;
+
+/** One round: what a closed card asked, what the maintainer answered, and what the orchestrator reported on it. `went`:
+ *  a link led here, so it comes into view and stands out for a moment. */
+function Round({ d, k, h, went }: { d: Desk; k: string; h: HistoryRecord; went?: number }) {
+  const ref = useRef<HTMLLIElement>(null);
+  const { dispatch } = d;
+  useEffect(() => {
+    const el = ref.current;
+    if (!went || !el) return;
+    // the longer ones from their top on
+    el.scrollIntoView({ block: el.offsetHeight > window.innerHeight / 2 ? "start" : "center" });
+    const t = setTimeout(() => dispatch({ type: "seen", seq: went }), MARKED_MS);
+    return () => clearTimeout(t);
+  }, [went, dispatch]);
   const said = h.answer && saidOf(h.answer);
   const closed = h.closed && h.closed !== "answered" ? CLOSED[h.closed] || [h.closed, ""] : null;
   return (
-    <li data-record={h.n} className="border-t border-surface-700 py-3 text-note first:border-t-0 first:pt-0 last:pb-0">
+    <li
+      ref={ref}
+      data-record={h.n}
+      data-marked={went ? "" : undefined}
+      className={clsx(
+        "scroll-mt-4 border-t border-surface-700 py-3 text-note transition-[background-color,box-shadow] duration-500 first:border-t-0 first:pt-0 last:pb-0",
+        // no part of its size, so that nothing moves when it goes
+        went && "rounded-xs bg-accent-500/15 shadow-[0_0_0_0.5rem_color-mix(in_srgb,var(--color-accent-500)_15%,transparent)]",
+      )}
+    >
       <dl className="m-0 grid min-w-0 gap-2">
         <Labeled data-asked label="Asked" at={h.at}>
           <span className="float-right ml-2 text-xs text-text-muted">Card {h.n}</span>
@@ -950,21 +978,28 @@ function Round({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
 /** The item's earlier cards, newest first, a round each. Folded while a card waits for an answer, and when they are
  *  many; else the last round is the news. */
 function History({ d, c }: { d: Desk; c: Item }) {
-  const l = arr(c.history);
-  if (!l.length) return null;
+  const w = wentTo(d.s);
+  const l = roundsOf(c, w);
+  const led = w && !w.folded && l.some((h) => h.n === w.n) ? w : null;
+  const marked = led && !led.seen ? led.seq : undefined;
   const folds = (c.state || "open") === "open" || l.length > 3;
   // a choice for either start: a fold opened on an item at work is no reason to open it under the next card
   const key = `${c.key}:history${folds ? "" : "-folded"}`;
+  const open = !!led || !!d.s.open[key] === folds;
+  if (!l.length) return null;
   return (
     <section aria-label="History" data-history className={clsx(BOX, "mt-6 max-w-2xl aside:mt-3 aside:rounded-none aside:border-x-0 aside:border-b-0 aside:px-0")}>
       <Fold
-        open={!!d.s.open[key] === folds}
-        onToggle={(o) => d.dispatch({ type: "toggle", key, open: o === folds })}
+        open={open}
+        onToggle={(o) => {
+          if (led) d.dispatch({ type: "seen", seq: led.seq, folded: true });
+          d.dispatch({ type: "toggle", key, open: o === folds });
+        }}
         label={<h4 className="m-0 min-w-0 truncate text-note font-medium">{historyLine(l)}</h4>}
       >
         <ol className="m-0 list-none p-0">
           {l.slice().reverse().map((h, i) => (
-            <Round key={`${h.n}-${i}`} d={d} k={c.key} h={h} />
+            <Round key={`${h.n}-${i}`} d={d} k={c.key} h={h} went={h.n === led?.n ? marked : undefined} />
           ))}
         </ol>
       </Fold>

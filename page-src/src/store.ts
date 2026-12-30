@@ -20,11 +20,14 @@ import {
   reducer,
   selOf,
   ticked,
+  toFind,
   tooMany,
   unsent,
+  wentTo,
   wordsFor,
   type Action,
   type DeskState,
+  type Found,
   type GroupName,
 } from "./model";
 import { askBox, createDrafts, replyBox } from "./drafts";
@@ -159,7 +162,9 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
     // on the desk's own page no card is open
-    const k = ins ? INSTRUCTIONS : sel.entry && state.page === "desk" && !state.group?.shown ? sel.key : "";
+    // a link's item that this page does not have comes once it has the focus
+    const there = sel.entry || (wentTo(state)?.known && sel.key);
+    const k = ins ? INSTRUCTIONS : there && state.page === "desk" && !state.group?.shown ? sel.key : "";
     // a phone has no switch: it always means the open card
     const aside = !!k && state.aside === k && !isPhone();
     const id = aside ? `${k} aside` : k;
@@ -308,6 +313,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     if (t && !t.sent && t.text === text) files.back(box);
   };
 
+  // which item and which closed card a link names, once for each link
+  let looked = 0;
+  const syncWent = () => {
+    const w = state.went;
+    if (!w || w.seq === looked || !state.connected || !toFind(w, state)) return;
+    looked = w.seq;
+    const said = (got: Found | null) => dispatch({ type: "found", seq: w.seq, got });
+    if (isReadOnly(state)) return said(null);
+    bridge.call<Found>("request", { name: "desks.media", params: { desk: w.desk, link: w.link } }).then((got) => said(got?.ok === false ? null : got), () => said(null));
+  };
+
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
@@ -317,6 +333,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     for (const id of back) files.back(askBox(id));
     for (const fn of subs) fn();
     syncDesk();
+    syncWent();
     syncFocus();
     syncPane();
     syncTabs();

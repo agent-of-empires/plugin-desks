@@ -94,7 +94,7 @@ def folding(do):
 
 
 def lines(view, width, folds=None, compact=False):
-    """A view's lines: {text, style, id?, do?}; the ones with `do` can be selected, and every line of that thing has its `id`.
+    """A view's lines: {text, style, id?, do?, round?: the closed card that begins there}; the ones with `do` can be selected, and every line of that thing has its `id`.
     compact: a line a row, cut to fit. folds: {folding(): whether it is open}, once that was chosen here.
     For a copy of the text: `in`, its indent; `gap`, what was dropped where it goes on from the line before; `pad`, the blanks before a note."""
     out, seen, width, owner = [], {}, width - 2, None
@@ -141,8 +141,11 @@ def lines(view, width, folds=None, compact=False):
                 (text, blanks), live = apart(live + text, end, width - min(int(r.get("indent") or 0), width // 4)), ""
             elif end:
                 text = f"{text} ({end})"
+            first = len(out)
             add(live + text, r.get("style") or ("link" if do and ("url" in do or "page" in do) else None), do,
                 int(r.get("indent") or 0), bool(r.get("more")), blanks)
+            if r.get("round"):
+                out[first]["round"] = r["round"]
             if r.get("sub"):
                 add(clean(r["sub"]), "warn", indent=4, more=True)
             if r.get("aside"):
@@ -263,9 +266,10 @@ class Pane:
             if on and i == self.cur:
                 code = f"{code};1" if code else "1"
             words = text.lstrip()
+            soft = lit or x.get("lit")  # a closed card a link led to, for a moment
             pieces = [(style["rule"], "▌"), ("", " ")] if on else [("", "  ")]
             pieces += [("", text[:len(text) - len(words)]), (code, words), ("", " " * (width - 2 - cells(text)))]
-            out.append(marked([(under(style, c) if lit else c, s) for c, s in pieces], span, style))
+            out.append(marked([(under(style, c) if soft else c, s) for c, s in pieces], span, style))
         return out
 
     def more(self):

@@ -56,6 +56,8 @@ FULL = re.compile(r"^\x1b(?:\[(?:[0-9]+;)*\d*[A-Z~]|O[A-Z])$")  # a complete ter
 WHEEL = {64: -3, 65: 3}
 MOVED, NO_BUTTON = 32, 3  # in a report's button: the mouse moved; none is down
 TAB_NEEDS = "_needs"  # the leading tab: every desk, what waits for you first (not a valid desk id)
+MARKED = 4.0  # seconds the closed card a link led to stands out
+EARLIER = ("Earlier cards",)  # its fold
 PLACES = ("desk", "instructions", "manage")  # what is no card
 LEAVES = ("design.drop", "design.approve", "desk.remove")  # the place is gone after it
 
@@ -123,6 +125,7 @@ class App:
         self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
         self.went = None  # the answer's draft as it was sent
         self.undoable = None  # ((desk, key), the answer's at, until when on self.clock) while u takes it back
+        self.mark = None  # the closed card a link led to: {n, until: when it stops standing out, once it is in view}
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
         self.tab = TAB_NEEDS  # the active tab: TAB_NEEDS (every desk) or a desk id
         self.tab_list = []  # the strip's tabs from the last view, kept while another tab's list is on its way
@@ -139,6 +142,8 @@ class App:
         if view and view.get("active") in (None, self.tab):  # a list for another tab is out of date: wait for this tab's own
             self.sync_tabs(view)
             self.list = view
+        if view and view.get("go"):  # it comes once, also with a list that is out of date
+            self.sent_to(view["go"])
         if card:
             self.cards[want] = card
             hold, was = card.get("hold"), self.undoable
@@ -147,6 +152,9 @@ class App:
                 self.undoable = want, hold["at"], min(until, was[2]) if was and was[:2] == (want, hold["at"]) else until
             elif was and was[0] == want:
                 self.undoable = None
+            gone = card.get("round") or {}
+            if self.mark and self.open == want and gone.get("n") == self.mark["n"] and not gone["kept"] and not self.mark["until"]:
+                self.mark["until"], self.note = self.clock(), f"Card {gone['n']} is not kept any more: a job keeps its last 30."
             form = card.get("form")
             self.draft({"desk": want[0], "key": want[1]}).see(form)
             if "cards" in card:
@@ -160,7 +168,10 @@ class App:
         return self.drafts.setdefault((do["desk"], do.get("key")) if "desk" in do else self.open, Draft())
 
     def chosen(self):
-        """On a desk's own page: the agent that is picked there and not saved, and whether the models are looked at."""
+        """What more to ask of the open one. On a desk's own page: the agent that is picked there and not saved, and whether
+        the models are looked at."""
+        if self.mark:
+            return {"round": self.mark["n"]}
         if not self.open or self.open[1] != "desk":
             return {}
         agent = self.draft(dict(zip(("desk", "key"), self.open))).fields.get("agent")
@@ -297,8 +308,13 @@ class App:
                     self.follow()
             if wide or self.reading:
                 view = self.cards.get(self.open) or {"sections": [{"rows": [{"text": "Reading…" if self.open else "", "style": "dim"}]}]}
-                self.right.show(lines(filled(view, self.draft), cols - listed - 3 if wide else cols, self.folds), height)
-                if self.restore_right is not None and (not self.open or self.open in self.cards):
+                body = lines(filled(view, self.draft), cols - listed - 3 if wide else cols, self.folds)
+                at = self.stands_out(body)
+                self.right.show(body, height)
+                if at is not None:
+                    self.right.cur, self.right.top = None, at
+                    self.right.scroll(0)
+                elif self.restore_right is not None and (not self.open or self.open in self.cards):
                     mem, self.restore_right = self.restore_right, None
                     idx = next((i for i, x in enumerate(self.right.lines) if mem.get("cur") and x.get("id") == mem["cur"]), None)
                     if idx is not None:
@@ -479,8 +495,48 @@ class App:
         if "key" in do and "act" not in do and not self.reading:
             self.show(do)
 
+    def sent_to(self, go):
+        """aoe opened this view on a page link: to the card, and in it to the closed card it names."""
+        if isinstance(self.box, Editor):  # what was typed stays as a draft
+            self.keep()
+            if self.box:  # its desk is gone: the words stay to be copied
+                return
+        self.box, self.help_open = None, False
+        if "gone" in go:
+            self.note = go["gone"]
+            return
+        if self.tab not in (TAB_NEEDS, go["desk"]):
+            self.switch_tab(target=go["desk"])
+        self.unmark()
+        self.right, self.restore_right = Pane(REACH), None  # from its top, also when an old answer of the same card was open
+        self.show(go)
+        self.trail, self.reading, self.note = [], True, ""
+        self.looked()
+        if go.get("round"):
+            self.mark, self.folds[EARLIER] = {"n": go["round"], "until": None}, True
+
+    def stands_out(self, body):
+        """Marks the lines of the closed card a link led to; the first one's place when it has just come."""
+        at = next((i for i, x in enumerate(body) if self.mark and x.get("round") == self.mark["n"]), None)
+        if at is None:
+            return None
+        new = self.mark["until"] is None
+        if new:
+            self.mark["until"] = self.clock() + MARKED
+        if self.clock() < self.mark["until"]:
+            for x in body[at:next((i for i in range(at + 1, len(body)) if body[i].get("round")), len(body))]:
+                if x["text"]:
+                    x["lit"] = True
+        return at if new else None
+
+    def unmark(self):
+        if self.mark:
+            self.mark = None
+            self.folds.pop(EARLIER, None)
+
     def show(self, do):
         if self.open != (do["desk"], do["key"]):
+            self.unmark()
             self.open = (do["desk"], do["key"])
             self.right = Pane(REACH)
             self.draft(do).ticks = None
@@ -532,9 +588,11 @@ class App:
         return max(0, left)
 
     def ticks(self):
-        """Seconds until the countdown shows another number, or None."""
+        """Seconds until the countdown shows another number or the mark goes, or None."""
         left = self.taking()
-        return left - int(left) or 1 if left else None
+        shown = (self.mark or {}).get("until")
+        fades = shown - self.clock() if shown else 0
+        return min([*[left - int(left) or 1] * bool(left), *[fades] * (fades > 0)], default=None)
 
     def sync_tabs(self, view):
         """Keep the active tab in the tabs the view gives; a desk that disappeared moves to its neighbour and says so."""
@@ -590,6 +648,7 @@ class App:
 
     def load_tab(self):
         """Back to what this tab kept, or its top; its view is looked at again in the loop."""
+        self.unmark()
         mem = self.memory.get(self.tab)
         if mem:
             self.reading, self.open, self.trail = mem["reading"], mem["open"], list(mem["trail"])
@@ -939,8 +998,9 @@ class App:
 class Feed(threading.Thread):
     """Asks for the list and the open card, every few seconds and at once for another card."""
 
-    def __init__(self, poke):
+    def __init__(self, poke, own=False):
         super().__init__(daemon=True)
+        self.own = own  # it is the page's terminal view
         self.poke, self.want, self.order, self.due, self.got, self.told, self.style = poke, None, None, threading.Event(), queue.SimpleQueue(), queue.SimpleQueue(), PLAIN
         self.quiet, self.chosen, self.tab = queue.SimpleQueue(), None, None
 
@@ -991,7 +1051,7 @@ class Feed(threading.Thread):
             want, chosen, view, card, error = self.want, self.chosen or {}, None, None, ""
             try:
                 card = aoe.view(*want, **chosen) if want else None
-                view = aoe.view(order=self.order, tab=self.tab)
+                view = aoe.view(order=self.order, tab=self.tab, own=self.own)
             except aoe.Failed as e:
                 error = str(e)
             self.got.put((want, view, card, error))
@@ -1006,7 +1066,7 @@ def version():
         return None
 
 
-def loop(app, ours):
+def loop(app, ours, own=False):
     r, w = os.pipe()
     os.set_blocking(w, False)
 
@@ -1018,7 +1078,7 @@ def loop(app, ours):
     signal.signal(signal.SIGWINCH, poke)
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: sys.exit(0))
-    feed, last, rest, decoded = Feed(poke), None, "", codecs.getincrementaldecoder("utf-8")("replace")
+    feed, last, rest, decoded = Feed(poke, own), None, "", codecs.getincrementaldecoder("utf-8")("replace")
     feed.start()
     size, out, fresh, until, reported = None, [], True, None, -REPORTED
     while True:
@@ -1073,12 +1133,12 @@ def main():
     tty.setraw(0)
     sys.stdout.write("\x1b[?1049h\x1b[?25l" + MOUSE_ON + PASTE_ON)
     try:
-        loop(App(), version())
+        loop(App(), version(), "page" in sys.argv[1:])
     finally:
         sys.stdout.write(PASTE_OFF + MOUSE_OFF + "\x1b[0m\x1b[?1049l\x1b[?25h")
         sys.stdout.flush()
         termios.tcsetattr(0, termios.TCSADRAIN, old)
-    os.execv(START, [str(START)])
+    os.execv(START, [str(START), *sys.argv[1:]])
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
 from .dream import Dreams
 from .fields import shown
+from .find import Finder, linked, opened
 from .gh import Gh
 from .labels import SHOWN as LABELS_SHOWN, Labels
 from .orchestrator import archive_argv
@@ -47,6 +48,10 @@ REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
 SESSIONS_BYTES = 8 * 1024  # and for the sessions aoe leaves to its count
 CHOICES_WAIT = 8  # seconds the page's request waits for the lists; then it asks again
+START_WAIT = 1.5  # seconds a search waits for the desks to start: aoe gives it 2
+LINK_WAIT = 7  # and the page's question what a link names, of its 10
+OPEN_KEPT = 60  # seconds a link waits for the terminal view to ask
+OTHERS_AFTER = 5  # and after which a Desks program that is not the page's view may have it
 SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
 WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
@@ -133,6 +138,9 @@ class Host:
         self.broadcast = Broadcast(self)
         self.attachments = Attachments(self)
         self.labels = Labels(self)
+        self.finder = Finder(self)
+        self.asking, self.asked = {}, itertools.count()  # what the searches that wait or run look for, in the order they came
+        self.to_open = None  # the link aoe opens the terminal view on (page_open), and when it came
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {}  # desk id -> on or off, as its definition says
@@ -610,11 +618,31 @@ class Host:
 
     def provider_call(self, method, params):
         """build.state is the Build desk's; desk.state {"desk": "build"} is the same command, for the desk it names."""
+        if method == "plugin.page.terminal_link":  # aoe opened the terminal view, and says it failed when this takes 2 seconds
+            self.page_open(params)
+            return {}
+        if not method.startswith("provider."):
+            raise LookupError(method)
         name = method[len("provider."):]
         if name == "desks.media":
             return self.media_part(params)
         if name == "desks.attach":
             return self.attachments.request(params)
+        if name == "desks.find":
+            if self.threaded and not self.started.wait(START_WAIT):
+                return {"ok": False, "error": "the desks are still starting"}
+            n = next(self.asked)
+            self.asking[n] = str(params.get("query")) if isinstance(params, dict) else ""
+            try:
+                with self.lock:
+                    if self.typed_on(n):
+                        return {"results": []}
+                    return self.finder.find(params)
+            except Exception as e:  # its words could hold what was typed, which no log gets
+                log(f"{name} failed: {type(e).__name__}")
+                return {"ok": False, "error": "the search failed"}
+            finally:
+                del self.asking[n]
         if name == "desks.view":
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "the desks are still starting"}
@@ -651,6 +679,36 @@ class Host:
             return {"ok": False, "error": off_reason(desk, self.held.get(desk.id))}
         with as_desk(desk.id):
             return w.provider_call(method, params)
+
+    def typed_on(self, n):
+        """Whether the maintainer typed on while this search waited: aoe drops its answer. Other words can be another window's."""
+        this = self.asking[n]
+        return any(i > n and x != this and (x.startswith(this) or this.startswith(x)) for i, x in list(self.asking.items()))
+
+    def page_open(self, params):
+        """aoe opens the terminal view on a link, whose program may only start now: it is kept for that program's next question."""
+        link = params.get("link") if isinstance(params, dict) else None
+        if isinstance(link, str) and slots.LINK_OK.match(link):
+            self.to_open = link, time.monotonic()
+
+    def handed(self, page):
+        """Where the terminal program is to go, once: {desk, key, round?} or {gone}. page: it is the page's own view. Another one,
+        in a session of its own, has it only when no such view took it."""
+        link, at = self.to_open or ("", 0)
+        waited = time.monotonic() - at
+        if not link or waited < OTHERS_AFTER and not page:
+            return None
+        self.to_open = None
+        if waited > OPEN_KEPT:
+            return None
+        did, _, item = link.partition(".")
+        w = self.workers.get(did)
+        if did == MANAGE or did in self.registry and (not item or not w):
+            return {"desk": did, "key": MANAGE if did == MANAGE else view.DESK}
+        if item == view.INSTRUCTIONS:
+            return {"desk": did, "key": item}
+        key, n = linked(w, item) if w else (None, None)
+        return {"desk": did, "key": key, **({"round": n} if n else {})} if key else {"gone": view.CARD_GONE}
 
     def act(self, params):
         """What the maintainer sends in the terminal {method, desk, and what the page sends}: the same action as a click
@@ -737,7 +795,8 @@ class Host:
         """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most (of a file
         not sent yet, only with the {pass} of a signed-in page), and for
         a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it; for the
-        settings of the desk {choices} what there is to choose from (choices.py)."""
+        settings of the desk {choices} what there is to choose from (choices.py); of a page link's part {desk, link} the card it
+        names (find.py)."""
         q = params if isinstance(params, dict) else {}
         did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
         if isinstance(q.get("label"), str):
@@ -746,7 +805,12 @@ class Host:
         if isinstance(q.get("choices"), str):
             w = self.workers.get(q["choices"])
             return w.choices(q.get("agent"), bool(q.get("probe")), bool(q.get("again")), CHOICES_WAIT) if w else {"gone": True}
+        if isinstance(q.get("link"), str) and self.threaded and not self.started.wait(LINK_WAIT):
+            raise TimeoutError("the desks are still starting")
         w = self.workers.get(did) if isinstance(did, str) else None
+        if isinstance(q.get("link"), str):
+            with self.lock:
+                return opened(w, q["link"]) if w else {}
         if w and isinstance(key, str):
             with self.lock, as_desk(did):
                 return w.media_of(key)
