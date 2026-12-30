@@ -1930,7 +1930,7 @@ class Worker:
         for got in found if it and it.get("state") not in ENDED else ():
             was = it.get("asks") or {}
             over = requests.SAYS if was.get("file") == got["file"] else requests.ASKS
-            if was.get("session") != sid or not requests.ASKS.match(was["text"]) or over.match(got["text"]):
+            if was.get("session") != sid or not requests.SAYS.match(was["text"]) or (over if requests.ASKS.match(was["text"]) else requests.SAYS).match(got["text"]):
                 it["asks"] = {**got, "session": sid, "at": iso(now())}
         return bool(found)
 

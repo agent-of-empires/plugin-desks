@@ -131,7 +131,7 @@ starts with a word of three or more capitals (`DONE-x`, `QUESTION: ...`, `SLOT w
 to 19 before it, those of an event not read yet with them. They wake the orchestrator at once, a `PLAN` line with the next message, or when
 the session stops after it. After one that is not a `PLAN` the tick leaves the session's next ones for a minute, so they come together; a stop does not wait. The first look at a session tells one line of each file.
 When the session stops, of the lines new since its last stop (`stops` on its record) the newest that starts with `NEED`, `PLAN`, `DONE`, `SLOT`, `READY` or `QUESTION`, or else the newest, goes on the
-item as `asks: {text, file, session, at}` until it works again or the item ends. A `QUESTION` or `NEED` line stays there whatever another file says; a newer one takes its place, or a newer line with one of the six words in its own file. The page and the terminal show it on its card, and in place of the item's
+item as `asks: {text, file, session, at}` until it works again or the item ends. A line of another session on the item always replaces it. Among lines of the same session, one with one of these six words gives way only to another with one, and a `QUESTION` or `NEED` line stays whatever another file says; a newer one takes its place, or a newer line with one of the six words in its own file. The page and the terminal show it on its card, and in place of the item's
 note when it is a question (`NEED-`, `PLAN-`, `QUESTION`); nothing acts on it. The worker reads and writes in that folder only through
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
