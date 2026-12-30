@@ -1802,7 +1802,7 @@ describe("one page for every desk", () => {
     expect(screen.getByRole("alert").textContent).toContain("the plugin is restarting");
     t.more.refuseAsk = undefined;
     await send();
-    expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("Sent. The answer comes back as a card on this desk.");
+    expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("Sent.");
     t.bodies.build.ctx = { ...t.bodies.build.ctx, msgs: { "ask:": "Questions go through a signed-in dashboard." } };
     await act(() => t.store.poll());
     expect(screen.getByRole("alert").textContent).toContain("signed-in");
@@ -1857,7 +1857,8 @@ describe("one page for every desk", () => {
     await t.user.keyboard("What waits on 2?{Control>}{Enter}{/Control}");
     expect(actionsOf(t.calls, "ask")).toEqual([{ desk: "review", text: "What waits on 2?", id: expect.any(String) }]);
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(deskBox("Review").getByRole("status").textContent).toContain("Sent.");
+    const said = deskBox("Review").getByRole("status");
+    expect([said.textContent, said.className]).toEqual(["Sent.", "sr-only"]); // for a screen reader alone
     expect(deskBox("Build").queryByRole("status")).toBeNull();
     await t.user.click(askAll("Review")!);
     expect((deskBox("Review").getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
@@ -1868,9 +1869,10 @@ describe("one page for every desk", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
   });
 
-  it("All: that a question was sent stays in sight until its own row is there, also past the time it is said elsewhere", async () => {
+  it("All: what a question waits for stays in sight until its own row is there, also past the time it is said elsewhere", async () => {
     const t = twoDesks({ link: "all", calm: true });
     const you = (key: string) => ({ key, title: "What waits?", you: true, status: "You asked · answering", at: new Date().toISOString() });
+    t.more.state = { review: "paused" };
     t.more.progress = { review: { rows: [you("m1")] } }; // an earlier one
     await act(() => t.store.poll());
     await screen.findByRole("button", { name: "Ask the Review orchestrator" });
@@ -1883,7 +1885,7 @@ describe("one page for every desk", () => {
       expect(seen()).toEqual([true]);
       t.more.progress = { review: { rows: [you("m2"), you("m1")] } };
       await act(() => t.store.poll());
-      expect(seen()).toEqual([false]);
+      expect(seen()).toEqual([true]);
       await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(seen()).toEqual([]);
     } finally {

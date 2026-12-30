@@ -894,9 +894,9 @@ const ASK_WAITS: Partial<Record<NonNullable<DeskRow["state"]>, string>> = {
   waits: "Its orchestrator shows a prompt in its session: your question waits until you answer that.",
 };
 
-const yoursOn = (s: DeskState, desk: string, max?: number) => arr(s.progress[desk]?.rows).slice(0, max).filter((r) => r.you).map((r) => r.key);
-/** Whether the last message sent to the desk has its row among the desk's first `max` on All: a full list has none. */
-export const askListed = (s: DeskState, desk: string, max?: number) => yoursOn(s, desk, max).some((key) => !s.hadAsked[desk]?.includes(key));
+const yoursOn = (s: DeskState, desk: string) => arr(s.progress[desk]?.rows).filter((r) => r.you).map((r) => r.key);
+/** Whether the last message sent to the desk has its row on All: a full list has none. */
+export const askListed = (s: DeskState, desk: string) => yoursOn(s, desk).some((key) => !s.hadAsked[desk]?.includes(key));
 
 /** A question to a desk's orchestrator from the page: whether the desk takes one, what was typed, and what came of it. */
 export function askOf(s: DeskState, desk: string) {

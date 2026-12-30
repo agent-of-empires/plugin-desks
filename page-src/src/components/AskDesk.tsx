@@ -1,7 +1,7 @@
 // A question to a desk's orchestrator that is about no card: its answer comes back as a card on that desk (worker.py,
 // ask_desk). On a desktop a box under the button, on a phone the text sheet.
 import clsx from "clsx";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { askOf, inAll, SEND_KEYS, tooMany } from "../model";
 import type { Desk } from "../useDesk";
 import { useCloseSent } from "../useAsk";
@@ -66,17 +66,22 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
   );
 }
 
-/** What became of the last question to the desk: sent, or why not. `listed`: the question shows in the list under this, so
- *  that it was sent is only said aloud, unless it waits for something. */
-export function AskSaid({ d, desk, listed, className }: { d: Desk; desk: string; listed?: boolean; className?: string }) {
+/** What became of the last question to the desk: why it was not sent, or what it waits for. That it was sent is only said
+ *  aloud: its row in the list shows it. */
+export function AskSaid({ d, desk, className }: { d: Desk; desk: string; className?: string }) {
   const { name, refused, sent, waits } = askOf(d.s, desk);
   // over another desk's card it says whose it is
   const whose = inAll(d.s) && desk !== d.s.desk ? `${name}: ` : "";
   if (!refused && !sent) return null;
-  const line = (role: "alert" | "status", tone: string, text: ReactNode) => (
-    <p role={role} className={clsx("m-0 text-xs", tone, tone !== "sr-only" && className)}>
-      {text}
+  if (!refused && !waits)
+    return (
+      <p role="status" className="sr-only">
+        Sent.
+      </p>
+    );
+  return (
+    <p role={refused ? "alert" : "status"} className={clsx("m-0 text-xs", refused ? "text-status-error-text" : "text-text-secondary", className)}>
+      {refused ? whose + refused : <><span className="sr-only">Sent. </span>{waits}</>}
     </p>
   );
-  return refused ? line("alert", "text-status-error-text", whose + refused) : line("status", listed && !waits ? "sr-only" : "text-text-secondary", `Sent. ${waits || "The answer comes back as a card on this desk."}`);
 }
