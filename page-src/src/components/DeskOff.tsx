@@ -7,6 +7,18 @@ import type { Desk } from "../useDesk";
 import { EditDesk } from "./Designs";
 import { Button, Msg } from "./ui";
 
+/** The whole page while another Desks program has the desks. */
+export function Elsewhere({ children }: { children: string }) {
+  return (
+    <main className="grid h-full place-items-center overflow-auto bg-page p-6">
+      <h1 className="sr-only">Desks</h1>
+      <p data-elsewhere className="m-0 max-w-md text-center text-note text-text-secondary select-text">
+        {children}
+      </p>
+    </main>
+  );
+}
+
 export function DeskOff({ d, className }: { d: Desk; className?: string }) {
   const off = d.s.off;
   const title = off?.title || "desk";

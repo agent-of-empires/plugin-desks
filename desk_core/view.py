@@ -71,6 +71,18 @@ def tabs(host, need):
     return out
 
 
+def alone(said):
+    """The terminal view while another Desks program has the data folder."""
+    return {"ok": True, "head": slots.TITLE, "page": slots.PAGE, "tabs": [], "active": TAB_NEEDS,
+            "sections": [{"rows": [{"text": s, "style": "warn"} for s in said.replace(". ", ".\n").split("\n")]}]}  # a row is one line
+
+
+def nothing(said, rev):
+    """And the page's entry then."""
+    return {"v": 1, "desks": {"rows": [], "from": 0, "total": 0, "cards": 0, "need": 0, "elsewhere": said}, "waiting": [], "progress": {}, "bodies": {},
+            "viewed": [], "acks": {}, "aoe": {"count": 0, "label": slots.need_text(0), "sessions": []}, "rev": rev}
+
+
 def view(host, params):
     p = params if isinstance(params, dict) else {}
     need = host.front()["desks"]["need"]

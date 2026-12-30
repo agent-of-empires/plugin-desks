@@ -488,6 +488,8 @@ export interface DeskList {
   designs?: Pick<Design, "title" | "icon" | "state">[];
   /** the token of a page's rename or message to the desks, and why it was not taken, or "" */
   named?: Record<string, string>;
+  /** what to say when another Desks program has the desks: then there is nothing else */
+  elsewhere?: string;
 }
 
 /** A card that waits for the maintainer, in a line. */

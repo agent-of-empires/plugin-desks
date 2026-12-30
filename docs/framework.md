@@ -59,6 +59,11 @@ A starter with no definition gets one at start, on. The store is not opened for 
 version, another desk's) holds back its own desk: no Worker, its page entry and its commands say why. The file is left as
 it is, and once it is corrected or deleted the next tick starts the desk.
 
+**One program for a data folder.** (`desk_core.alone`) Before it reads a desk the program takes a system lock (`flock`) on
+`in-use.lock` in the plugin's data folder, and has it until it ends. While another program has it, commands answer that the
+desks are still starting; after 10 seconds the page, the terminal view and each command say that Desks already runs in another
+aoe. That program reads and writes no desk and asks aoe and GitHub for nothing. After 90 seconds it no longer tries for the folder.
+
 **Worker.** One per desk that is on. Its store (`desk.json` under
 `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk id>/`, written atomically, mode 0600)
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),

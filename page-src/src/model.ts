@@ -1281,6 +1281,7 @@ function step(s: DeskState, a: Action): DeskState {
     case "entry": {
       if (!a.body) return { ...s, err: a.err };
       const f = a.body as Frame;
+      if (f.desks?.elsewhere) return { ...s, desks: f.desks, err: "" }; // the page stays where it is, for when the desks are here
       const was = s;
       const moves = s.moves.filter((m) => f.desks?.named?.[m.by] === undefined);
       s = { ...s, moves, sent: f.desks || s.sent, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
