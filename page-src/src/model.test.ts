@@ -984,8 +984,8 @@ describe("the page's tabs", () => {
       selected: "docs",
       tabs: [
         { id: "all", title: "All", icon: "layout-grid", count: 4, label: "All desks, 4 need you" },
-        { id: "build", title: "Build desk", icon: "hammer", count: 3, label: "Build desk, 3 need you" },
-        { id: "docs", title: "Docs desk", icon: undefined, count: 0, mark: { icon: "octagon-alert", tone: "warning" }, label: "Docs desk, Stopped" },
+        { id: "build", title: "Build desk", icon: "hammer", count: 3, movable: true, label: "Build desk, 3 need you" },
+        { id: "docs", title: "Docs desk", icon: undefined, count: 0, movable: true, mark: { icon: "octagon-alert", tone: "warning" }, label: "Docs desk, Stopped" },
       ],
     });
     expect(headerTabs(on(MANAGE, list(two))).selected).toBe(ALL);

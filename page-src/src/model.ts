@@ -521,6 +521,8 @@ export interface DeskState {
   viewed: string[];
   /** the token of this page's last desk.open or click on the set of desks; "" once it was answered */
   asked: string;
+  /** the moves of a desk to another one's place that the worker has not answered, each under its token */
+  moves: Move[];
   /** the last click the worker answered with the desk it led to */
   led: string;
   /** the other desks as this page left them: what was typed, opened and selected */
@@ -602,6 +604,7 @@ export const initialState: DeskState = {
   bodies: {},
   viewed: [],
   asked: "",
+  moves: [],
   led: "",
   kept: {},
   off: null,
@@ -685,6 +688,8 @@ export type Action =
   | { type: "gave"; by: string; label: string; text: string; all: boolean }
   | { type: "step"; by: 1 | -1 }
   | { type: "asked"; by: string }
+  | { type: "move"; move: Move }
+  | { type: "moved"; by: string }
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
   | { type: "asking"; at: DeskState["asking"] }
@@ -771,6 +776,22 @@ function toDesk(s: DeskState, id: string, now = Date.now()): DeskState {
   return x.bodies[id] ? { ...show(x, x.bodies[id], now), armed: undefined } : x;
 }
 
+export interface Move {
+  id: string;
+  /** the desk whose place it takes */
+  to: string;
+  by: string;
+}
+/** The desks in the order this page gave them, until the worker has it. */
+function moved(desks: DeskList, moves: readonly Move[]): DeskList {
+  const rows = [...arr(desks.rows)];
+  for (const { id, to } of moves) {
+    const at = rows.findIndex((r) => r.id === to);
+    const from = rows.findIndex((r) => r.id === id);
+    if (at >= 0 && from >= 0) rows.splice(at, 0, ...rows.splice(from, 1));
+  }
+  return { ...desks, rows };
+}
 /** The desk's row in the list of them. */
 export const deskRow = (s: DeskState): DeskRow | undefined => arr(s.desks?.rows).find((r) => r.id === s.desk);
 
@@ -1147,6 +1168,10 @@ function step(s: DeskState, a: Action): DeskState {
       const x = s.manage?.design;
       return x?.n === a.n ? { ...s, read: { ...s.read, [a.n]: x } } : s;
     }
+    case "move":
+      return { ...s, moves: [...s.moves, a.move], desks: s.desks && moved(s.desks, [a.move]) };
+    case "moved":
+      return { ...s, moves: s.moves.filter((m) => m.by !== a.by) };
     case "asked":
       return { ...s, asked: a.by };
     // none: aoe's Desks row, while the page was open on a link
@@ -1172,7 +1197,8 @@ function step(s: DeskState, a: Action): DeskState {
       if (!a.body) return { ...s, err: a.err };
       const f = a.body as Frame;
       const was = s;
-      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
+      const moves = s.moves.filter((m) => f.desks?.named?.[m.by] === undefined);
+      s = { ...s, moves, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
       s = messaged(reopened(reworded(s)));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
@@ -1436,6 +1462,7 @@ export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
       title: r.title,
       icon: r.icon,
       count: r.need || 0,
+      ...(s.ctx.readOnly || s.ctx.cityhall ? {} : { movable: true }),
       ...(w?.mark ? { mark: { icon: w.mark, tone: w.waits ? "warning" : "muted" } } : {}),
       label: [r.title, r.need ? needText(r.need) : "", w?.mark ? w.word : ""].filter(Boolean).join(", "),
     };

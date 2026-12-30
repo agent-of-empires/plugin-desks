@@ -113,6 +113,8 @@ export interface DeskStore {
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
   renameDesk(desk: string, name: string): Promise<string>;
+  /** the desk goes to the place of the desk `to`, here at once and then everywhere */
+  moveDesk(desk: string, to: string): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(desk?: string): Promise<void>;
   /** have aoe register this folder as a project, which a desk with none waits for */
@@ -450,6 +452,27 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
 
+  const moveDesk = async (desk: string, to: string) => {
+    if (desk === to || isReadOnly(state)) return;
+    const by = `${me}.m${++asks}`;
+    dispatch({ type: "msg", key: "move", text: null });
+    dispatch({ type: "move", move: { id: desk, to, by } });
+    const open = () => state.moves.some((m) => m.by === by);
+    let why: string | undefined;
+    try {
+      await act("desk.move", { to, by }, desk);
+      await follow(by, () => !open(), 15_000);
+      why = open() ? "Not moved: the desk did not answer. Try again." : state.desks?.named?.[by];
+    } catch (e) {
+      why = "Could not send that: " + errText(e);
+    }
+    if (!why) return;
+    dispatch({ type: "moved", by });
+    dispatch({ type: "msg", key: "move", text: why });
+    setTimeout(() => state.msgs.move === why && dispatch({ type: "msg", key: "move", text: null }), 10_000);
+    void poll();
+  };
+
   const openSession = (id: string, newTab?: boolean) => {
     if (newTab) {
       // Safari blocks a tab that aoe opens for the page.
@@ -497,6 +520,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
           const { id } = (data || {}) as { id?: string };
           if (id) openDesk(id);
           syncTabs();
+        } else if (event === "tabMoved") {
+          tabsSent = "";
+          const { id, to } = (data || {}) as { id?: string; to?: string };
+          if (id && to) void moveDesk(id, to);
+          syncTabs();
         } else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
         else if (event === "selection") {
           const { sessionId } = (data || {}) as { sessionId?: string | null };
@@ -527,6 +555,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       };
     },
     openDesk,
+    moveDesk,
     listDesks(from) {
       act("desk.list", { from }).then(() => poll(), () => {});
     },

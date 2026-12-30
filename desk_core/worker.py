@@ -63,7 +63,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASK_TITLE = 80
 ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "desk.schedule", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.move", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "desk.schedule", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():

@@ -117,6 +117,31 @@ class FirstStart(Roster):
         self.assertEqual(self.on(), [])
 
 
+    def test_a_moved_desk_keeps_its_place_everywhere_and_a_new_one_goes_to_the_end(self):
+        self.host.start()
+        self.do("desk.add", starters=["build"])
+        self.do("desk.add", starters=["notes"])
+        move = {"desk": "notes", "to": "build", "by": "tab.m1"}
+        for _ in range(2):  # a request whose answer was cut off comes again
+            page = self.do("desk.move", **move)
+            self.assertEqual([r["id"] for r in page["desks"]["rows"]], ["notes", "build"])
+        self.assertEqual((list(self.host.workers), roster.read(self.root), page["desks"]["named"]), (["notes", "build"], ["notes", "build"], {"tab.m1": ""}))
+        self.do("desk.set", desk="notes", enabled=False)
+        self.do("desk.set", desk="notes", enabled=True)
+        self.assertEqual(list(self.host.workers), ["notes", "build"])
+        self.do("desk.remove", desk="notes")
+        self.do("desk.restore", folder=self.removed()[0])
+        self.assertEqual(roster.read(self.root), ["build", "notes"])
+
+    def test_a_move_that_could_not_be_saved_or_onto_a_desk_that_is_gone_changes_nothing(self):
+        self.host.start()
+        self.do("desk.add", starters=["build", "notes"])
+        with mock.patch.object(roster, "save", side_effect=OSError("disk full")):
+            self.assertIn("disk full", self.do("desk.move", desk="notes", to="build", by="t.1")["desks"]["named"]["t.1"])
+        self.assertIn("gone", self.do("desk.move", desk="notes", to="nope", by="t.2")["desks"]["named"]["t.2"])
+        self.assertEqual(list(self.host.registry), ["build", "notes"])
+
+
 class Files(Roster):
     """What is on disk decides, whatever happened to it."""
 

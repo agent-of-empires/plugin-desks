@@ -412,11 +412,11 @@ class Places(Designs):
         self.assertEqual(self.press("manage", "manage", "Bring back the Ships"), "ok")
 
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
-        before = (dict(self.host.registry), self.w.store.data["paused"])
-        for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.rename", {"name": "x"}), ("desk.add", {"starters": ["review"]}),
+        before = (list(self.host.registry.items()), self.w.store.data["paused"])
+        for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.rename", {"name": "x"}), ("desk.move", {"to": "notes"}), ("desk.add", {"starters": ["review"]}),
                           ("notify.set", {"on": True}), ("orch.set", {"agent": "pi", "model": "aoe-free"}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
             self.host.handle(method, {"desk": "build", "origin": "token", **p})
-        self.assertEqual((dict(self.host.registry), self.w.store.data["paused"]), before)
+        self.assertEqual((list(self.host.registry.items()), self.w.store.data["paused"]), before)
         self.assertFalse(self.w.store.data["notify"])
         self.assertEqual(self.w.store.data["orchestrator"], {})
 
