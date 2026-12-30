@@ -220,7 +220,7 @@ class SessionState(Case):
         self.w.sync_sessions()
         self.assertEqual((s.get("archived"), s["state"], s["lastStatus"]), (None, "idle", "Waiting"))
         self.assertEqual(self.item()["asks"]["text"], "QUESTION: which base?")
-        ev = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "session_status"][-1]
+        ev = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "session_line"][-1]
         self.assertEqual(ev["untrusted"]["request"], "QUESTION: which base?")
 
     def test_archived_session_does_not_report_a_question(self):
