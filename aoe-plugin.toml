@@ -324,6 +324,6 @@ type = "bool"
 [[settings]]
 key = "dream"
 label = "Dream mode"
-description = "At night, between 4:00 and 7:00, each desk's orchestrator looks back at the day's answers and may suggest one change to its instructions. The suggestion waits on a card; nothing changes without your yes. A desk that is outside its working hours then is asked when they begin. Your computer has to be awake at that time. It works with every agent and costs about one more turn of the orchestrator a night. When you wrote nothing and chose nothing twice, nothing is asked."
+description = "At night, between 4:00 and 7:00, each desk's orchestrator looks back at the day's answers and may suggest one change to its instructions. The suggestion waits on a card; nothing changes without your yes. A desk that is outside its working hours then is asked when they begin. Your computer has to be awake at that time. It works with every agent and costs about one more turn of the orchestrator a night. When you wrote nothing and chose nothing twice, nothing is asked. To have it look at the reviews on your own pull requests too, tell the desk with Ask."
 type = "bool"
 default = true
