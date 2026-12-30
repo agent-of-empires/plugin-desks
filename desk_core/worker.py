@@ -684,7 +684,7 @@ class Worker:
     # plumbing -------------------------------------------------------------------------------
     def make_orch(self):
         o = Orchestrator(self.store.data["orch"], self.call, self.cfg, self.spawn, desk=self.desk)
-        o.paused = self.paused
+        o.paused = lambda: self.paused() or self.retired()  # no message to the orchestrator and no new one
         o.save = self.save
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
         o.session_settings = self.orch_session_settings
@@ -859,7 +859,14 @@ class Worker:
     def call(self, method, params=None, **kw):
         return self.host.call(method, params, **kw)
 
+    def retired(self):
+        """Whether its desk was turned off, and maybe on again with another Worker: it only ends what it has under way."""
+        return self.host.workers.get(self.desk.id) is not self
+
     def save(self):
+        if self.t.closed.is_set() and not self.store.current():  # aoe went without ending this program, and started another
+            log("not saved: another desk program wrote the store")
+            self.store.closed = True
         self.store.save()
         if not self.store.closed:
             self.host.attachments.saved(self)
@@ -879,6 +886,8 @@ class Worker:
             out = commands.run(self, name, {} if params is None else params)
             self.save()
             self.push()
+            if self.store.closed and out.get("ok"):  # nothing of it is kept
+                out = {"ok": False, "error": "the desk was started anew or removed while this ran, and kept nothing of it; run it again"}
         if time.monotonic() - t0 > 2:
             log(f"{name} took {time.monotonic() - t0:.1f}s")
         return out
@@ -1962,7 +1971,7 @@ class Worker:
     def orch_stopped(self):
         """Whether a quota, an API error or a sign-in holds the orchestrator up, read afresh from its pane or history. Also when
         that can't be read, or the desk was turned off meanwhile."""
-        return self.orch_held_up() or self.host.workers.get(self.desk.id) is not self
+        return self.orch_held_up() or self.retired()
 
     def orch_held_up(self):
         sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
@@ -2409,14 +2418,14 @@ class Worker:
         o["old"] = [sid for sid in o["old"] if sid in live or sid not in listed_then["old"]]
 
     def forget_gone_at_start(self):
+        o = self.store.data["orch"]
+        then = {"session": o["session"], "old": set(o["old"]), "sessions": set(self.store.data["sessions"])}  # not one attached meanwhile
         try:
             sessions = self.all_rows()
         except HostError as e:
             log(f"sessions.list: {e}")
             return
-        o = self.store.data["orch"]
-        self.forget_gone(sessions, {"session": o["session"], "old": set(o["old"]),
-                                    "sessions": set(self.store.data["sessions"])})
+        self.forget_gone(sessions, then)
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
         st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None

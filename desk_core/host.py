@@ -164,6 +164,7 @@ class Host:
         self.slot_sent = {}
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.phone = Phone(self)
+        self.left = {}  # desk id -> the store of a desk turned off: what its Worker still has under way ends in it
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
         self.choices = Choices(aoe_bin, self.t.call)
         self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
@@ -309,16 +310,18 @@ class Host:
         if did not in self.registry:
             return self.say("Nothing removed: that desk is gone already.")
         desk, w = self.registry[did], self.workers.get(did)
+        store = w.store if w else self.left.get(did)
         try:
             if w:
                 w.save()
-                w.store.closed = True
+            if store:
+                store.closed = True
             away = roster.put_away(self.root, did)
         except OSError as e:
-            if w:
-                w.store.closed = False
+            if store:
+                store.closed = False
             return self.say(f"The {desk.name} was not removed: {e}.")
-        for x in (self.registry, self.enabled, self.held, self.refused, self.unnamed, self.off_counts):
+        for x in (self.registry, self.enabled, self.held, self.refused, self.unnamed, self.off_counts, self.left):
             x.pop(did, None)
         self.save_roster()
         self.broadcast.forget(did)
@@ -516,19 +519,27 @@ class Host:
             if did not in want:
                 log(f"{did}: turned off")
                 w = self.workers.pop(did)  # what it has under way ends, and is saved
+                if did in self.registry:
+                    self.left[did] = w.store
                 with as_desk(did):
                     self.handout.clear(w)
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
-                w = Worker(self.registry[did], host=self)
+                store = self.taken_over(did)
+                w = Worker(self.registry[did], host=self, store=store)
                 self.workers[did] = w
                 try:
                     with as_desk(did):
                         w.start()
                 except Exception as e:  # the other desks start, and the next tick makes it a new Worker
-                    w.store.closed = True
+                    if self.workers.get(did) is not w:  # turned off meanwhile, and maybe on again
+                        continue
                     del self.workers[did]
+                    if store:  # the old Worker may still save in it, and the next one takes it over
+                        self.left[did] = store
+                    else:
+                        w.store.closed = True
                     self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
                     continue
                 if self.threaded:
@@ -538,6 +549,15 @@ class Host:
         self.workers = {did: self.workers[did] for did in self.registry if did in self.workers}
         self.push_page()
         self.push_home()
+
+    def taken_over(self, did):
+        """The store of a desk turned off, for the one turned on again: the old Worker may still wait for GitHub or aoe, and two
+        stores of one desk would write over each other. None when the file was changed since: that one counts, and the old is closed."""
+        store = self.left.pop(did, None)
+        if store and not store.closed and not store.current():
+            log(f"{did}: desk.json was changed while it was off, and is read again")
+            store.closed = True
+        return None if store and store.closed else store
 
     # host limits shared by every desk ----------------------------------------------------
     def disk_sessions(self):
@@ -873,6 +893,8 @@ class Host:
 
     def each(self, fn, what):
         for did, w in list(self.workers.items()):
+            if w.retired():  # by what another desk let in meanwhile
+                continue
             with as_desk(did):
                 try:
                     fn(w)
@@ -1168,7 +1190,8 @@ class Host:
     def pushed(self, w):
         """A desk changed: the page, when one shows that desk, or its tab changed."""
         did = w.desk.id
-        if self.workers.get(did) is not w:  # a command that outlived Turn off leaves the page alone
+        now = self.workers.get(did)
+        if not now or now.store is not w.store:  # a command that outlived Turn off leaves the page alone
             return
         self.built.pop(did, None)
         viewed = self.viewed()  # none: the pages are on the overview, from where any desk opens at once

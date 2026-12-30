@@ -62,7 +62,8 @@ class Prs:
         return self.dir / f"{key[0].replace('/', '~')}~{key[1]}.json"  # GitHub has no "~" in either name
 
     def row(self, repo, n):
-        """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, usedAt}"""
+        """{v, parts: {name: {at, etag, body, new: when the body came}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, textsOf: the state the PR
+        was in then, usedAt, viewer: the login that read it}"""
         key = (repo.lower(), n)
         if key not in self.rows:
             try:
@@ -99,19 +100,24 @@ class Prs:
             now = row["parts"].get(name)  # a read begun later may have ended while this one ran
             if now is part or now["at"] <= began:
                 if status == 304:
-                    row["parts"][name] = {**part, "at": began, "etag": tag}
+                    row["parts"][name] = {**part, "at": began, "etag": tag, "new": min(began, part.get("new", 0))}
                 else:
-                    row["parts"][name] = {"at": began, "etag": tag, "body": slim(name.partition(":")[0], body)}
+                    row["parts"][name] = {"at": began, "new": began, "etag": tag, "body": slim(name.partition(":")[0], body)}
                     self.changed.add(key)
             part = row["parts"][name]
         return None if seen and part["etag"] == seen else part["body"], part["etag"]
 
     def note(self, repo, n, pic, at):
         """Its checks and merge state, as one GraphQL answer had them; its review threads when that asked for them."""
-        row = self.row(repo, n)
-        if at < row.get("picAt", 0) <= time.time():
+        row, viewer = self.row(repo, n), pic["viewer"]
+        if at < row.get("picAt", 0) <= time.time():  # an older answer, maybe to another login
             return
-        rest = {k: v for k, v in pic.items() if k not in ("threads", "threadsMore")}
+        if row.get("viewer") != viewer:  # what another login may see says nothing about this one
+            used = {k: row[k] for k in ("usedAt",) if k in row}
+            self.forget(repo, n)
+            row = self.row(repo, n)
+            row.update({**used, "viewer": viewer})
+        rest = {k: v for k, v in pic.items() if k not in ("threads", "threadsMore", "viewer")}
         now = {"pic": rest, **({"threads": [pic["threads"], pic["threadsMore"]]} if pic["threads"] is not None else {})}
         if any(row.get(k) != v for k, v in now.items()):
             self.changed.add((repo.lower(), n))
@@ -126,7 +132,8 @@ class Prs:
 
     def sure(self, repo, n, at):
         """Its texts are as the row has them, by a read of the parts or since its `updatedAt` stands."""
-        self.row(repo, n)["textsAt"] = at
+        row = self.row(repo, n)
+        row.update({"textsAt": at, "textsOf": state_of(body_of(row))})
 
     def stands(self, repo, n, updated, now):
         """Whether nothing was written on it since all parts were read."""
@@ -143,6 +150,12 @@ class Prs:
     def read(self, repo, n, every=False):
         """Read it now for a desk that asks; `every`: each part, also when nothing seems to have changed. Why something of it could not
         be read, or ""."""
+        why = self.once(repo, n, every)
+        if not why and not agree(self.row(repo, n)):  # it was pushed to, merged or closed in between
+            why = self.once(repo, n, True)
+        return why
+
+    def once(self, repo, n, every):
         began, at = time.time(), paths(repo, n)
         pics, why = picture.read(self.host.gh, [(repo, n)], {(repo, n)})
         pic = pics.get((repo, n))
@@ -162,8 +175,7 @@ class Prs:
             self.save()
             return short_reason(e)
         if not stood:
-            got = (self.row(repo, n)["parts"].get("pr") or {}).get("body") or {}
-            if pic and pic["updated"] and pic["head"] == (got.get("head") or {}).get("sha"):  # else REST is behind
+            if pic and pic["updated"] and agree(self.row(repo, n)):
                 self.whole(repo, n, pic["updated"], since)
         self.sure(repo, n, began)
         self.save()
@@ -179,12 +191,14 @@ class Prs:
         self.row(repo, n)["usedAt"] = time.time()
 
     def has(self, repo, n):
-        """Whether every part is there."""
-        return all(k in self.row(repo, n)["parts"] for k in PARTS)
+        """Whether every part is there, and the lists to their end."""
+        row = self.row(repo, n)
+        return all(k in row["parts"] for k in PARTS) and ended(row, "reviews") and ended(row, "ic")
 
     def known(self, repo, n):
-        """Whether it can be given whole, with the times it was read."""
-        return self.has(repo, n) and all(k in self.row(repo, n) for k in ("picAt", "textsAt"))
+        """Whether it can be given whole, with the times it was read: once it is over, as it was then or later."""
+        row = self.row(repo, n)
+        return self.has(repo, n) and row.get("viewer") == self.host.gh.viewer and agree(row) and row.get("textsOf") == state_of(body_of(row))
 
     def keep(self, followed):
         """The rows of PRs that no item follows any more go, their files too; one a desk asked for stays a while."""
@@ -239,7 +253,7 @@ def usable(row):
     if not isinstance(row, dict) or row.get("v") != VERSION or not isinstance(row.get("parts"), dict):
         return False
     when = lambda x: isinstance(x, (int, float))
-    return (all(isinstance(x, dict) and when(x.get("at")) and "etag" in x and "body" in x
+    return (all(isinstance(x, dict) and when(x.get("at")) and when(x.get("new", 0)) and "etag" in x and "body" in x
                 and (x["body"] is None or isinstance(x["body"], dict) if name == "pr" else isinstance(x["body"], list) and all(isinstance(r, dict) for r in x["body"]))
                 for name, x in row["parts"].items())
             and isinstance(row.get("pic", {}), dict) and all(when(row[k]) for k in ("picAt", "threadsAt", "textsAt", "usedAt") if k in row)
@@ -280,6 +294,19 @@ def listed(row, name):
     return out
 
 
+def ended(row, name):
+    """Whether a list was read to its last page: a page that follows one that changed was read after that."""
+    page = row["parts"][name]
+    for i in range(2, PAGES_MAX + 1):
+        if len(page["body"]) < FULL_PAGE:
+            break
+        after = row["parts"].get(f"{name}:{i}")
+        if not after or after["at"] < page.get("new", 0):
+            return False
+        page = after
+    return True
+
+
 def is_bot(user):
     """A GitHub bot: the account type, or the [bot] login GitHub gives an app."""
     login = str((user or {}).get("login") or "")
@@ -289,7 +316,7 @@ def is_bot(user):
 def texts(row):
     """What was written on the PR, the oldest first: [(what a desk says of it, its whole text)]. "b" is its description, r1 a review, c1 a
     review comment, i1 a comment in the conversation."""
-    pr, out = (row["parts"].get("pr") or {}).get("body") or {}, []
+    pr, out = body_of(row), []
     current = row.get("threadsAt", 0) >= row.get("textsAt", 0) - THREADS_LATE
     solved = {t["id"]: t["resolved"] for t in (row.get("threads") or [[]])[0]} if current else {}
 
@@ -318,13 +345,26 @@ def fenced(about, path, text):
     return {**about, "untrusted": {**({"path": path} if path else {}), "text": text}}
 
 
+def body_of(row):
+    return (row["parts"].get("pr") or {}).get("body") or {}
+
+
+def state_of(pr):
+    return "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
+
+
+def agree(row):
+    """Whether GitHub's two answers, the PR itself and its checks, are about the same head and state: they are read one after the other."""
+    pr, pic = body_of(row), row.get("pic") or {}
+    return ((pr.get("head") or {}).get("sha"), state_of(pr)) == (pic.get("head"), pic.get("state"))
+
+
 def stands(row):
     """How the PR stands: the desk's and GitHub's own words, and under "untrusted" what the people on it named."""
-    pr, pic = (row["parts"].get("pr") or {}).get("body") or {}, row.get("pic") or {}
+    pr, pic = body_of(row), row.get("pic") or {}
     names = lambda k: [str(x)[:NAME] for x in pic[k][:NAMES]]
     checks = {k: names(k) for k in ("failed", "open", "passed", "optional") if pic.get(k)}
-    state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
-    return {"url": pr.get("html_url") or "", "author": (pr.get("user") or {}).get("login") or "ghost", "state": pic.get("state") or state,
+    return {"url": pr.get("html_url") or "", "author": (pr.get("user") or {}).get("login") or "ghost", "state": pic.get("state") or state_of(pr),
             "head": pic.get("head") or (pr.get("head") or {}).get("sha") or "", "createdAt": pr.get("created_at") or "",
             **({"ci": pic["ci"], "merge": pic["merge"] or "unknown", **({"canMerge": pic["merge"] in MERGES} if pic["merge"] not in ("", "unknown") else {}),
                 **{k: True for k in ("conflict", "queued") if pic.get(k)}, **({"autoMerge": True} if pic.get("auto") else {}),

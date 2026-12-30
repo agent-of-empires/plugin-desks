@@ -37,7 +37,7 @@ def query(prs, ours=()):
         part = (THREADS % (100, f",before:{json.dumps(at)}") if what == "threads" else commit if at
                 else MERGE + (ASKED + THREADS % (FEW, "") if (repo, n) in ours else "") + commit)
         out.append(f"p{i}:repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{n}){{{part}}}}}")
-    return "query{" + "\n".join(out) + "}"
+    return "query{viewer{url} " + "\n".join(out) + "}"  # the login's own page: which one it is, and on which GitHub
 
 
 def read(gh, prs, ours=()):
@@ -46,6 +46,7 @@ def read(gh, prs, ours=()):
     for _ in range(PAGES):
         if not want:
             break
+        asking = gh.asking()
         try:
             data = gh.graphql(query(want, ours))
         except GhError as e:
@@ -53,6 +54,8 @@ def read(gh, prs, ours=()):
             for repo, n, *_ in want:  # half its checks would be a wrong word
                 raw.pop((repo, n), None)
             break
+        viewer = (data.get("viewer") or {}).get("url")
+        gh.told(viewer, asking)
         more = []
         for i, (repo, n, what, _) in enumerate(want):
             pr = (data.get(f"p{i}") or {}).get("pullRequest")
@@ -66,7 +69,7 @@ def read(gh, prs, ours=()):
                 more.append((repo, n, "threads", threads["pageInfo"]["startCursor"]))
             commit = ((nodes(pr.get("commits")) or [{}])[0]).get("commit") or {}
             got = (commit.get("statusCheckRollup") or {}).get("contexts") or {}
-            x = raw.setdefault((repo, n), {"pr": pr, "suites": nodes(commit.get("checkSuites")), "checks": []})
+            x = raw.setdefault((repo, n), {"pr": pr, "suites": nodes(commit.get("checkSuites")), "checks": [], "viewer": viewer})
             x["checks"] += nodes(got)
             if (got.get("pageInfo") or {}).get("hasNextPage"):
                 more.append((repo, n, "checks", got["pageInfo"]["endCursor"]))
@@ -83,7 +86,7 @@ def workflow(run):
     return (run.get("workflow") or {}).get("name") or "", run.get("event") or ""
 
 
-def picture(pr, suites, checks):
+def picture(pr, suites, checks, viewer=None):
     base = pr.get("baseRef") or {}
     required = set((base.get("refUpdateRule") or {}).get("requiredStatusCheckContexts") or [])
     for rule in nodes(base.get("rules")):
@@ -94,7 +97,7 @@ def picture(pr, suites, checks):
     if last.get("__typename") == "RemovedFromMergeQueueEvent" and last.get("reason") != "merged":
         left = {"at": last.get("createdAt") or "", "by": (last.get("actor") or {}).get("login") or "",
                 "why": str(last.get("reason") or "").replace("_", " ")}
-    return {"state": str(pr.get("state") or "open").lower(), "head": pr.get("headRefOid") or "", "updated": pr.get("updatedAt") or "", **ci(checks, suites, required),
+    return {"viewer": viewer, "state": str(pr.get("state") or "open").lower(), "head": pr.get("headRefOid") or "", "updated": pr.get("updatedAt") or "", **ci(checks, suites, required),
             # None while GitHub works it out
             "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(pr.get("mergeable")),
             "merge": "draft" if pr.get("isDraft") else str(pr.get("mergeStateStatus") or "").lower(), "review": str(pr.get("reviewDecision") or "").lower(),

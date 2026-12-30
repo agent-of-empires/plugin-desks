@@ -1064,6 +1064,8 @@ class Orchestrator:
             error = e
         finally:
             self.sending = False
+        if self.st["session"] != sid:  # another one meanwhile, maybe a new Worker's: this is not about it
+            return
         if error is not None:
             if error.kind in (*PROMPTED, UNSENT):
                 self.waited()
@@ -1079,8 +1081,6 @@ class Orchestrator:
                 self.st.update({"status": "unavailable", "reason": clip(f"Could not reach the orchestrator: {error}", 400)})
             if self.st["session"] == sid and self.runs(self.st.get("settings")) != self.runs(self.session_settings()):
                 self.ensure()
-            return
-        if self.st["session"] != sid:
             return
         gap = f"{(self.clock() - last).total_seconds():.0f}s" if last else "none"
         log(f"orchestrator: sent {kind} message, urgent={urgent}, {gap} since the last one")

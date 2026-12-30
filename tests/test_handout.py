@@ -149,15 +149,43 @@ class Files(Watched):
                 self.tick()
                 self.assertEqual(self.names(), [])
                 self.gh.fail = set()
-                self.gh.reads.clear()
-                self.assertEqual((self.poll(), self.gh.reads), ([], []))
-                self.assertEqual(self.poll(watch.CLOSED_EVERY), [])
+                self.assertEqual(self.poll(), [])
                 self.w.host.handout.tick(self.w)
                 got = json.loads((self.dir / FILE).read_text())
                 self.assertEqual((got["state"], got["texts"][-1]["id"]), ("merged" if merged else "closed", "i6"))
                 self.gh.reads.clear()
                 self.assertEqual((self.poll(watch.CLOSED_EVERY), len(self.gh.reads)), ([], 0 if merged else 1))
                 self.w.host.handout.clear(self.w)
+
+    def test_a_merge_is_in_the_file_also_when_the_checks_could_not_be_read_then(self):
+        read = lambda: json.loads((self.dir / FILE).read_text())
+        self.tick()
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
+        self.gh.routes[TALK].append(comment(9, "dave", "Merging."))
+        self.gh.fail = {"graphql"}
+        self.tick()
+        self.gh.fail = set()
+        self.tick()
+        self.assertEqual((read()["state"], read()["texts"][-1]["id"]), ("merged", "i9"))
+        self.gh.reads.clear()
+        self.tick(watch.CLOSED_EVERY)
+        self.assertEqual(self.gh.reads, [])
+
+    def test_a_file_never_has_a_new_first_page_with_older_later_ones(self):
+        read = lambda: [t["id"] for t in json.loads((self.dir / FILE).read_text())["texts"] if t["id"][0] == "i"]
+        self.gh.routes[TALK] = [comment(i, "dave", "Hm.") for i in range(100, 200)]
+        self.gh.routes[f"{TALK}&page=2"] = [comment(200, "dave", "Hm."), comment(201, "dave", "Hm.")]
+        self.tick()
+        before = read()
+        self.gh.routes[TALK] = [comment(i, "dave", "Hm.") for i in range(101, 201)]
+        self.gh.routes[f"{TALK}&page=2"] = [comment(201, "dave", "Hm.")]
+        self.gh.fail = {f"{TALK}&page=2"}
+        for _ in range(2):  # the checks were read anew each time
+            self.tick()
+            self.assertEqual(read(), before)
+        self.gh.fail = set()
+        self.tick()
+        self.assertEqual(read(), before[1:])
 
     def test_a_file_that_could_not_be_written_anew_still_goes(self):
         self.tick()

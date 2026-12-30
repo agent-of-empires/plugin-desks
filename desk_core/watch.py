@@ -13,7 +13,7 @@ import time
 from . import picture
 from .config import QUOTA_FLOOR, QUOTA_LAST
 from .gh import FAST_OVER, GhError, LimitError, short_reason
-from .prs import MEMBERS, MERGES, WHOLE_EVERY, is_bot, pages, paths
+from .prs import MEMBERS, MERGES, WHOLE_EVERY, is_bot, pages, paths, state_of
 from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
@@ -67,17 +67,20 @@ def carded(it):
 def reads(w, it, st):
     """Whether one of the item's PRs is read at what is left of GitHub's requests: a merged one until the desk has it whole, and when they
     run short only those of an item with an open card. What waits is read later, whole."""
-    if st.get("state") == "merged":
-        repo, _, n = st["pr"].rpartition("#")
-        if w.host.prs.known(repo, int(n)):
-            return False
-    return not low(w, QUOTA_LAST) and (carded(it) or not low(w))
+    return not (st.get("state") == "merged" and over(w, st)) and not low(w, QUOTA_LAST) and (carded(it) or not low(w))
+
+
+def over(w, st):
+    """Whether a PR is closed or merged, and the desk has it as it was left."""
+    if st.get("state") not in ("closed", "merged"):
+        return False
+    repo, _, n = st["pr"].rpartition("#")
+    return w.host.prs.known(repo, int(n))
 
 
 def due(w, it, st, now, part=1):
-    """Whether a PR is read now: WATCH_EVERY (CLOSED_EVERY for a closed or merged one: it may be opened again, or a read failed), or a
-    `part` of it, since its last read."""
-    return reads(w, it, st) and not 0 <= now - (st.get("t") or 0) < (CLOSED_EVERY if st.get("state") in ("closed", "merged") else WATCH_EVERY) / part
+    """Whether a PR is read now: WATCH_EVERY (CLOSED_EVERY for a closed one, which may be opened again), or a `part` of it, since its last read."""
+    return reads(w, it, st) and not 0 <= now - (st.get("t") or 0) < (CLOSED_EVERY if over(w, st) else WATCH_EVERY) / part
 
 
 def low(w, floor=QUOTA_FLOOR):
@@ -242,7 +245,7 @@ def poll(w, it, repo, n, pic, pic_error, since):
     try:
         pr = get("pr", at["pr"])
         if pr is not None:
-            state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
+            state = state_of(pr)
             head = (pr.get("head") or {}).get("sha") or ""
             moved = not first and st.get("head") and head != st["head"]
             if moved and state == "open":
@@ -293,7 +296,7 @@ def poll(w, it, repo, n, pic, pic_error, since):
             w.host.prs.sure(repo, n, since)
         for k in ("error", "errors", "gone"):
             st.pop(k, None)
-        if updated and pic["head"] == st.get("head"):  # else REST is behind: read it again next time
+        if updated and (pic["head"], pic["state"]) == (st.get("head"), st.get("state")):  # else REST is behind: read it again next time
             st["whole"] = whole if same else [updated, st["t"]]
             if not same and st["state"] == "open":  # of a closed one only the PR itself was read
                 w.host.prs.whole(repo, n, updated, since)
