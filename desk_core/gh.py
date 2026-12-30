@@ -49,11 +49,19 @@ def short_reason(msg):
     return (line[4:] if line.startswith("gh: ") else line)[:120]
 
 
+def lowest(was, left, limit, reset):
+    """The count to go by: the one with the least left, until it starts again."""
+    if was.get("reset", 0) > time.time() and was["reset"] != reset and was["remaining"] < left:
+        return was
+    return {"remaining": left, "limit": limit, "reset": reset}
+
+
 class Gh:
     def __init__(self, binary=None, executor=None):
         self.binary = binary or os.environ.get("DESK_GH", "gh")
         self.executor = executor or self._exec
         self.rate = {}  # remaining, limit, reset (epoch): the core quota, of the count with the least left
+        self.points = {}  # the same of GraphQL's points
         self.refused = {}  # "core" | "graphql" -> {at, until} (epoch): GitHub refused, and when to ask again
         self.refusals = 0  # in a row
         self.fast = None  # {perMinute, left, reset, at}: others use the quota unusually fast
@@ -149,18 +157,21 @@ class Gh:
                 self.refused[k] = {"at": at, "until": at + wait}
 
     def note_rate(self, headers):
-        if headers.get("x-ratelimit-resource", "core") == "core" and "x-ratelimit-remaining" in headers:
+        of = headers.get("x-ratelimit-resource", "core")
+        if of in ("core", "graphql") and "x-ratelimit-remaining" in headers:
             try:
-                self.count(int(headers["x-ratelimit-remaining"]), int(headers.get("x-ratelimit-limit") or 0),
-                           int(headers.get("x-ratelimit-reset") or 0))
+                got = int(headers["x-ratelimit-remaining"]), int(headers.get("x-ratelimit-limit") or 0), int(headers.get("x-ratelimit-reset") or 0)
             except ValueError:
-                pass
+                return
+            if of == "core":
+                self.count(*got)
+            else:
+                self.points = lowest(self.points, *got)
 
     def count(self, left, limit, reset):
         """What is left of one of the account's counts. The lowest one stands until it starts again."""
-        now, was = time.time(), self.rate
-        if not (was.get("reset", 0) > now and was["reset"] != reset and was["remaining"] < left):
-            self.rate = {"remaining": left, "limit": limit, "reset": reset}
+        now = time.time()
+        self.rate = lowest(self.rate, left, limit, reset)
         self.marks = {k: m for k, m in self.marks.items() if k > now}
         m = self.marks.setdefault(reset, {"at": now, "left": left, "used": self.used})
         if now - m["at"] >= FAST_OVER:

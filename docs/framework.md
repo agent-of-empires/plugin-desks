@@ -161,12 +161,17 @@ A refusal of GraphQL alone stops only the checks and the merge state: each PR's 
 and why. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
 own reads left out, a `github_fast` event `{perMinute, left, resetAt}` tells each orchestrator once until the count starts again.
 Its checks and its merge state come from one GraphQL query for all
-the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
-the maintainer's own PRs in it, whose review threads it reads too.
+the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour. It reads the review threads of the maintainer's own PRs too:
+the last 20, and the ones before them by 100 where there are more, since GitHub counts what is asked for, not what is there.
+
+**While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and
+one query a tick, so at most 120 points an hour, and none without such an item. The result comes at once, also one that was there before the wait began, and so do a merge, a close, a conflict and leaving the merge queue. The
+entry has what is needed to go on: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.
+Under 1,500 GraphQL points, after a refusal or a failed look the usual 5 minutes hold; under the floor of the REST quota nothing is read at all.
 
 A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones
-count against the REST quota (usually far fewer are sent, since a PR whose `updatedAt` stands is skipped), and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
+count against the REST quota (usually far fewer are sent, since a PR whose `updatedAt` stands is skipped), and 60 GraphQL queries: 60 points, about 110 when all 25 are the maintainer's own.
 The search for open PRs below adds 4 points.
 
 The CI word judges the latest run of each check (an older cancelled or failed run was superseded)

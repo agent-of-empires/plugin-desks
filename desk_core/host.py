@@ -133,6 +133,7 @@ class Host:
         self.t = Transport(inp, out, self.route, self.provider_call)
         self.gh = gh or Gh()
         self.gh.waiting = self.lock.released
+        self.checked = {}  # (repository, PR) -> when its checks were last looked at (watch.look_at_checks)
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.seal = Seal(self.root)
         self.broadcast = Broadcast(self)
@@ -880,6 +881,10 @@ class Host:
             if self.held:
                 self.read_definitions(list(self.held))
                 self.apply()
+            try:
+                watch.look_at_checks(self)
+            except Exception as e:  # the desks' own tick goes on
+                log(f"checks: {type(e).__name__}: {e}")
             self.each(lambda w: w.tick(), "tick")
             self.dreaming("tick")
             self.attachments.sweep()

@@ -45,6 +45,12 @@ class Quota(Case):
             gh.get("user")
         return gh
 
+    def test_graphql_points_are_a_count_of_their_own(self):
+        gh = Gh(executor=Fake((200, {**left(900), "X-RateLimit-Resource": "graphql"}, {"data": {"x": 1}}), (200, left(4000), {"login": "alice"})))
+        gh.graphql("{x}")
+        gh.get("user")
+        self.assertEqual((gh.points["remaining"], gh.rate["remaining"]), (900, 4000))
+
     def test_a_refusal_is_waited_out_whatever_the_count_says(self):
         said, slow = {"message": "API rate limit exceeded for user ID 1."}, {"message": "You have exceeded a secondary rate limit."}
         for name, answer, wait in (("its reset, with requests left", (403, left(1200), said), 3000),

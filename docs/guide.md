@@ -575,7 +575,7 @@ listings, long files in parts) and to read the brief once.
   restart of the daemon, after which the old notice was not raised again. Not tried live: a usage or billing limit, and a
   stall of a structured work session.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
-  requests (no quota while nothing changed) and tells the orchestrator about new reviews,
+  requests (no quota while nothing changed), looks at the checks every minute while an item waits on them, and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
   wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
   it on the item. On the item's own open PR, not one in its `otherPrs`, when you opened it, the desk then sends that session

@@ -4,7 +4,7 @@ requests (a 304 costs no quota), and its checks and whether it can merge with on
 all of them (picture.py), and raises a `github` event for what is new since the last
 read: a push, a review, a comment, a CI conclusion, a conflict, a merge or a close. What the session
 named on the item must act on is sent to it as a link (owner, worker.relay_news). The first
-read of a PR only records where it stands. The maintainer's own posts (and so the sessions',
+read of a PR only records where it stands. A PR whose item waits on checks is looked at every minute (look_at_checks). The maintainer's own posts (and so the sessions',
 which post as them) raise nothing. On the maintainer's own PRs it also keeps what reviewers said open until
 it is answered (findings). It reads; it writes nothing to GitHub."""
 import re
@@ -15,12 +15,15 @@ from .gh import FAST_OVER, GhError, LimitError, short_reason
 from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
+CHECKS_EVERY = 55  # of its checks while its item waits on them: at every second tick
+CHECKS_MOST = 10  # PRs in one such query: GitHub took 6 s for 12, and ends a request after 10
 CLOSED_EVERY = 15 * 60  # of a closed PR: mostly a 304, which costs no quota
 WHOLE_EVERY = 3600  # a PR whose updatedAt stands is read over REST again after this long
 WATCH_PER_TICK = 6  # PRs read in one tick at most, the longest unread first
 SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
 TEXT_MAX = 200
+NAMES_MAX = 1000  # characters of the names of checks
 SEEN_REVIEWERS = 20
 MEMBERS = ("OWNER", "MEMBER", "COLLABORATOR")  # author_association of someone with a role in the repository
 FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
@@ -36,17 +39,26 @@ def clip(s, n=TEXT_MAX):
 
 
 def follows(it):
-    """The item's PRs, (repo, number): its own first, then the others on it ("otherPrs")."""
+    """The item's PRs, (repo, number): its own first, then the others on it ("otherPrs"). One in two spellings of its
+    repository goes by the first."""
     own = [(it["repo"], int(it["pr"]))] if it.get("repo") and it.get("pr") else []
-    return list(dict.fromkeys([*own, *((x["repo"], int(x["pr"])) for x in it.get("otherPrs") or [])]))
+    out = {}
+    for repo, n in [*own, *((x["repo"], int(x["pr"])) for x in it.get("otherPrs") or [])]:
+        out.setdefault((repo.lower(), n), (repo, n))
+    return list(out.values())
 
 
 def watch_of(it, repo, n):
     """The last read of one of the item's PRs: {} before the first. Its own PR's is it["watch"], the others'
     are it["watches"], which a version before them leaves alone."""
-    pr_id = f"{repo}#{n}"
+    pr_id = f"{repo}#{n}".lower()
     st = it.get("watch") or {}
-    return st if st.get("pr") == pr_id else (it.get("watches") or {}).get(pr_id) or {}
+    return st if str(st.get("pr")).lower() == pr_id else next((x for k, x in (it.get("watches") or {}).items() if k.lower() == pr_id), {})
+
+
+def on_checks(it):
+    """Whether the item waits on checks."""
+    return (it.get("waits") or {}).get("on") == "checks"
 
 
 def due(w, st, now):
@@ -118,9 +130,11 @@ def live(w, it, repo, n):
 def baseline(it, repo, n):
     """The stored read of one of the item's PRs, a new one when it has none."""
     pr_id, st = f"{repo}#{n}", watch_of(it, repo, n)
-    st = st or {"pr": pr_id}
-    keep = {f"{r}#{i}" for r, i in follows(it)}
-    rest = {k: v for k, v in (it.get("watches") or {}).items() if k in keep}
+    st = st or {}
+    st["pr"] = pr_id  # as the item spells it now
+    keep = {f"{r}#{i}".lower(): f"{r}#{i}" for r, i in follows(it)}
+    rest = {keep[k.lower()]: v for k, v in (it.get("watches") or {}).items() if k.lower() in keep}
+    keep = set(keep.values())
     if follows(it)[0] == (repo, n):
         was = it.get("watch") or {}
         if was.get("pr") not in (None, pr_id):
@@ -159,7 +173,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
     st["me"] = me
     before, st["t"] = st.get("t") or 0, time.time()
     etags = st.setdefault("etags", {})
-    new, unread = [], False
+    new, unread, settled = [], False, False
     # [updatedAt, when] of the last REST read that went through; gone while one is under way, so a failed one is made again
     updated, whole = (pic or {}).get("updated"), st.pop("whole", None)
     same = bool(updated and whole and whole[0] == updated and st["t"] - whole[1] < WHOLE_EVERY)
@@ -197,6 +211,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                 new[0]["card"] = it["card"]["n"]
             # the PR may have been pushed to between the two reads: then the next one tells
             if pic and pic["head"] == st.get("head"):
+                settled = True
                 note_picture(st, pic, me, new)
             if pic and pic["threads"] is not None:
                 note_threads(st, pic, me)
@@ -243,6 +258,74 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         new = []
     if unread:
         new.append({"what": "unread", "text": st["error"]})
+    if settled:
+        answer_wait(it, st, pic, new)
+    tell(w, it, repo, n, st, new)
+
+
+def answer_wait(it, st, pic, new):
+    """An item that waits on checks hears of a result also when it was there before the wait began, once for each wait, and
+    with it all that a look at GitHub would say."""
+    if not on_checks(it):
+        st.pop("waited", None)
+        return
+    since = it["waits"]["since"]
+    if st.get("waited") != since and pic["ci"] in CI_TOLD and not any(x["what"] == "ci" for x in new):
+        new.append(ci_news(st, pic))
+    st["waited"] = since
+    for x in new:
+        if x["what"] in RESULTS:
+            x.update(standing(pic))
+
+
+def standing(pic):
+    """Whether the PR can merge now, for the event of an item that waits on checks."""
+    known = pic["merge"] not in ("", "unknown")
+    return {**({"open": clip(", ".join(pic["open"]), NAMES_MAX)} if pic["open"] else {}), **({"canMerge": pic["merge"] in MERGES} if known else {}),
+            "merge": pic["merge"] or "unknown", **({"review": pic["review"]} if pic["review"] not in ("", "approved") else {}),
+            **({"queued": True} if pic["queued"] else {})}
+
+
+def look_at_checks(host):
+    """Every minute the PRs whose item waits on checks: those of all desks in one query, without review threads. One that was pushed
+    to, merged or closed is read whole at once. Near the end of GraphQL's points they keep to the usual pace, as after a look that failed."""
+    now, rows = time.time(), {}
+    for w in host.workers.values():
+        for it in w.store.items.values() if not w.paused() else ():
+            if on_checks(it) and it.get("state") not in ("done", "dropped"):
+                for repo, n in follows(it):
+                    if watch_of(it, repo, n).get("state") not in ("merged", "closed"):
+                        rows.setdefault((repo.lower(), n), []).append((w, it, repo, n))
+    at = host.checked = {k: t for k, t in host.checked.items() if k in rows}
+    if not any(now - at.get(k, 0) >= CHECKS_EVERY for k in rows) or near(next(iter(rows.values()))[0][0]):
+        return
+    # those half due go along, so that all get into one rhythm
+    soonest = sorted((k for k in rows if now - at.get(k, 0) >= CHECKS_EVERY / 2), key=lambda k: at.get(k, 0))[:CHECKS_MOST]
+    pics, why = picture.read(host.gh, [rows[k][0][2:] for k in soonest])
+    for k in soonest:
+        at[k] = now + (WATCH_EVERY - CHECKS_EVERY if why else 0)
+        pic = pics.get(rows[k][0][2:])
+        for w, it, repo, n in rows[k] if pic else ():
+            if host.workers.get(w.desk.id) is not w or not live(w, it, repo, n) or not on_checks(it):
+                continue
+            st, new = watch_of(it, repo, n), []
+            if pic["state"] != "open" or pic["head"] != st.get("head") or st.get("shape") != SHAPE:
+                poll(w, it, repo, n, pic)
+                continue
+            note_picture(st, pic, (w.maintainer or "").lower(), new, soon=True)
+            answer_wait(it, st, pic, new)
+            tell(w, it, repo, n, st, new)
+
+
+def near(w):
+    """Whether the desk reads nothing now (low), or GraphQL's own count comes near its end or was refused."""
+    from .config import QUOTA_FLOOR
+    now, p, no = time.time(), w.gh.points, w.gh.refused.get("graphql") or {}
+    return bool(low(w)) or no.get("until", 0) > now or (p.get("reset", 0) > now and p["remaining"] < QUOTA_FLOOR)
+
+
+def tell(w, it, repo, n, st, new):
+    """What is new on one of the item's PRs, to its session and to the orchestrator."""
     if new:
         sid, mine = owner(w, it, repo, n, st), []
         if sid:
@@ -296,11 +379,11 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
     """One github event. `sent`: the session that already has it, so only a change request still wakes.
     `failed`: its session did not take it, so it wakes."""
     changes = any(x.get("state") == "CHANGES_REQUESTED" and x["what"] == "review" for x in new)
-    urgent = changes or failed or (not sent and any((x["what"], x.get("state")) == ("ci", "failure") for x in new))
+    urgent = changes or failed or (not sent and any((x["what"], x.get("state")) == ("ci", "failure") or (on_checks(it) and x["what"] in RESULTS) for x in new))
     w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
              **({"session": it["session"]} if it.get("session") else {}), **({"sentTo": sent} if sent else {}),
              "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
-            wake=urgent if sent else failed or not all(rides(x, it) for x in new), urgent=urgent)
+            wake=urgent if sent else urgent or not all(map(rides, new)), urgent=urgent)
 
 
 def fenced(x):
@@ -323,10 +406,10 @@ def as_read(st):
     return {**{k: v for k, v in st.items() if k not in said}, **({"untrusted": said} if said else {})}
 
 
-def rides(x, it):
+def rides(x):
     """Whether a new thing says too little to wake the orchestrator for it alone."""
-    if x["what"] == "ci":  # a desk may merge on it
-        return x.get("state") == "success" and (it.get("waits") or {}).get("on") != "checks"
+    if x["what"] == "ci":
+        return x.get("state") == "success"
     return x["what"] in ("pushed", "merged", "closed") or (bool(x.get("bot")) and x.get("state") != "CHANGES_REQUESTED")
 
 
@@ -348,7 +431,7 @@ def mark_card(w, it, pr_id, head):
     if card.get("head") and not card.get("headOf") and card.get("at") and any(
             x.get("state") != "merged" and (x.get("t") or 0) < ts(card["at"]).timestamp() for x in (watch_of(it, *y) for y in follows(it)[1:])):
         return False  # it may be the head of another PR, not read since
-    if card.get("headOf", pr_id if own else None) != pr_id:
+    if str(card.get("headOf", pr_id if own else None)).lower() != pr_id.lower():
         return False
     moved, before = not head.startswith(card.setdefault("head", head)), bool(card.get("outdated"))
     if moved != before:
@@ -372,17 +455,24 @@ def upgrade(st, card):
 
 CI_WORD = {"success": "CI passing", "failure": "CI failing", "approval": "CI awaiting approval", "cancelled": "CI cancelled", "pending": "CI running"}
 CI_TOLD = ("success", "failure", "approval", "cancelled")
+RESULTS = ("ci", "conflict", "left_queue", "auto_merge_waiting", "merged", "closed")  # what an item that waits on checks waits for
+MERGES = ("clean", "unstable", "has_hooks")  # GitHub's words for a PR that can merge now
 
 
-def note_picture(st, pic, me, new):
+def ci_news(st, pic):
+    return {"what": "ci", "state": pic["ci"], "head": st["head"], **({"text": clip(", ".join(pic["failed"]), NAMES_MAX)} if pic["failed"] else {}),
+            **({"optional": clip(", ".join(pic["optional"]))} if pic["optional"] else {})}
+
+
+def note_picture(st, pic, me, new, soon=False):
     """The PR's checks and merge state as GitHub shows them now, and what of it is news. Its first
     reading is the baseline; on a watch from before pictures (it has a CI word, whose old rule called a
-    cancelled run a failure) only what went wrong is news: a failure, a conflict."""
+    cancelled run a failure) only what went wrong is news: a failure, a conflict. `soon`: so short after the last one that an
+    auto-merge may still be about to move."""
     first, known = "merge" not in st, "ci" in st
     ci = pic["ci"]
     if ci != st.get("ci") and ci in CI_TOLD and (not first or (known and (ci == "failure" or not st["ci"]))):
-        new.append({"what": "ci", "state": ci, "head": st["head"], **({"text": clip(", ".join(pic["failed"]))} if pic["failed"] else {}),
-                    **({"optional": clip(", ".join(pic["optional"]))} if pic["optional"] else {})})
+        new.append(ci_news(st, pic))
     if pic["conflict"] is not None:  # None: GitHub is working it out; what it said last stands
         if pic["conflict"] and not st.get("conflict") and (not first or known):
             new.append({"what": "conflict"})
@@ -392,18 +482,21 @@ def note_picture(st, pic, me, new):
         new.append({"what": "left_queue", "text": left["why"]})
     if left:
         st["leftAt"] = left["at"]
+    st.update({"ci": ci, "failed": pic["failed"], "optional": pic["optional"], "merge": pic["merge"],
+               "queued": pic["queued"], "left": left["why"] if left else ""})
+    if soon:
+        return
     # auto-merge that no check, conflict or review explains, the same on two reads in a row
-    standing = f"{st['head']} {pic['merge']}"
+    stands = f"{st['head']} {pic['merge']}"
     idle = (pic["auto"] and not pic["queued"] and ci in ("success", "none") and not st.get("conflict")
             and pic["review"] not in ("changes_requested", "review_required")
             and pic["merge"] not in ("", "unknown", "clean"))
-    if idle and st.get("autoIdle") == standing and not st.get("autoTold"):
+    if idle and st.get("autoIdle") == stands and not st.get("autoTold"):
         new.append({"what": "auto_merge_waiting", "merge": pic["merge"]})
         st["autoTold"] = True
-    elif not idle or st.get("autoIdle") != standing:
+    elif not idle or st.get("autoIdle") != stands:
         st["autoTold"] = False
-    st.update({"ci": ci, "failed": pic["failed"], "optional": pic["optional"], "merge": pic["merge"],
-               "queued": pic["queued"], "left": left["why"] if left else "", "autoIdle": standing if idle else ""})
+    st["autoIdle"] = stands if idle else ""
 
 
 def pages(get, st, name, path):
@@ -705,7 +798,7 @@ def findings(st):
     return sorted(rows, key=lambda f: f["at"])
 
 
-SLIM = ("said", "etags", "whole")  # what only a live PR's next read needs and an ended item drops
+SLIM = ("said", "etags", "whole", "waited")  # what only a live PR's next read needs and an ended item drops
 HEAVY = (*SLIM, "settled")  # what a concise read of an item leaves out as well
 
 

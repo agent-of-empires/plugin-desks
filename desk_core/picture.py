@@ -8,19 +8,20 @@ from .gh import GhError, short_reason
 FAILED = {"failure", "timed_out", "startup_failure", "stale", "error"}
 # a run waiting for a maintainer to approve it (a fork PR's workflows): not a failure
 AWAITING = "action_required"
-PAGES = 5  # pages of 100 checks, and of 100 review threads, read for one PR
+PAGES = 6  # pages of 100 checks, and of review threads (the first of FEW, as GitHub counts what is asked for), read for one PR
+FEW = 20
 
 CHECKS = """statusCheckRollup{contexts(first:100%s){pageInfo{hasNextPage endCursor} nodes{__typename
  ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d) checkSuite{workflowRun{event workflow{name}}}}
  ... on StatusContext{context state createdAt isRequired(pullRequestNumber:%d)}}}}"""
-MERGE = """headRefOid updatedAt isDraft mergeable mergeStateStatus reviewDecision isInMergeQueue autoMergeRequest{enabledAt}
+MERGE = """state headRefOid updatedAt isDraft mergeable mergeStateStatus reviewDecision isInMergeQueue autoMergeRequest{enabledAt}
  baseRef{refUpdateRule{requiredStatusCheckContexts}
   rules(first:50){nodes{parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}
  timelineItems(last:3,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename
   ... on RemovedFromMergeQueueEvent{createdAt reason actor{login}}}}"""
-# what reviewers said and who is asked to look: a point more for each PR, for its 100 threads' comments
+# what reviewers said and who is asked to look: a point for each 100 threads, for their comments
 ASKED = " reviewRequests(first:50){nodes{requestedReviewer{... on User{login}}}}"
-THREADS = """ reviewThreads(last:100%s){totalCount pageInfo{hasPreviousPage startCursor}
+THREADS = """ reviewThreads(last:%d%s){totalCount pageInfo{hasPreviousPage startCursor}
   nodes{isResolved path line comments(last:50){nodes{databaseId createdAt state author{__typename login}}}}}"""
 SUITES = "checkSuites(first:100){nodes{status conclusion createdAt workflowRun{event workflow{name}}}}"
 
@@ -33,8 +34,8 @@ def query(prs, ours=()):
         owner, name = repo.split("/")
         checks = CHECKS % (f",after:{json.dumps(at)}" if at else "", n, n)
         commit = f" commits(last:1){{nodes{{commit{{{'' if at else SUITES} {checks}}}}}}}"
-        part = (THREADS % f",before:{json.dumps(at)}" if what == "threads" else commit if at
-                else MERGE + (ASKED + THREADS % "" if (repo, n) in ours else "") + commit)
+        part = (THREADS % (100, f",before:{json.dumps(at)}") if what == "threads" else commit if at
+                else MERGE + (ASKED + THREADS % (FEW, "") if (repo, n) in ours else "") + commit)
         out.append(f"p{i}:repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{n}){{{part}}}}}")
     return "query{" + "\n".join(out) + "}"
 
@@ -93,7 +94,7 @@ def picture(pr, suites, checks):
     if last.get("__typename") == "RemovedFromMergeQueueEvent" and last.get("reason") != "merged":
         left = {"at": last.get("createdAt") or "", "by": (last.get("actor") or {}).get("login") or "",
                 "why": str(last.get("reason") or "").replace("_", " ")}
-    return {"head": pr.get("headRefOid") or "", "updated": pr.get("updatedAt") or "", **ci(checks, suites, required),
+    return {"state": str(pr.get("state") or "open").lower(), "head": pr.get("headRefOid") or "", "updated": pr.get("updatedAt") or "", **ci(checks, suites, required),
             # None while GitHub works it out
             "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(pr.get("mergeable")),
             "merge": "draft" if pr.get("isDraft") else str(pr.get("mergeStateStatus") or "").lower(), "review": str(pr.get("reviewDecision") or "").lower(),
@@ -113,7 +114,7 @@ def thread(t):
 
 
 def ci(checks, suites, required):
-    """The head's checks in one word, and the names behind it: {ci, failed, optional}; `runs`: one still runs, required or not.
+    """The head's checks in one word, and the names behind it: {ci, failed, open, optional}; `open`: those that count and have no result yet.
 
     Only the latest run of a check counts: an older one, cancelled or failed, was superseded. When the
     branch rules require checks, those alone make the word and `optional` names the others that
@@ -158,4 +159,4 @@ def ci(checks, suites, required):
     else:
         word, names = ("success" if judged else "none"), []
     optional = named(FAILED, [r for r in rows if r not in judged])
-    return {"ci": word, "failed": names, "optional": optional}
+    return {"ci": word, "failed": names, "open": [*named({"pending", "expected"}), *sorted(missing)], "optional": optional}
