@@ -367,9 +367,12 @@ class Create(Desk):
                 ({"agent": "claud"}, "Unknown tool: claud", "The orchestrator's agent is not one that aoe knows.",
                  "choose another in the Agent field on this desk's page"),
                 ({"agent": "pi", "model": "fast"}, "no space left", "The session could not be created.",
-                 "run aoe logs -n 50 on the computer that runs aoe to see why, and check Agent and Model on this desk's page")):
-            with self.subTest(err=err):
+                 "run aoe logs -n 50 on the computer that runs aoe to see why, and check Agent and Model on this desk's page"),
+                ({"agent": "claude"}, "Unknown tool: claude", "The orchestrator's agent is not one that aoe knows.",
+                 "remove the desk and add it again with another agent")):  # not set up yet: its page has no Agent field
+            with self.subTest(err=err, own=own):
                 self.w.store.data["orchestrator"] = own
+                self.w.cfg["desk_instructions"] = "" if own == {"agent": "claude"} else "Watch the releases."
                 self.o.update({"lastCreate": None, "blocked": None, "fails": 0})
                 self.create = (1, "", f"Error: {err}\n")
                 self.w.orch.ensure()

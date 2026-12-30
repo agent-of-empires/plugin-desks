@@ -37,6 +37,34 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     expect(errors).toEqual([]);
   });
 
+  test(`${size.name}: one Agent field, above Start or in the form for a desk of your own, goes with what is added`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...NEW });
+    const all = frame.getByRole("main", { name: "Manage desks" });
+    const field = all.getByRole("button", { name: /^Agent/ });
+    await expect(field).toHaveText(/Default: claude$/);
+    await expect(field).toHaveAttribute("aria-expanded", "false");
+    await field.click();
+    const agents = all.getByRole("group", { name: "Orchestrator agents" });
+    const models = all.getByRole("group", { name: "Orchestrator models" });
+    await models.getByRole("button", { name: "Opus" }).click();
+    await expect(field).toHaveText(/claude · Opus$/);
+    await agents.getByRole("button", { name: "pi", exact: true }).click(); // another agent has other models
+    await expect(field).toHaveText(/pi$/);
+    await models.getByRole("button", { name: "aoe large" }).click();
+    await expect(field).toHaveText(/pi · aoe large$/);
+    await shot(page, `agent-open-${size.width}`);
+    expect(await pageFrame(page).evaluate(FITS)).toBe(true);
+    await all.getByRole("button", { name: "or design your own desk" }).click();
+    await expect(field).toHaveCount(1);
+    await expect(all.locator("[data-new]").getByRole("button", { name: /^Agent/ })).toHaveText(/pi · aoe large$/);
+    await shot(page, `agent-form-${size.width}`);
+    await all.getByRole("button", { name: "Cancel" }).click();
+    await expect(field).toHaveText(/pi · aoe large$/);
+    await all.getByRole("button", { name: "Start 2 desks" }).click();
+    await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: ["build", "review"], agent: "pi", model: "aoe-large", desk: "manage" }]]);
+    expect(errors).toEqual([]);
+  });
+
   test(`${size.name}: a row has one status, and its menu pauses the desk and opens its settings`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, desk: "manage", desks: { starters: STARTERS } });
     const row = frame.locator('[data-desk="build"]');

@@ -63,6 +63,14 @@ class FirstStart(Roster):
         self.do("desk.add", starters=["build", "notes"])
         self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["notes", "build"]))
 
+    def test_a_desk_starts_on_the_agent_chosen_for_it(self):
+        self.host.start()
+        self.do("desk.add", starters=["build"], agent="codex", model="gpt-5.5")
+        self.do("desk.add", starters=["notes"])  # the choice was for the one before
+        chosen = {did: self.host.workers[did].store.data["orchestrator"] for did in ("build", "notes")}
+        self.assertEqual(chosen, {"build": {"agent": "codex", "model": "gpt-5.5"}, "notes": {}})
+        self.assertEqual(self.host.workers["build"].orch_session_settings(), chosen["build"])
+
     def test_a_desk_added_before_one_that_could_not_be_starts(self):
         self.host.start()
         save = definition.save

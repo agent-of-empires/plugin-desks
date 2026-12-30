@@ -168,14 +168,15 @@ class App:
         return self.drafts.setdefault((do["desk"], do.get("key")) if "desk" in do else self.open, Draft())
 
     def chosen(self):
-        """What more to ask of the open one. On a desk's own page: the agent that is picked there and not saved, and whether
-        the models are looked at."""
+        """What more to ask of the open one. On a desk's own page, and where desks are added: the agent that is picked there and not
+        saved, and whether the models are looked at; there also whether the form for one of your own is open."""
         if self.mark:
             return {"round": self.mark["n"]}
-        if not self.open or self.open[1] != "desk":
+        if not self.open or self.open[1] not in ("desk", "manage"):
             return {}
         agent = self.draft(dict(zip(("desk", "key"), self.open))).fields.get("agent")
-        return {**({} if agent is None else {"agent": agent}), **({"models": True} if self.folds.get(("Model",)) else {})}
+        return {**({} if agent is None else {"agent": agent}), **({"models": True} if self.folds.get(("Model",)) else {}),
+                **({"form": True} if self.open[1] == "manage" and self.folds.get(("Or design your own desk",)) else {})}
 
     def waiting(self):
         """The cards that wait for an answer, in the list's order."""

@@ -16,4 +16,8 @@ export function formOf(d: Desk) {
   const icon = typed(d, "new:icon");
   return name && purpose && !tooMany(name, NAME_MAX) && !tooMany(purpose) ? { name, purpose, ...(icon ? { icon } : {}) } : null;
 }
-export const clearForm = (d: Desk) => ["name", "purpose", "icon"].forEach((k) => type(d, `new:${k}`, ""));
+/** The agent and model chosen for what is added; nothing for the default. */
+export const runsOn = (d: Desk) => Object.fromEntries(["agent", "model"].flatMap((k) => (typed(d, `new:${k}`) ? [[k, typed(d, `new:${k}`)]] : [])));
+const clear = (d: Desk, keys: string[]) => keys.forEach((k) => type(d, `new:${k}`, ""));
+export const clearForm = (d: Desk) => clear(d, ["name", "purpose", "icon"]);
+export const clearRunsOn = (d: Desk) => clear(d, ["agent", "model"]);

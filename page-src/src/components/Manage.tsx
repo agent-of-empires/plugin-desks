@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ALL, arr, isShut, MANAGE, pauseOf } from "../model";
-import { clearForm, formOf, typed } from "../newDesk";
+import { clearForm, clearRunsOn, formOf, runsOn, typed } from "../newDesk";
 import { useSpeech } from "../speech";
 import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
@@ -15,6 +15,7 @@ import { Every } from "./Every";
 import { Menu } from "./Menu";
 import { COLUMN, PageHead } from "./PageHead";
 import { RemoveDesk } from "./RemoveDesk";
+import { RunsOn } from "./RunsOn";
 import { Tile } from "./SetUp";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
@@ -110,9 +111,11 @@ function useAdd(d: Desk) {
       pending: sending && sent === id ? ("sending" as const) : false,
       disabled: d.ro || !d.s.connected || (!!d.s.busy[MANAGE] && !(sending && sent === id)),
     }),
-    send: (id: string, params: { starters: string[]; forms?: object[] }) => {
+    send: async (id: string, params: { starters: string[]; forms?: object[] }) => {
       setSent(id);
-      return d.changeDesks("desk.add", params);
+      const done = await d.changeDesks("desk.add", { ...params, ...runsOn(d) });
+      if (done) clearRunsOn(d);
+      return done;
     },
   };
 }
@@ -165,31 +168,36 @@ function Add({ d, all, own, setOwn }: AddProps) {
   const add = useAdd(d);
   const opener = useRef<HTMLButtonElement>(null);
   return (
-    <ul className={LIST}>
-      {arr(all.starters).map((x) => (
-        <li key={x.id} data-starter={x.id} className={ROW}>
-          <DeskIcon name={x.icon} className="text-text-secondary" />
-          <Words title={x.title} about={x.about}>
-            {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty />}
-          </Words>
-          <Button small aria-label={`Add the ${x.title}`} {...add.button(x.id)} onClick={() => void add.send(x.id, { starters: [x.id] })}>
-            Add
-          </Button>
+    <div className="grid gap-3">
+      {!own && arr(all.starters).length > 0 && <RunsOn d={d} more={RUNS} />}
+      <ul className={LIST}>
+        {arr(all.starters).map((x) => (
+          <li key={x.id} data-starter={x.id} className={ROW}>
+            <DeskIcon name={x.icon} className="text-text-secondary" />
+            <Words title={x.title} about={x.about}>
+              {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty />}
+            </Words>
+            <Button small aria-label={`Add the ${x.title}`} {...add.button(x.id)} onClick={() => void add.send(x.id, { starters: [x.id] })}>
+              Add
+            </Button>
+          </li>
+        ))}
+        <li data-own>
+          <div className={ROW}>
+            <Sparkles size={14} aria-hidden className="flex-none text-text-secondary" />
+            <Words title="Build your own" about="Say what it's for, and a designer drafts the desk with you." />
+            <Button small ref={opener} aria-label="Add a desk of your own" aria-expanded={!!own} disabled={d.ro || !!own} onClick={() => setOwn("pressed")}>
+              Add
+            </Button>
+          </div>
+          {own && <OwnDesk {...{ d, own, setOwn, add, opener }} />}
         </li>
-      ))}
-      <li data-own>
-        <div className={ROW}>
-          <Sparkles size={14} aria-hidden className="flex-none text-text-secondary" />
-          <Words title="Build your own" about="Say what it's for, and a designer drafts the desk with you." />
-          <Button small ref={opener} aria-label="Add a desk of your own" aria-expanded={!!own} disabled={d.ro || !!own} onClick={() => setOwn("pressed")}>
-            Add
-          </Button>
-        </div>
-        {own && <OwnDesk {...{ d, own, setOwn, add, opener }} />}
-      </li>
-    </ul>
+      </ul>
+    </div>
   );
 }
+
+const RUNS = "Runs the orchestrators. Which agents do the work, a desk asks you in its setup.";
 
 const DOTS: Record<string, string> = { Working: "bg-accent-500", "Needs you": "bg-status-warning" };
 
@@ -247,6 +255,7 @@ function FirstDesks({ d, all, own, setOwn }: AddProps) {
           </label>
         ))}
       </div>
+      {!own && <RunsOn d={d} more={RUNS} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-2 phone:grid">
         <Button main {...start} disabled={start.disabled || !chosen.length} onClick={() => void add.send("start", { starters: chosen })}>
           {chosen.length > 1 ? `Start ${chosen.length} desks` : "Start the desk"}

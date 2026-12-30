@@ -166,6 +166,34 @@ class Draft(Designs):
         self.assertEqual(argv[1:] if argv[1] == "add" else argv[3:], [
             "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--no-sandbox", "--tool", "claude",
             "--extra-args", "--permission-mode auto --model opus", "-l"])
+
+    def test_the_agent_chosen_in_the_form_designs_the_desk_and_then_runs_it(self):
+        self.settings = {"orchestrator_agent": "claude", "orchestrator_model": "opus"}
+
+        def add(name, **runs):
+            self.do("desk.add", starters=[], forms=[{**FORM, "name": name}], **runs)
+            argv, sid = self.ran[-1][0], f"D{len(self.ran)}"
+            self.ended(sid=sid)
+            self.write({**DRAFT, "title": name}, sid)
+            x = self.host.designer.designs[0]
+            return argv, self.host.workers[self.approve(x)]
+        argv, w = add("Release desk", agent="codex", model="gpt-5.5")
+        self.assertEqual(argv[argv.index("--tool") + 1], "codex")
+        self.assertIn("gpt-5.5", " ".join(argv))
+        self.assertEqual((w.store.data["orchestrator"], w.orch_session_settings()), ({"agent": "codex", "model": "gpt-5.5"},) * 2)
+        argv, w = add("Docs desk", agent="codex")  # another agent doesn't get the model of aoe's settings
+        self.assertNotIn("opus", " ".join(argv))
+        self.assertEqual(w.orch_session_settings(), {"agent": "codex"})
+        argv, w = add("Notes for all")  # nothing chosen: the desk goes on following aoe's settings
+        self.assertEqual((argv[argv.index("--tool") + 1], w.store.data["orchestrator"]), ("claude", {}))
+        self.assertIn("Nothing added. The agent", self.do("desk.add", starters=[], forms=[FORM], agent="-x") and self.all()["msg"])
+        self.assertEqual(self.host.designer.designs, [])
+
+    def approve(self, x):
+        before = set(self.host.workers)
+        self.do("design.approve", n=x["n"], rev=self.all()["design"]["rev"])
+        (did,) = set(self.host.workers) - before
+        return did
         self.ended()
         self.assertEqual(self.designs(), [(1, "working")])
         at = self.aoe / "artifacts" / "D1"

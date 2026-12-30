@@ -9,6 +9,7 @@ from desk_core import definition, roster, view
 from desk_core.designer import ICONS
 from desk_core.times import iso
 from desk_core.worker import DESIGN_ACTIONS
+from desk_terminal import aoe
 from desk_terminal.__main__ import App
 from tests.helpers import by_terminal
 from tests.test_designer import DRAFT, Designs
@@ -163,6 +164,35 @@ class Places(Designs):
         self.assertIn("Not changed", self.press("build", "desk", "Save orchestrator session", agent="-x"))
         self.assertEqual(self.press("build", "desk", "Save orchestrator session", agent="", model=""), "ok")
         self.assertEqual(self.w.store.data["orchestrator"], {})
+
+    def test_a_new_desk_s_agent_is_chosen_once_above_start_or_in_the_form_for_one_of_your_own(self):
+        look = self.offer()
+        self.press("manage", "manage", "Design the desk", name="Release desk", purpose="Releases.", agent="pi", model="opus")
+        self.assertEqual(self.host.designer.designs[0]["runs"], {"agent": "pi", "model": "opus"})
+        self.host.designer.drop(self.host.designer.designs[0]["n"])
+        for did in ("build", "notes"):
+            self.press(did, "desk", "Remove the desk")
+        app = App({})
+        called = mock.patch.object(aoe, "called", lambda name, p: self.host.provider_call(f"provider.{name}", p))
+        called.start()
+        self.addCleanup(called.stop)
+
+        def titles():
+            app.reading, app.open = True, ("manage", "manage")
+            app.took(app.open, self.view(), out := aoe.view(*app.open, **app.chosen()), "")
+            return [t for s in out["sections"] if (t := s.get("title")) and t != "Removed"]
+        self.assertEqual(titles(), ["Agent", "Model", "Or design your own desk"])
+        app.folds[("Or design your own desk",)] = True
+        self.assertEqual(titles(), ["Or design your own desk", "Agent", "Model", "An icon for it, if you want to choose"])
+        app.folds.clear()
+        rows = flat(self.view("manage", "manage"))
+        app.go(next(r["open"] for r in rows if r["text"] == "pi"))
+        titles()
+        self.assertEqual(look.call_args.args[0], "pi")  # whose models are listed
+        app.go(next(r["open"] for r in rows if r["text"] == "Start"))
+        self.assertIn("Agent: pi", [x["text"] for x in app.box.rows])
+        self.assertTrue(by_terminal(self.host, app.box.params)["ok"])
+        self.assertEqual([w.store.data["orchestrator"] for w in self.host.workers.values()], [{"agent": "pi"}] * 2)
 
     def test_a_saved_agent_that_is_gone_and_lists_that_can_not_be_read_say_so(self):
         self.w.store.data["orchestrator"] = {"agent": "codex"}
@@ -352,7 +382,7 @@ class Places(Designs):
         self.assertIn("[ Start the desk ]", look())
         app.go(tick("notes"))
         app.go(next(r["open"] for r in flat(self.view("manage", "manage")) if r["text"] == "Start"))
-        self.assertEqual(app.box.params, {"method": "desk.add", "desk": "manage", "starters": ["build", "notes"]})
+        self.assertEqual(app.box.params, {"method": "desk.add", "desk": "manage", "starters": ["build", "notes"], "agent": "", "model": ""})
         self.assertTrue(by_terminal(self.host, app.box.params)["ok"])
         for w in self.host.workers.values():
             w.store.data["instructions"] = None
@@ -431,7 +461,7 @@ class Places(Designs):
         self.assertIn("Item 0", self.texts("build", "desk", "Queued"))
 
     def test_every_icon_can_be_chosen(self):
-        sets = [r["open"]["value"] for r in flat(self.view("manage", "manage")) if (r.get("open") or {}).get("act") == "set"]
+        sets = [r["open"]["value"] for r in flat(self.view("manage", "manage")) if (r.get("open") or {}).get("name") == "icon"]
         self.assertEqual(sets, list(ICONS))
 
 

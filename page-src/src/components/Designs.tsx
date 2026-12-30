@@ -8,6 +8,7 @@ import { NAME_MAX, type, typed } from "../newDesk";
 import type { ManageBody, Design, DeskDraft } from "../types";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
+import { RunsOn } from "./RunsOn";
 import { DeskIcon } from "./Tabs";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 import { Button, Chip, FIELD, Fold, Msg, Note, TooLong } from "./ui";
@@ -45,6 +46,7 @@ export function NewDesk({ d, focus }: { d: Desk; focus?: boolean }) {
         <SpokenProblem field="new:purpose" />
         <TooLong text={typed(d, "new:purpose")} />
       </div>
+      <RunsOn d={d} more="Drafts the desk with you, then runs its orchestrator." />
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend className="mb-1 p-0">Icon (the designer picks one if you don't)</legend>
         <div className="flex flex-wrap gap-1">

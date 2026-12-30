@@ -61,6 +61,15 @@ def orch_overrides(raw):
     return out
 
 
+def orch_chosen(p):
+    """What a form sent as `agent` and `model`: {agent?, model?}, or a ValueError with why not."""
+    for fld in DESK_ORCH_FIELDS:
+        if p.get(fld) and not orch_value_ok(fld, p[fld]):
+            raise ValueError(f"The {fld} must be one value of at most {ORCH_VALUE_MAX} characters, {'' if fld == 'agent' else 'with no spaces and '}"
+                             'not starting with "-".')
+    return orch_overrides(p)
+
+
 def orch_effective(raw, override=None):
     """The normalized orchestrator settings for one desk: the global settings with its per-desk agent/model
     overrides on top. A desk agent without a desk model does not inherit the global model, which goes with the

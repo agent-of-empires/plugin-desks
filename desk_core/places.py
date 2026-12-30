@@ -22,6 +22,7 @@ SLOW = 30  # seconds a start takes at most as a rule
 DESIGNS = {"starting": "Starting the designer", "working": "The designer is at work", "asks": "The designer's session shows a prompt",
            "fixing": "The designer corrects its draft", "ready": "Ready for you", "failed": "Stopped"}
 UNDER = {"style": "dim", "indent": 2, "more": True}  # a line that goes with the row over it
+OWN = "Or design your own desk"  # App.chosen in desk_terminal/ looks whether it is open
 EMPTY = "It starts empty. Bring the removed one back to keep its cards."
 DOTS = {WORKS: "code", NEEDS: "warn", QUEUED: "dim"}  # an example's colour
 ROLES = {"work": "Work session", "review": "Review session"}
@@ -244,7 +245,7 @@ def renaming(d):
             do(d.id, DESK, "Rename", "desk.rename", f"Rename the {d.name}?", fields={"name": "name"})]
 
 
-def choosing(did, name, title, blank, listed, saved, base, warn=(), **also):
+def choosing(did, name, title, blank, listed, saved, base, warn=(), key=DESK, **also):
     """What can be chosen for one of the orchestrator's settings, folded under what is chosen (Choose.tsx has the same words).
     blank: the default, by name; listed: [(value, its name, a mark)] or why there is none; saved: the value to go back to, listed or not;
     also: what a choice does to another field; of: the agent whose models these are."""
@@ -256,7 +257,7 @@ def choosing(did, name, title, blank, listed, saved, base, warn=(), **also):
     rows = [("", blank, ""), *(listed if isinstance(listed, list) else [])]
     if saved and saved not in [x[0] for x in rows]:
         rows.insert(1, (saved, saved, "" if say else "Not in the list"))
-    to = {"desk": did, "key": DESK, "name": name, "saved": saved, "base": base, **also}
+    to = {"desk": did, "key": key, "name": name, "saved": saved, "base": base, **also}
     return {"title": title, "note": blank, "fold": True, "rows": [
         *warn, *([{"text": say, "style": "dim"}] if say else []),
         *([{"text": f"Search {plural}", "open": {"act": "find", **to, "title": f"Search {plural}", "max": ORCH_VALUE_MAX, "hint": "A part of the name."}}]
@@ -266,12 +267,9 @@ def choosing(did, name, title, blank, listed, saved, base, warn=(), **also):
                                                  "hint": "The model's name as the agent takes it." if kind == "model" else "The agent's name in aoe."}}]}
 
 
-def orchestrator(w, agent, probe):
-    """The orchestrator's agent and model. agent: the one picked and not saved yet, whose models are listed."""
-    did, glob, active, eff = w.desk.id, orch_settings(w.settings), w.active_orch_settings(), w.effective_orch_settings()
-    own = orch_overrides(w.store.data.get("orchestrator"))
-    picked = agent if isinstance(agent, str) else own.get("agent", "")
-    got = w.choices(picked or glob.get("agent") or AGENT, probe)
+def agent_and_model(did, got, default, shared, own, picked, key=DESK, about=()):
+    """The two lists, the words for their defaults, and the model that goes with `picked`. got: what there is (choices.py); default,
+    shared: the agent and model of aoe's settings; own: the saved ones."""
     marks = {"custom": "Custom", "deprecated": "Deprecated"}
     agents, models, gone = got["agents"], got["models"], got["gone"]
     if isinstance(agents, list):
@@ -279,9 +277,26 @@ def orchestrator(w, agent, probe):
         agents[:0] = [(x, x, gone[x]["mark"]) for x in dict.fromkeys([own.get("agent"), picked]) if x in gone]
     if isinstance(models, list):
         models = [(m["id"], m["name"], "") for m in models]
-    default = glob.get("agent") or AGENT
     names = {m[0]: m[1] for m in models} if isinstance(models, list) else {}
-    shared = "" if picked else glob.get("model") or ""
+    shared = "" if picked else shared
+    mark = f" ({gone[default]['mark']})" if default in gone else ""
+    blank = {"agent": f"Default: {default}{mark}",
+             "model": f"Default: {names.get(shared, shared)}" if shared else "Default: the agent's own"}
+    picked_model = own.get("model", "") if picked == own.get("agent", "") else ""  # another agent never gets the saved one's model
+    unlisted = [{"text": f"{picked_model} is not in aoe's list for {picked or default}. Choose another model if the orchestrator doesn't start.",
+                 "style": "warn"}] if picked_model and names and picked_model not in names else []
+    warn = [*about, *({"text": gone[x]["why"], "style": "warn"} for x in [picked or default] if x in gone)]
+    return [choosing(did, "agent", "Agent", blank["agent"], agents, own.get("agent", ""), own, warn, key, **{"with": {"model": own.get("model", "")}}),
+            choosing(did, "model", "Model", blank["model"], models, picked_model, own, unlisted, key, of=picked)], blank, picked_model
+
+
+def orchestrator(w, agent, probe):
+    """The orchestrator's agent and model. agent: the one picked and not saved yet, whose models are listed."""
+    did, glob, active, eff = w.desk.id, orch_settings(w.settings), w.active_orch_settings(), w.effective_orch_settings()
+    own = orch_overrides(w.store.data.get("orchestrator"))
+    picked = agent if isinstance(agent, str) else own.get("agent", "")
+    default = glob.get("agent") or AGENT
+    lists, blank, picked_model = agent_and_model(did, w.choices(picked or default, probe), default, glob.get("model") or "", own, picked)
 
     def named(s):
         return " / ".join(x for x in (s.get("agent") or AGENT, s.get("model")) if x)
@@ -289,16 +304,8 @@ def orchestrator(w, agent, probe):
     if active is not None and named(eff) != named(active):
         now += f" Changes to {named(eff)} at its next idle moment."
     saved = "The orchestrator's next session starts with this." if active is None else "The orchestrator restarts at its next idle moment."
-    mark = f" ({gone[default]['mark']})" if default in gone else ""
-    blank = {"agent": f"Default: {default}{mark}",
-             "model": f"Default: {names.get(shared, shared)}" if shared else "Default: the agent's own"}
-    picked_model = own.get("model", "") if picked == own.get("agent", "") else ""  # another agent never gets the saved one's model
-    unlisted = [{"text": f"{picked_model} is not in aoe's list for {picked or default}. Choose another model if the orchestrator doesn't start.",
-                 "style": "warn"}] if picked_model and names and picked_model not in names else []
-    warn = [{"text": gone[x]["why"], "style": "warn"} for x in [picked or default] if x in gone]
     return [
-        choosing(did, "agent", "Agent", blank["agent"], agents, own.get("agent", ""), own, warn, **{"with": {"model": own.get("model", "")}}),
-        choosing(did, "model", "Model", blank["model"], models, picked_model, own, unlisted, of=picked),
+        *lists,
         {"rows": [{"text": now, "style": "dim"},
                   do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {w.desk.name}'s orchestrator session?",
                      f"{saved} Running sessions are untouched.", fields={"agent": "agent", "model": "model"},
@@ -458,7 +465,7 @@ def added(host):
     return [*out, {"rows": [to(MANAGE, "Add or manage desks", MANAGE)]}]
 
 
-def choose(host, gone):
+def choose(host, gone, runs):
     """The desks to start with, all ticked, and one button for the ticked ones."""
     rows = []
     for did, d in host.templates.items():
@@ -466,10 +473,11 @@ def choose(host, gone):
                  *({"text": f"● {title}: {word.lower()}", **UNDER, "indent": 4, "style": DOTS[word]} for title, word in d.examples),
                  *([{"text": EMPTY, "style": "warn", "indent": 4}] if did in gone else []), {"text": ""}]
     return [*rows, {"text": "Start", "open": {"act": "do", "desk": MANAGE, "key": MANAGE, "method": "desk.add", "title": "Start what you ticked?",
-                                              "ticks": {did: d.title for did, d in host.templates.items()}}}]
+                                              "ticks": {did: d.title for did, d in host.templates.items()}, **runs}}]
 
 
-def manage(host):
+def manage(host, agent=None, probe=False, form=False):
+    """agent, probe: what is picked for a new desk, and whether the list of models is open; form: whether the one for a desk of your own is."""
     told, new = host.said.get("msg"), first(host)
     out = [{"rows": [{"text": "Choose your desks" if new else "Manage desks", "style": "title"},
                      {"text": "A desk handles one kind of job for you. It runs its own Sessions and brings you a card when it needs a decision."
@@ -487,20 +495,31 @@ def manage(host):
         out.append(intervals(MANAGE, MANAGE, host.phone.all, host.phone.all))
     away = removed(host.root, host.templates)
     gone = {r["id"] for r in away}
+    got = host.offer(agent, probe)
+    form = form or not new
+    about = "Drafts the desk with you, then runs its orchestrator." if form else "Runs the orchestrators. Which agents do the work, a desk asks you in its setup."
+    lists, blank, _ = agent_and_model(MANAGE, got, got["base"]["agent"], got["base"]["model"], {}, picked=agent if isinstance(agent, str) else "", key=MANAGE,
+                                      about=[{"text": about, "style": "dim"}])
+    runs = {"fields": {"agent": "agent", "model": "model"}, "blank": blank}
     rows = []
     for did, d in host.templates.items():
         if did not in host.registry:
-            rows += [do(MANAGE, MANAGE, f"Add the {d.title}", "desk.add", f"Add the {d.title}?", d.about, EMPTY if did in gone else "", params={"starters": [did]}),
+            rows += [do(MANAGE, MANAGE, f"Add the {d.title}", "desk.add", f"Add the {d.title}?", d.about, EMPTY if did in gone else "", params={"starters": [did]}, **runs),
                      {"text": d.about, **UNDER}]
-    out.append({"rows": choose(host, gone)} if new else {"title": "Add a desk", "rows": rows})
+    if new:
+        *desks, start = choose(host, gone, runs)
+        out += [{"rows": desks}, *([] if form else lists), {"rows": [start]}]
+    else:
+        out.append({"title": "Add a desk", "rows": rows})
     icon = [{"text": x.replace("-", " "), "indent": 2, "open": {"act": "set", "desk": MANAGE, "key": MANAGE, "name": "icon", "value": x}} for x in ICONS]
-    out.append({**({"title": "Or design your own desk", "fold": True} if new else {"title": "Build your own"}), "rows": [
+    out.append({**({"title": OWN, "fold": True} if new else {"title": "Build your own"}), "rows": [
         {"text": "Say what it's for, and a designer drafts the desk with you. You read the draft here and approve it before the desk starts.", "style": "dim"},
         field(MANAGE, MANAGE, "name", "Name", NAME_MAX, "Such as: Release desk."),
-        field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches and where, what it does, and what it asks you first."),
-        do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?", fields={"name": "name", "purpose": "purpose", "icon": "icon"}),
-        *([{"text": "An icon for it, if you want to choose", "style": "dim"}, *icon] if new else [])]})
-    out += [] if new else [{"title": "An icon for it, if you want to choose", "fold": True, "rows": icon}]
+        field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches and where, what it does, and what it asks you first.")]})
+    if form:
+        out += [*lists, {"rows": [do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?",
+                                     fields={"name": "name", "purpose": "purpose", "icon": "icon", **runs["fields"]}, blank=blank)]},
+                {"title": "An icon for it, if you want to choose", "fold": True, "rows": icon}]
     back = []
     for r in away:
         line = f"{r['title']}, removed {r['at'][:4]}-{r['at'][4:6]}-{r['at'][6:8]}"

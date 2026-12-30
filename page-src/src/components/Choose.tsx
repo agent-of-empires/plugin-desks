@@ -23,10 +23,8 @@ export interface Option {
   bad?: boolean;
 }
 
-export function Choose({ label, plural, more, value, blank, saved, listed, options, none, later, free, open, setOpen, disabled, pick, again }: {
-  label: string;
+export interface List {
   plural: string;
-  more?: ReactNode;
   /** what is chosen; "": the default */
   value: string;
   blank: Option;
@@ -40,30 +38,48 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
   later?: string;
   /** what to type under "Other…" */
   free: string;
-  open: boolean;
-  setOpen: (open: boolean) => void;
   disabled?: boolean;
   pick: (value: string) => void;
   again: () => void;
-}) {
-  const id = useId();
-  const row = useRef<HTMLButtonElement>(null);
-  const [find, setFind] = useState("");
-  const [other, setOther] = useState<string | null>(null);
-  const close = () => {
-    setOpen(false);
-    setFind("");
-    setOther(null);
-    row.current?.focus();
-  };
-  const choose = (v: string) => {
-    pick(v);
-    close();
-  };
+}
+
+const entries = ({ value, blank, saved, listed, options }: List) => {
   const all = [blank, ...options];
   for (const v of new Set([value, saved]))
     if (v && !all.some((o) => o.value === v)) all.splice(1, 0, { value: v, name: v, mark: Array.isArray(listed) && listed.length ? "Not in the list" : undefined });
-  const on = all.find((o) => o.value === value) ?? blank;
+  return { all, on: all.find((o) => o.value === value) ?? blank };
+};
+
+export function Choose({ label, more, open, setOpen, ...list }: List & { label: string; more?: ReactNode; open: boolean; setOpen: (open: boolean) => void }) {
+  const id = useId();
+  const row = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    row.current?.focus();
+  };
+  return (
+    <div data-choose={list.plural} onKeyDown={(e) => open && e.key === "Escape" && (e.stopPropagation(), close())}>
+      <Row ref={row} label={label} more={more} value={entries(list).on.name} open={open} controls={id} disabled={list.disabled} onClick={() => (open ? close() : setOpen(true))} />
+      {open && (
+        <div id={id} className="pb-4">
+          <Cards {...list} pick={(v) => (list.pick(v), close())} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What there is to choose from, as cards. */
+export function Cards(list: List) {
+  const { plural, listed, none, later, free, disabled, pick, again } = list;
+  const [find, setFind] = useState("");
+  const [other, setOther] = useState<string | null>(null);
+  const choose = (v: string) => {
+    setFind("");
+    setOther(null);
+    pick(v);
+  };
+  const { all, on } = entries(list);
   const words = find.trim().toLowerCase();
   const fits = words ? all.filter((o) => `${o.name} ${o.value}`.toLowerCase().includes(words)) : all;
   const said =
@@ -71,69 +87,64 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
   const typed = other?.trim();
   useUnsent(!!typed);
   return (
-    <div data-choose={plural} onKeyDown={(e) => open && e.key === "Escape" && (e.stopPropagation(), close())}>
-      <Row ref={row} label={label} more={more} value={on.name} open={open} controls={id} disabled={disabled} onClick={() => (open ? close() : (setFind(""), setOpen(true)))} />
-      {open && (
-        <div id={id} role="group" aria-label={`Orchestrator ${plural}`} className="grid gap-2 pb-4">
-          {all.length > LONG && (
-            <input type="search" {...PLAIN} aria-label={`Search ${plural}`} placeholder={`Search ${plural}`} value={find} onChange={(e) => setFind(e.target.value)} className={clsx(FIELD_LINE, "w-full")} />
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            {fits.slice(0, SHOWN).map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                aria-pressed={o === on}
-                disabled={disabled}
-                onClick={() => choose(o.value)}
-                className={clsx(CARD, o === on ? "border-brand-600 bg-brand-600/10" : "border-surface-700/60 bg-surface-900 hover:border-surface-600")}
-              >
-                <span className={NAME}>{o.name}</span>
-                {o.mark && (
-                  <span className={clsx("rounded px-1.5 py-px text-xs", o.bad ? "bg-status-warning/15 text-status-warning" : "bg-surface-700 text-text-primary")}>{o.mark}</span>
-                )}
-              </button>
-            ))}
-            {other === null && (
-              <button type="button" disabled={disabled} onClick={() => setOther("")} className={clsx(CARD, "border-surface-700/60 bg-surface-900 hover:border-surface-600")}>
-                <span className={NAME}>Other…</span>
-              </button>
+    <div role="group" aria-label={`Orchestrator ${plural}`} className="grid gap-2">
+      {all.length > LONG && (
+        <input type="search" {...PLAIN} aria-label={`Search ${plural}`} placeholder={`Search ${plural}`} value={find} onChange={(e) => setFind(e.target.value)} className={clsx(FIELD_LINE, "w-full")} />
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        {fits.slice(0, SHOWN).map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={o === on}
+            disabled={disabled}
+            onClick={() => choose(o.value)}
+            className={clsx(CARD, o === on ? "border-brand-600 bg-brand-600/10" : "border-surface-700/60 bg-surface-900 hover:border-surface-600")}
+          >
+            <span className={NAME}>{o.name}</span>
+            {o.mark && (
+              <span className={clsx("rounded px-1.5 py-px text-xs", o.bad ? "bg-status-warning/15 text-status-warning" : "bg-surface-700 text-text-primary")}>{o.mark}</span>
             )}
-          </div>
-          {fits.length > SHOWN && <p className="m-0 text-xs text-text-secondary phone:text-note">{`${fits.length - SHOWN} more: search for a part of the name.`}</p>}
-          {words && !fits.length && <p className="m-0 text-xs text-text-secondary phone:text-note">{`No name has “${find.trim()}” in it.`}</p>}
-          {other !== null && (
-            <div className="flex items-center gap-2">
-              <input
-                autoFocus
-                {...PLAIN}
-                aria-label={free}
-                placeholder={free}
-                maxLength={80}
-                value={other}
-                onChange={(e) => setOther(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter" || e.nativeEvent.isComposing || !typed) return;
-                  e.preventDefault(); // the row has the focus then, and would open again
-                  choose(typed);
-                }}
-                className={FIELD_LINE}
-              />
-              <Button disabled={!typed || disabled} onClick={() => choose(typed!)}>
-                Use
-              </Button>
-            </div>
-          )}
-          <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-text-secondary empty:hidden phone:text-note">
-            {said}
-            {listed === "failed" && (
-              <Button small onClick={again}>
-                Try again
-              </Button>
-            )}
-          </div>
+          </button>
+        ))}
+        {other === null && (
+          <button type="button" disabled={disabled} onClick={() => setOther("")} className={clsx(CARD, "border-surface-700/60 bg-surface-900 hover:border-surface-600")}>
+            <span className={NAME}>Other…</span>
+          </button>
+        )}
+      </div>
+      {fits.length > SHOWN && <p className="m-0 text-xs text-text-secondary phone:text-note">{`${fits.length - SHOWN} more: search for a part of the name.`}</p>}
+      {words && !fits.length && <p className="m-0 text-xs text-text-secondary phone:text-note">{`No name has “${find.trim()}” in it.`}</p>}
+      {other !== null && (
+        <div className="flex items-center gap-2">
+          <input
+            autoFocus
+            {...PLAIN}
+            aria-label={free}
+            placeholder={free}
+            maxLength={80}
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing || !typed) return;
+              e.preventDefault(); // the row has the focus then, and would open again
+              choose(typed);
+            }}
+            className={FIELD_LINE}
+          />
+          <Button disabled={!typed || disabled} onClick={() => choose(typed!)}>
+            Use
+          </Button>
         </div>
       )}
+      <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-text-secondary empty:hidden phone:text-note">
+        {said}
+        {listed === "failed" && (
+          <Button small onClick={again}>
+            Try again
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
