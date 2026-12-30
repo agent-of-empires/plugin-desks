@@ -303,6 +303,173 @@ class NoneListed(Desks):
         self.assertEqual(self.made(), ["Notes orchestrator", "Build orchestrator"])
         self.assertEqual((list(self.build.store.data["sessions"]), self.build.store.data["orch"]["old"]), (["S1"], ["O1"]))
 
+    # the lock is free while aoe answers: what others do then ------------------------------------------------
+    def during(self, then, method="sessions.list", nth=1):
+        """`then`, once, while aoe is asked for `method` the nth time: its answer is from before."""
+        call, left = self.host_call, [nth]
+
+        def slow(m, p=None, **kw):
+            try:
+                return call(m, p, **kw)
+            finally:
+                if m == method and left:
+                    left[0] -= 1
+                    if not left[0]:
+                        left.clear()
+                        then()
+        self.host.call = slow
+
+    def held(self):
+        """All gone, and somebody has looked."""
+        self.listed = []
+        self.tick()
+        self.assertEqual(self.press("desks.look"), {"looks": 1, "none": True})
+
+    def test_presses_in_the_same_moment_start_one_for_each_desk(self):
+        def made():
+            for n, w in enumerate((self.build, self.notes), 1):
+                if w.orch.creating:
+                    w.orch.created(0, f"ID: N{n}", "")
+
+        def start():  # should it start any, they are made before the first press gets its answer
+            self.press("desks.start")
+            made()
+
+        def look_and_start():
+            self.press("desks.look")
+            start()
+        for other in (start, look_and_start):
+            with self.subTest(other.__name__):
+                self.setUp()
+                self.held()
+                self.during(other)
+                self.press("desks.start")
+                made()
+                self.assertEqual(sorted(self.made()), ["Build orchestrator", "Notes orchestrator"])
+                self.assertEqual((self.orchs(), [w.store.data["orch"]["old"] for w in (self.build, self.notes)]), (["N1", "N2"], [["O1"], ["O2"]]))
+
+    def test_a_start_while_the_sessions_come_back_starts_none(self):
+        self.held()
+
+        def back():
+            self.listed = list(self.all)
+            self.host.handle("__tick__", {})
+        self.during(back)  # the press's own answer is still the empty one
+        self.assertIsNone(self.press("desks.start"))
+        self.assertEqual((self.made(), self.orchs(), self.host.listing.away), ([], ["O1", "O2"], set()))
+
+    def test_nothing_starts_until_the_missing_ones_are_saved(self):
+        self.held()
+        with mock.patch("desk_core.listing.write_json", side_effect=OSError(28, "No space left on device")):
+            shown = self.press("desks.start")
+            self.assertEqual((shown["none"], "No space left on device" in shown["said"]), (True, True))
+            self.assertEqual((self.made(), self.orchs()), ([], ["O1", "O2"]))
+            for did in ("build", "notes"):  # the other way out waits for it too
+                self.set(did, False)
+                self.set(did, True)
+            self.build, self.notes = (self.host.workers[d] for d in ("build", "notes"))
+            self.tick()
+            self.assertIn("noneListed", self.entry()["desks"])
+        self.spawned.clear()
+        for n, w in enumerate((self.build, self.notes), 1):
+            w.orch.created(0, f"ID: N{n}", "")
+        self.listed = [row("N1"), row("N2")]
+        self.tick()
+        self.assertNotIn("noneListed", self.entry()["desks"])
+        self.restart()
+        self.build = self.host.workers["build"]
+        self.assertEqual((list(self.build.store.data["sessions"]), self.build.store.items["w1"].get("session")), (["S1"], "S1"))
+
+    def test_the_saved_missing_ones_that_cannot_be_read_yet_are_not_forgotten(self):
+        self.started_anew()
+        real, off = Path.read_text, [True]
+        with mock.patch.object(Path, "read_text", lambda p, *a, **k: (_ for _ in ()).throw(OSError(5, "I/O error"))
+                               if p.name == "away.json" and off else real(p, *a, **k)):
+            self.restart()
+            self.build = self.host.workers["build"]
+            self.tick()
+            self.assertEqual(list(self.build.store.data["sessions"]), ["S1"])
+            off.clear()
+            self.tick()
+        self.assertEqual((list(self.build.store.data["sessions"]), "S1" in self.host.listing.away), (["S1"], True))
+
+    def test_a_late_refusal_leaves_the_orchestrator_that_came_meanwhile(self):
+        self.lost = True
+        self.listed = [row("O2"), row("S1"), row("mine")]  # O1 is really gone
+        o = self.build.store.data["orch"]
+
+        def replaced():
+            self.build.orch.gone("missing from sessions.list")
+            self.build.orch.ensure()
+            self.lost = False
+            self.build.orch.created(0, "ID: N1", "")
+        self.during(replaced)
+        self.build.orch.host_status, o["nudged"] = "Idle", None
+        self.build.orch.refresh()
+        self.assertEqual((o["session"], len(self.made())), ("N1", 1))
+
+    def test_a_desk_started_anew_keeps_its_new_one_while_the_list_is_not_to_be_trusted(self):
+        self.listed = []
+        self.tick()
+        self.set("build", False)
+        self.set("build", True)
+        self.build = self.host.workers["build"]
+        self.tick()
+        self.build.orch.created(0, "ID: N1", "")
+        self.lost = True
+        for _ in range(3):  # aoe does not list it, does not find it, and says it was deleted
+            self.build.store.data["orch"]["nudged"] = None
+            self.host.handle("session.lifecycle.changed", {"session_id": "N1", "kind": "deleted"})
+            self.tick()
+        self.assertEqual((self.orchs(), self.made()), (["N1", "O2"], ["Build orchestrator"]))
+        self.listed = [row("N1", trashed=True)]  # that is aoe's word
+        self.tick()
+        self.assertEqual((self.orchs()[0], len(self.made())), (None, 2))
+
+    def test_a_list_from_before_the_hold_began_or_ended_forgets_nothing(self):
+        s = self.build.store.data["sessions"]
+        s["F1"] = {**s["S1"], "session": "F1", "profile": "other"}
+        self.build.cfg["profile"] = self.notes.cfg["profile"] = "main"
+
+        def begins():
+            self.listed = []
+            self.host.listing.look()
+
+        def ends():
+            self.listed = list(self.all)
+            self.host.listing.look()
+        for before, then in (([row("O1"), row("O2"), row("mine")], begins), ([], ends)):
+            with self.subTest(then.__name__):
+                self.listed = before
+                if not before:
+                    self.build.store.data["orch"]["anew"] = True  # it reads on during the hold
+                left = [then]
+                with mock.patch.object(W.Worker, "profile_rows", lambda w, p: (left and left.pop()(), [row("F1", profile=p, trashed=False, archived=False)])[1]):
+                    self.build.sync_sessions()
+                self.assertEqual((sorted(s), self.orchs(), left), (["F1", "S1"], ["O1", "O2"], []))
+
+    def test_the_hold_that_begins_while_a_gone_one_is_told_stops_the_forgetting(self):
+        s = self.build.store.data["sessions"]
+        s["S2"] = {**s["S1"], "session": "S2"}
+        self.listed = [row("O2"), row("mine")]  # O1, S1 and S2 went
+        told = []
+
+        def gone(ev, **kw):  # its event wakes the orchestrator, and the lock is free
+            if not told:
+                self.listed = []
+                self.host.listing.look()
+            told.append(ev["session"])
+        with mock.patch.object(self.build, "event", gone):
+            self.build.sync_sessions()
+        self.assertEqual((told, list(s), self.orchs()), (["S1"], ["S2"], ["O1", "O2"]))
+
+    def test_a_forget_while_the_list_goes_empty_changes_nothing(self):
+        self.build.store.data["trashed"]["T1"] = {"key": "w1", "session": "T1"}
+        self.listed = [row("O1"), row("T1", trashed=True)]
+        self.during(lambda: setattr(self, "listed", []))
+        self.assertFalse(self.build.provider_call("provider.build.session.forget", {"session": "T1"})["ok"])
+        self.assertIn("T1", self.build.store.data["trashed"])
+
     def test_the_terminal_says_it_with_the_same_button(self):
         self.listed = []
         self.tick()

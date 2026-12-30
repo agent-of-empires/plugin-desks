@@ -9,7 +9,7 @@ import { Button } from "./ui";
 export function NoneListed({ d }: { d: Desk }) {
   const { s } = d;
   const { none, said } = s.desks?.noneListed || {};
-  const busy = s.busy.look?.action;
+  const busy = s.listing;
   // there while it says nothing too: a screen reader tells what comes into it
   return (
     <div role="status" className="flex-none">

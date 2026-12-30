@@ -160,7 +160,8 @@ def none_listed(host, did):
     """That aoe lists no session of the desks (listing.py, NoneListed.tsx)."""
     if not (x := host.listing.public()):
         return []
-    return [{"rows": [{"text": NONE_LISTED, "style": "warn", "whole": True}, do(did, DESK, "Look again", "desks.look", "Look again?"),
+    said = [{"text": x["said"], "style": "warn", "whole": True}] if x.get("said") else []
+    return [{"rows": [{"text": NONE_LISTED, "style": "warn", "whole": True}, *said, do(did, DESK, "Look again", "desks.look", "Look again?"),
                       *([do(did, DESK, "Start new ones", "desks.start", "Start a new orchestrator for each desk?")] if x.get("none") else [])]}]
 
 

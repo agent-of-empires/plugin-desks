@@ -968,6 +968,8 @@ class Host:
         if method == "__start__":
             self.start()
         elif method == "__tick__":
+            if self.listing.unread:
+                self.listing.load()
             if self.listing.before is not None:
                 self.listing.look()
             self.designing("tick")

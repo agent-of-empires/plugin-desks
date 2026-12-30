@@ -2314,8 +2314,9 @@ class Worker:
 
     def all_rows(self):
         """sessions.list's rows, and the rows of every other profile a tracked session is in. A
-        profile aoe can't list keeps its sessions as the desk last knew them. None while the list is not to be trusted (listing.py)."""
-        rows = self.host.listing.rows()
+        profile aoe can't list keeps its sessions as the desk last knew them. None while the list is not to be trusted (listing.py),
+        also when that began or ended while the other profiles were listed."""
+        rows, turn = self.host.listing.rows(), self.host.listing.turn
         if self.host.listing.holds(self):
             return None
         data = self.store.data
@@ -2329,7 +2330,7 @@ class Worker:
             if got is None:
                 got = [{"id": sid, "trashed": sid in data["trashed"], "stale": True} for sid in sids]
             rows = [*rows, *got]
-        return rows
+        return rows if self.host.listing.turn == turn else None
 
     def session_row(self, sid, profile=None):
         """The listed row for sid in its profile (the stored one, or the one given), trashed
@@ -2359,7 +2360,7 @@ class Worker:
             return
         if sessions is None:
             return
-        data, o = self.store.data, self.store.data["orch"]
+        data, o, turn = self.store.data, self.store.data["orch"], self.host.listing.turn
         pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")
@@ -2384,7 +2385,7 @@ class Worker:
                     # only the message: a background command may still run, so a session to replace waits for aoe's own Idle
                     self.orch.host_status, self.orch.assumed = "Idle", False
                     self.orch.nudge()
-        self.forget_gone(sessions, listed_then)
+        self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
             self.session_status(sid, status, row)
 
@@ -2398,8 +2399,12 @@ class Worker:
         return ((self.profile_of(sid), sid) in self.acp_known or bool(rec.get("acp"))
                 or any(k in (rec.get("stall") or {}) for k in ("pos", "rl")))
 
-    def forget_gone(self, sessions, listed_then):
-        data, o = self.store.data, self.store.data["orch"]
+    def forget_gone(self, sessions, listed_then, turn):
+        """turn: Listing.turn when this list was judged. What it says is over once that moved, also in the middle: an event can
+        wake the orchestrator, which gives up the lock."""
+        data, o, listing = self.store.data, self.store.data["orch"], self.host.listing
+        if listing.turn != turn:
+            return
         stale = {s.get("id") for s in sessions if s.get("stale")}
         parked = {}
         for s in sessions:
@@ -2413,23 +2418,36 @@ class Worker:
         self.reconcile_sessions(stale)
         live = {s.get("id") for s in sessions if not s.get("trashed")}
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
-        hidden = lambda sid: self.host.listing.keeps(self, sid)
+        hidden = lambda sid: sid not in in_trash and listing.keeps(self, sid)
         for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"] and not hidden(sid)]:
+            if listing.turn != turn:
+                return
+            if sid not in data["sessions"]:
+                continue
             self.gone(sid, "in aoe's trash" if sid in in_trash else "missing from sessions.list", trashed=sid in in_trash)
-        for sid in [sid for sid in data["sessions"] if sid not in live and sid in self.host.listing.away]:
-            self.session_status(sid, "Stopped")
-        for sid in [sid for sid in data["trashed"] if sid not in in_trash and not hidden(sid)]:
+        for sid in [sid for sid in data["trashed"] if sid in live or sid not in in_trash and not hidden(sid)]:
+            if listing.turn != turn:
+                return
+            if sid not in data["trashed"]:
+                continue
             if sid in live:
                 self.restored(sid, archived="archived" in self.parked.get(sid, []))
             else:
                 del data["trashed"][sid]  # purged: it stops counting
+        if listing.turn != turn:
+            return
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
-            if o["session"] in self.host.listing.away:  # this desk was off: listed for removal should it come back
+            if o["session"] not in in_trash and (listing.before is not None or listing.unread):
+                pass  # one a desk made anew meanwhile: it stays until the list can be trusted
+            elif o["session"] in listing.away:  # this desk was off: listed for removal should it come back
                 self.orch.retire("the maintainer started new ones while aoe did not list it")
-            self.orch.gone("missing from sessions.list")
+            else:
+                self.orch.gone("missing from sessions.list")
         elif o["session"] and "archived" in self.parked.get(o["session"], []):
             self.orch.gone("archived")
         o["old"] = [sid for sid in o["old"] if sid in live or sid not in listed_then["old"] or hidden(sid)]
+        for sid in [sid for sid in data["sessions"] if sid not in live and sid in listing.away]:
+            self.session_status(sid, "Stopped")  # last: it reads the session's pane
 
     def forget_gone_at_start(self):
         o = self.store.data["orch"]
@@ -2441,7 +2459,7 @@ class Worker:
             return
         if sessions is None:
             return
-        self.forget_gone(sessions, then)
+        self.forget_gone(sessions, then, self.host.listing.turn)
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
         st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None

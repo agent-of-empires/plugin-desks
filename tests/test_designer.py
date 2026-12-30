@@ -118,6 +118,39 @@ class Beside(Designs):
         self.assertEqual(self.told()[-2], self.told()[-1])  # both name change.md
         self.assertEqual(len(self.told()), 3)  # the brief and the two changes
 
+    def test_a_look_for_a_session_that_is_gone_says_nothing_of_the_one_that_came_meanwhile(self):
+        call = self.host.call
+
+        def during_the_look(then):
+            def beside(m, p=None, **kw):
+                out = call(m, p, **kw)
+                if m == "sessions.list":
+                    out, self.host.call = {"sessions": list(self.listed)}, call
+                    then()
+                return out
+            self.host.call = beside
+
+        def again():
+            self.refuse = None
+            self.redo()
+            self.ended(sid="D2")
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.refuse = HostError({"message": "session not found", "data": {"kind": "session_not_found"}})
+        self.ended()
+        self.listed.clear()
+        during_the_look(again)
+        self.host.designer.tick()
+        self.assertEqual((self.designs(), self.host.designer.designs[0]["session"]), ([(1, "working")], "D2"))
+        self.listed.clear()  # D2 is gone too, which counts at the second look
+        self.host.designer.tick()
+
+        def once_more():
+            self.redo()
+            self.ended(sid="D3")
+        during_the_look(once_more)
+        self.host.designer.tick()
+        self.assertEqual((self.designs(), self.host.designer.designs[0]["session"]), ([(1, "working")], "D3"))
+
     def test_a_running_that_came_while_the_line_went_counts(self):
         self.during_the_first_send(
             lambda: self.host.handle("session.status.changed", {"session_id": "D1", "to": "Running"}))

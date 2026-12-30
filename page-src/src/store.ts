@@ -457,17 +457,16 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   // aoe lists none of the desks' sessions: look again, or start new orchestrators
   const listed = async (action: "look" | "start") => {
-    const key = "look";
     const was = JSON.stringify(state.desks?.noneListed);
-    if (!was || state.busy[key] || isReadOnly(state)) return;
-    dispatch({ type: "busy", key, busy: { at: Date.now(), action } });
+    if (!was || state.listing || isReadOnly(state)) return;
+    dispatch({ type: "listing", action });
     try {
       await act(`desks.${action}`, {});
-      await follow(key, () => JSON.stringify(state.desks?.noneListed) !== was, 15_000);
+      await follow("listing", () => JSON.stringify(state.desks?.noneListed) !== was, 15_000);
     } catch {
       // the line stays, and its buttons with it
     }
-    dispatch({ type: "busy", key, busy: null });
+    dispatch({ type: "listing" });
   };
 
   // an answer or Undo: busy until a push shows the item moved on (or the worker refused), also when another

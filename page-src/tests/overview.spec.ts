@@ -694,3 +694,18 @@ test("while aoe lists none of the sessions, a line says so on All and on a desk;
       expect(errors).toEqual([]);
     }
 });
+
+test("a look that ends while another desk is shown leaves its button free", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...DESKTOP, desk: null, desks: { noneListed: { looks: 0 }, mute: true } });
+  const again = frame.locator("[data-none-listed]").getByRole("button", { name: "Look again" });
+  await again.click();
+  await expect(again).toHaveAttribute("aria-busy", "true");
+  await frame.getByRole("button", { name: "Manage desks" }).click();
+  await expect(frame.getByRole("main", { name: "Manage desks" })).toBeVisible();
+  await expect(again).toHaveAttribute("aria-busy", "true"); // it is one for all desks
+  await page.evaluate(() => Object.assign((window as unknown as { __HARNESS: { desks: object } }).__HARNESS.desks, { noneListed: { looks: 1, none: true } }));
+  await expect(again).not.toHaveAttribute("aria-busy", "true");
+  await deskTabs(page).getByRole("tab").first().click();
+  await expect(again).not.toHaveAttribute("aria-busy", "true");
+  expect(errors).toEqual([]);
+});

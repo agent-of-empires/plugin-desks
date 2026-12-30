@@ -582,7 +582,7 @@ function onRequest({ data: m }) {
         };
         setTimeout(said, H.desks.moveLate || 0);
       }
-      if (m.params.method === "desks.look" && H.desks.noneListed) H.desks.noneListed = H.desks.back ? null : { looks: H.desks.noneListed.looks + 1, none: true };
+      if (m.params.method === "desks.look" && H.desks.noneListed && !H.desks.mute) H.desks.noneListed = H.desks.back ? null : { looks: H.desks.noneListed.looks + 1, none: true };
       if (m.params.method === "desks.start" && H.desks.noneListed) H.desks.noneListed = H.desks.fails ? { looks: H.desks.noneListed.looks } : null;
       if (m.params.method === "desks.message" && !H.desks.mute) {
         const { text, by, desks } = m.params.params;

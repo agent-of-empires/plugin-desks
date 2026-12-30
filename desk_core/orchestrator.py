@@ -615,7 +615,7 @@ class Orchestrator:
             if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
                             "The orchestrator's session settings changed")
-            elif self.never_ran():
+            elif self.never_ran() and not self.waits_for_list():
                 self.retire("It never ran a desk command, most likely because it is in a sandbox.",
                             "The session before you never ran a desk command, most likely because it was in a sandbox, "
                             "where there are none; you are on the host")
@@ -1053,7 +1053,7 @@ class Orchestrator:
         running = self.st["briefed"] and self.host_status == "Running"
         # aoe's send types into a prompt too, and Enter would answer it; the next tick tries again. The look
         # gave up the lock, so it may have read its events meanwhile
-        if running and (self.prompted() or not (text := self.message())):
+        if running and (self.prompted() or self.sending or self.waits_for_list() or not (text := self.message())):
             return
         kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if self.untold() else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
@@ -1078,7 +1078,7 @@ class Orchestrator:
             elif error.kind == UNSENT:
                 self.st.update({"status": "unsent", "reason": UNSENT_WHY})  # the next tick tries again
             elif error.kind in GONE:
-                if error.kind not in UNFOUND or not self.missing(sid):
+                if (error.kind not in UNFOUND or not self.missing(sid)) and self.st["session"] == sid:
                     self.gone(error.kind)
             elif error.kind in ("session_transient", "session_not_running", "timeout"):
                 log(f"orchestrator {kind} message not sent yet ({error}); the next status or tick sends it")

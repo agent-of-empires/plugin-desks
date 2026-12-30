@@ -24,9 +24,10 @@ pane its count across desks.
 **When aoe lists none of the sessions.** (`desk_core.listing`) aoe can suddenly answer `sessions.list` from another data folder. So a session that is missing counts as gone only when aoe
 lists it as trashed or archived, or still lists another one that was there at the last good look, the maintainer's own too. When all of them are missing, no desk starts an orchestrator or a
 session, forgets one or sends a message, until one is listed again; the page's frame has `noneListed {looks, none?, said?}` meanwhile, and the page action
-`desks.look` asks aoe at once. A `deleted` event and a `session_not_found` only make it ask, since aoe makes that event by comparing its lists, and a look that fails changes nothing. Once `desks.look`
+`desks.look` asks aoe at once. A `deleted` event and a `session_not_found` only make it ask, since aoe makes that event by comparing its lists, and a look that fails changes nothing.
+Nor does an answer that was asked for before the hold began or ended: the lock is free while aoe answers, and `Listing.turn` counts these changes. Once `desks.look`
 got an answer and found none (`none`), `desks.start` looks once more and then starts a new orchestrator for each desk that is on; a desk turned off and on meanwhile starts its own (`orch.anew`), and
-once each has, the desks go on too. The missing ids go to `away.json`: nothing needs them any more, and the work sessions stay attached as Stopped. When one of them is listed again, the old list is
+once each has, the desks go on too. The missing ids go to `away.json` first, and while that can't be saved the desks wait on (`said`): nothing needs them any more, and the work sessions stay attached as Stopped. When one of them is listed again, the old list is
 back: they go on, an earlier orchestrator is listed for removal, and one still missing is gone. The worker sets `AOE_NO_AUTOSTART`, so no call of the CLI starts a daemon in whatever data folder it finds.
 
 **The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
