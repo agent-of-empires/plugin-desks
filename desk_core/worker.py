@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import attachments, card as cards
-from . import commands, due, folder as folders, look, media, requests, roster, rules, stall, state, watch
+from . import commands, dream, due, folder as folders, look, media, requests, roster, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, is_repo, orch_effective, orch_overrides, orch_settings,
@@ -114,7 +114,7 @@ def not_signed_in(params, what):
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
 
 
-RULES_TITLE, APPROVE = "Change to the desk instructions", "Approve"
+RULES_TITLE, APPROVE = "Change to the desk instructions", rules.APPROVE
 
 
 def by_hand(params):
@@ -419,13 +419,21 @@ class Worker:
             if "finalLost" in out:
                 about.append("Post nothing from this card: the desk could not save its final texts.")
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
-        self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
+        rec = self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
+        # for an orchestrator that no longer has this reply: state {key} shows the record
+        rec.update({k: out[k] for k in ("final", "finalLost") if k in out})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
         add_feed(it, {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
         it["lastFeed"] = iso(now())
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
+        elif c.get("dream") and not c.get("rules"):
+            self.host.dreams.answered(self, c, a.get("button"))
+            if a.get("button"):
+                self.end(it, "done", f"{a['button']}: {c['dream']}")
+            out["note"] = "the desk saw to it: nothing to do" if a.get("button") else (
+                "words alone change nothing here: Dream mode on the plugin's settings page, off and on again, starts it. Tell them, and end the item")
         return out
 
     def final_path(self, key, n):
@@ -995,23 +1003,31 @@ class Worker:
         """The item of the change to the instructions that is not decided yet: one at a time, as each holds the full text."""
         return next((it for it in self.store.items.values() if it.get("rules") and it.get("state") not in ENDED), None)
 
-    def propose_rules(self, text, why):
-        """A change from a desk command, which any agent on the machine can run: a card that only this makes. Its Approve
-        puts the text it holds in use (decided); no other card has one."""
+    def propose_rules(self, text, why, dreamed=None):
+        """A change from a desk command, which any agent on the machine can run, or `dreamed`, its title: a card that only this
+        makes. Its Approve puts the text it holds in use (decided); no other card has one."""
         it = self.proposal() or {**commands.new_item(self, {"title": RULES_TITLE}), "rules": True}
         commands.open_card(self, it, {"body": why or "No reason given.", "buttons": [{"label": APPROVE}, {"label": "Discard"}],
-                                      "rules": text, "diff": rules.diff(self.instructions(), text)})
+                                      "rules": text, "diff": rules.diff(self.instructions(), text),
+                                      **({"dream": dreamed} if dreamed else {})})
+        why = dreamed or why
         log(f"instructions: a change proposed{': ' + why if why else ''}")
         return it
+
+    def open_silent(self, title, card):
+        """A card of the desk's own, with no notification."""
+        commands.open_card(self, commands.new_item(self, {"title": title}), dict(card))
 
     def decided(self, it, c, a):
         """The orchestrator read the answer to a proposed change, so it can't be taken back any more. True: its text is in
         use now. Words alone decide nothing: the next change comes on the same item."""
-        pressed = a.get("button")
+        pressed, what = a.get("button"), c.get("dream") or c["body"]
         if pressed == APPROVE:
-            self.save_rules(c["rules"], a.get("from") or "you", "approved", f"Approved: {c['body']}")
+            self.save_rules(c["rules"], a.get("from") or "you", "approved", f"{dream.FROM if c.get('dream') else 'Approved: '}{what}")
         if pressed:
-            self.end(it, "done" if pressed == APPROVE else "dropped", f"{'In use' if pressed == APPROVE else 'Discarded'}: {c['body']}")
+            self.end(it, "done" if pressed == APPROVE else "dropped", f"{'In use' if pressed == APPROVE else 'Discarded'}: {what}")
+        if c.get("dream"):
+            self.host.dreams.answered(self, c, pressed)
         return pressed == APPROVE
 
     def withdraw_proposal(self):
@@ -2265,4 +2281,3 @@ class Worker:
             self.orch.gone(f"session {kind}")
         self.save()
         self.push()
-

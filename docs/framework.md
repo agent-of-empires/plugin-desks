@@ -323,8 +323,9 @@ answer only. The desk instructions decide who posts, pushes, or merges.
 **Final drafts file.** Reading the answer to a card with drafts writes `final/<key>-<card>.json` in the desk's data folder:
 `{desk, key, card, at, button?, answers?, text?, head?, outdated?, rewritten?, replies}`, `replies` as the maintainer left
 them (edits applied, skipped ones out). The answer's `final` is its path (`finalLost` when it could not be written), and
-whoever posts takes the texts from it only. It goes with its item. A card is `rewritten` while its session's drafts no
-longer read as the card's copy; it can still be answered, and the file has the card's copy.
+whoever posts takes the texts from it only. The card's record keeps `final` or `finalLost`, so `<prefix>.state {key}`
+still returns it. The file goes with its item. A card is `rewritten` while its session's drafts no longer read as the
+card's copy; it can still be answered, and the file has the card's copy.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
@@ -412,6 +413,16 @@ before, and its `rules_changed` event names the item under `withdrawn`. A propos
 card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
+
+**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time) the host looks at each desk that is on, once. A desk that
+may dream gets a `dream` event that wakes nobody. The `events` reply builds the question from what is there then, puts it last and gives it
+once: `{type: "dream", do, items, discarded}`, with its rules in `do`. The orchestrator answers with `instructions.put {"dream": {"question": n, ...}}`, which
+counts once, for the open question, until the night ends; when only its form was wrong (`Slip`), it may answer once more. `checked` accepts the edits only when each quote stands in what the maintainer wrote
+or chose on that card and the change is small, leaves what `kept` names as it is, and adds nothing that looks like an address or a key. The card
+shows the whole sentence around a quote. Then `propose_rules` opens the card, with `dream` (its title), which `phone.py` is not told of.
+`desk.json` `dream` keeps `{since, night, row, count, n, shown, stopped, no, asked}`: `since` is what the next dream starts from
+(at first, the first look after the update), and `row` has when each suggestion since the last yes was made. `asked` is the open
+question with what to go back to (`was`): when the night ends without an answer or the instructions changed meanwhile, the same day waits for the next night.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
 `desk.json.unreadable-<time>`, as one that does not parse is.
