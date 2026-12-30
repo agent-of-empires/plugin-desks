@@ -1,5 +1,5 @@
 // The form for a desk of the maintainer's own, kept with the page's drafts under "new:".
-import { tooMany } from "./model";
+import { MANAGE, tooMany } from "./model";
 import type { Desk } from "./useDesk";
 
 /** Characters of a desk's name (definition.py). */
@@ -18,4 +18,4 @@ export function formOf(d: Desk) {
 }
 /** The agent and model chosen for what is added; nothing for the default. */
 export const runsOn = (d: Desk): { agent?: string; model?: string } => Object.fromEntries(["agent", "model"].flatMap((k) => (typed(d, `new:${k}`) ? [[k, typed(d, `new:${k}`)]] : [])));
-export const clearForm = (d: Desk) => ["name", "purpose", "icon"].forEach((k) => type(d, `new:${k}`, ""));
+export const clearForm = (d: Desk) => ["name", "purpose", "icon"].forEach((k) => type(d, `new:${k}`, "", MANAGE));

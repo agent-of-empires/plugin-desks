@@ -527,8 +527,8 @@ export interface DeskState {
   moves: Move[];
   /** why the last move was not made, for a while */
   unmoved: string;
-  /** the last click the worker answered with the desk it led to */
-  led: string;
+  /** the last clicks the worker answered, each with the desk it led to */
+  acks: Record<string, string>;
   /** the other desks as this page left them: what was typed, opened and selected */
   kept: Record<string, Partial<DeskState>>;
   /** the desk is off: its entry says so instead of a payload */
@@ -645,7 +645,7 @@ export const initialState: DeskState = {
   sent: null,
   moves: [],
   unmoved: "",
-  led: "",
+  acks: {},
   kept: {},
   off: null,
   manage: null,
@@ -1289,12 +1289,12 @@ function step(s: DeskState, a: Action): DeskState {
       if (f.desks?.elsewhere) return { ...s, desks: f.desks, err: "" }; // the page stays where it is, for when the desks are here
       const was = s;
       const moves = s.moves.filter((m) => f.desks?.named?.[m.by] === undefined);
-      s = { ...s, moves, sent: f.desks || s.sent, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
+      s = { ...s, moves, sent: f.desks || s.sent, desks: f.desks ? moved(f.desks, moves) : s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), acks: f.acks || {}, err: "" };
       s = messaged(reopened(reworded(s)));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;
-      if (led) s = { ...s, asked: "", led: s.asked, busy: without(s.busy, MANAGE) };
+      if (led) s = { ...s, asked: "", busy: without(s.busy, MANAGE) };
       const to = place(s, led || s.desk || ALL);
       if (to !== s.desk) return toDesk(s, to, a.now);
       const body = s.bodies[s.desk];

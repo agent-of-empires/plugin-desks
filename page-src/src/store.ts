@@ -605,7 +605,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         const by = token();
         await act(method, { ...params, by }, desk);
         await follow(key, () => state.asked !== by || !state.busy[key], 15_000);
-        if (state.led === by) return true;
+        if (state.acks[by]) return true; // also when another desk was opened since
         done();
         return false;
       } catch (e) {
