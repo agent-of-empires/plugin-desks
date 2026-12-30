@@ -409,12 +409,12 @@ field. When the orchestrator reads an answer with Approve (`take_answer`), the t
 counts only with `diff: true`, which a page sends that shows the diff; one from before an update is told to reload. An answer to the cards of a label
 never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one
 that changes no line (a last newline, say) changes nothing and makes no card; such a card in an older store is dropped at start. A Restore withdraws the card, as it was made from the text
-before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
+before, and its `rules_changed` event names the item under `withdrawn`; a card from dream mode ends its item instead and is not named. A proposal in a store from before the cards (`proposed`) becomes a
 card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
-**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time) the host looks at each desk that is on, once. A desk that
+**Dream mode.** (`desk_core.dream`) At the first tick of a night (4:00 to 7:00 local time, or the first three of the desk's working hours when they leave out 4:00) the host looks at each desk that is on, once. A desk that
 may dream gets a `dream` event that wakes nobody. The `events` reply builds the question from what is there then, puts it last and gives it
 once: `{type: "dream", do, items, discarded}`, with its rules in `do`. The orchestrator answers with `instructions.put {"dream": {"question": n, ...}}`, which
 counts once, for the open question, until the night ends; when only its form was wrong (`Slip`), it may answer once more. `checked` accepts the edits only when each quote stands in what the maintainer wrote
