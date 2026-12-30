@@ -169,3 +169,21 @@ class Requests(Awake, Case):
             self.state("state.txt", text, ago=-self.at)
             self.stop()
             self.assertEqual((self.item().get("asks") or {}).get("text"), asks)
+
+    def test_only_its_own_file_takes_a_question_back(self):
+        later = lambda: setattr(self, "at", getattr(self, "at", 0) + 1) or -self.at
+        for fact in ("HEAD abc", "DONE-review x"):
+            with self.subTest(fact):
+                self.setUp()
+                self.state("state.txt", "QUESTION: which base?\n", ago=later())
+                self.state("review/state.txt", fact + "\n", ago=later())
+                self.stop()  # the first look at both
+                self.assertEqual(self.w.orch.st["sent"][0]["entry"]["untrusted"]["earlier"], ["QUESTION: which base?"])
+                self.assertEqual(self.item()["asks"]["text"], "QUESTION: which base?")
+                for rel, line, status in (("review/state.txt", fact, "Waiting"), ("state.txt", "HEAD def", "Idle")):
+                    self.say(line, rel=rel)
+                    self.w.session_status("S1", status)  # it did not work in between
+                    self.assertEqual(self.item()["asks"]["text"], "QUESTION: which base?")
+                self.say("DONE-x")
+                self.w.session_status("S1", "Waiting")
+                self.assertEqual(self.item()["asks"]["text"], "DONE-x")

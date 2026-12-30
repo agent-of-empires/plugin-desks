@@ -18,6 +18,7 @@ TOLD = 20  # lines told at once, the newest
 KEPT = 100  # files remembered, per session
 LINE = re.compile(r"^[A-Z]{3}[A-Z0-9]*(?![\w/]|\.\w)")
 SAYS = re.compile(r"^(?:NEED|PLAN|DONE|SLOT|READY|QUESTION)\b")  # says how the work stands: goes before a HEAD or a SHA
+ASKS = re.compile(r"^(?:NEED|QUESTION)\b")  # waits for somebody: goes before what another file says
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|.)?", re.S)
 
 
@@ -87,9 +88,9 @@ def says(found):
 
 
 def news(folder, s, looks):
-    """The lines, each with its file, that were not there at the last look of this kind, the newest last. s[looks] keeps
-    [mtime, size, digests] of each file, and one whose mtime and size are the same is not read. The first look gives one
-    line only, and none that a version before "lines" told."""
+    """[(file, its lines that were not there at the last look of this kind)], the newest last. s[looks] keeps [mtime, size,
+    digests] of each file, and one whose mtime and size are the same is not read. The first look gives one line of each
+    file, and none that a version before "lines" told."""
     if folder is None:
         return []
     first = looks not in s
@@ -102,30 +103,30 @@ def news(folder, s, looks):
             data, start = end(folder, rel, st.st_size)
         except OSError:
             continue
-        found = lines(data)
         seen.pop(rel, None)
-        seen[rel] = [*at, [digest(rel, x) for x in found]]
-        if first:
-            out = [(says(found), rel)] if found else out
-        else:
-            out += [(x, rel) for x in added(rel, data, start, was)]
+        seen[rel] = [*at, [digest(rel, x) for x in lines(data)]]
+        got = added(rel, data, start, was)
+        if first and got:
+            got = [x for x in [says(got)] if digest(rel, x) not in s.get("requests", [])]
+        if got:
+            out.append((rel, got))
     for rel in list(seen)[:-KEPT]:
         del seen[rel]
-    if first and out and digest(out[0][1], out[0][0]) in s.get("requests", []):
-        return []
     return out
 
 
 def newest(folder, s):
-    """What the session stopped with, for its item; None when nothing is new since its last stop."""
-    out = news(folder, s, "stops")
-    return says([x for x, _ in out]) if out else None
+    """What the session stopped with, for its item: {text, file}; None when nothing is new since its last stop. A question
+    that its own file ends with goes before what another file says."""
+    each = {says(found): rel for rel, found in news(folder, s, "stops")}
+    text = says(sorted(each, key=lambda x: bool(ASKS.match(x)))) if each else None
+    return text and {"text": text, "file": each[text]}
 
 
 def new(folder, s):
     """{request, file, earlier?}: the newest line since the last tick or stop, and the ones before it; None without any."""
     out = news(folder, s, "lines")
-    return told([x for x, _ in out], out[-1][1]) if out else None
+    return told([x for _, found in out for x in found], out[-1][0]) if out else None
 
 
 def told(found, rel):

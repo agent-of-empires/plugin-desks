@@ -1919,13 +1919,16 @@ class Worker:
             self.push()
 
     def show_line(self, sid, s):
-        """What the session stopped with, new since its last stop: on its item until it works again. Only shown: nothing
-        acts on it."""
-        line = requests.newest(self.session_dir(sid), s)
+        """What the session stopped with, new since its last stop: on its item until it works again; a question there gives
+        way only to another, or to what its own file says of the work since. Only shown: nothing acts on it."""
+        got = requests.newest(self.session_dir(sid), s)
         it = self.store.items.get(s.get("key") or "")
-        if line and it and it.get("state") not in ENDED:
-            it["asks"] = {"text": line, "session": sid, "at": iso(now())}
-        return bool(line)
+        if got and it and it.get("state") not in ENDED:
+            was = it.get("asks") or {}
+            over = requests.SAYS if was.get("file") == got["file"] else requests.ASKS
+            if was.get("session") != sid or not requests.ASKS.match(was["text"]) or over.match(got["text"]):
+                it["asks"] = {**got, "session": sid, "at": iso(now())}
+        return bool(got)
 
     def orch_status(self, status):
         """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane (or an ACP one's history) for a stall."""
