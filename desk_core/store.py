@@ -95,7 +95,8 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.data = self.load()
-        self.closed = False  # its desk was removed: a late save must not make the folder again
+        self.written = self.on_disk()
+        self.closed = False  # no save from here on: its desk was removed, or another store has its place
 
     def load(self):
         """The store, or a fresh one when there is none. A file that does not parse (cut short,
@@ -148,6 +149,18 @@ class Store:
             base["scheduleHoldUntil"] = None
         return base
 
+    def on_disk(self):
+        """Which file is there now; each save makes a new one."""
+        try:
+            at = self.path.stat()
+        except OSError:
+            return None
+        return at.st_ino, at.st_mtime_ns, at.st_size
+
+    def current(self):
+        """Whether the file is still the one this store read or wrote last."""
+        return self.on_disk() == self.written
+
     def set_aside(self, why):
         set_aside(self.path, why)
         return {}
@@ -165,6 +178,7 @@ class Store:
             if it.get("state") in ENDED:
                 slim(it)
         write_json(self.path, self.data, compact=True)
+        self.written = self.on_disk()
 
     @property
     def items(self):

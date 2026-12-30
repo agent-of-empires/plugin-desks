@@ -122,6 +122,104 @@ class Desks(unittest.TestCase):
         return key
 
 
+class OffAndOn(Desks):
+    """The Build desk turned off, and mostly on again, while something of it still waits for aoe or GitHub."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        self.old = self.host.workers["build"]
+        self.old.aoe_dir = Path(self.tmp.name) / "aoe"
+        self.old.store.data["instructions"] = "- Ask."
+        self.run_(self.old, "item.put", title="First")
+        self.listed = [{"id": "S1", "title": "x", "status": "Running"}]
+
+    def run_(self, w, name, **p):
+        return w.provider_call(f"provider.build.{name}", p)
+
+    def during(self, method, then):
+        """`then`, once, while aoe is asked for `method`."""
+        call, left = self.host_call, [then]
+
+        def slow(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == method and left:
+                left.pop()()
+            return out
+        self.host.call = slow
+
+    def on_disk(self):
+        return json.loads((self.root / "build" / "desk.json").read_text())
+
+    def again(self):
+        self.set("build", False)
+        self.set("build", True)
+        return self.host.workers["build"]
+
+    def test_the_cards_and_answers_of_the_new_worker_and_the_late_result_of_the_old_are_all_kept(self):
+        def meanwhile():
+            new = self.again()
+            self.run_(new, "item.put", title="Second")
+            self.assertTrue(self.run_(new, "card.put", key="w2", body="Go?", buttons=["Yes", "No"])["ok"])
+            new.handle("answer", {"key": "w2", "card": 1, "button": "Yes", "origin": "dashboard"})
+            self.page("build")
+        self.during("sessions.list", meanwhile)
+        self.assertTrue(self.run_(self.old, "session.attach", key="w1", session="S1")["ok"])
+        self.assertEqual({it["title"]: it.get("session") for it in self.shown()["items"]}["First"], "S1")
+        for tick in (False, True):
+            if tick:
+                self.host.handle("__tick__", {})
+            got = self.on_disk()
+            self.assertEqual((got["items"]["w2"]["answer"]["button"], got["items"]["w1"]["session"], list(got["sessions"])), ("Yes", "S1", ["S1"]))
+
+    def test_an_answer_on_its_way_is_sent_once(self):
+        self.run_(self.old, "session.attach", key="w1", session="S1")
+        self.old.store.data["relays"].append({"session": "S1", "key": "w1", "card": 1, "text": "Yes."})
+        self.during("sessions.message.send", self.again)
+        for _ in range(2):
+            self.host.handle("__relay__", {"desk": "build"})
+        self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"].count("S1"), 1)
+
+    def test_a_store_changed_by_hand_meanwhile_counts_and_the_late_command_is_refused(self):
+        def meanwhile():
+            self.set("build", False)
+            data = self.on_disk()
+            data["items"]["w1"]["title"] = "By hand"
+            (self.root / "build" / "desk.json").write_text(json.dumps(data))
+            self.set("build", True)
+        self.during("sessions.list", meanwhile)
+        out = self.run_(self.old, "session.attach", key="w1", session="S1")
+        self.assertIn("run it again", out["error"])
+        self.assertEqual((self.on_disk()["items"]["w1"]["title"], self.on_disk()["sessions"]), ("By hand", {}))
+
+    def test_a_removed_desk_gets_no_folder_from_a_late_command(self):
+        def meanwhile():
+            self.set("build", False)
+            self.host.handle("desk.remove", {"desk": "build", "origin": "dashboard"})
+        self.during("sessions.list", meanwhile)
+        with mock.patch.object(self.host, "spawn"):
+            self.assertFalse(self.run_(self.old, "session.attach", key="w1", session="S1")["ok"])
+        self.assertFalse((self.root / "build" / "desk.json").exists())
+
+    def test_the_old_worker_begins_nothing_more(self):
+        ran, order = [], list(self.host.workers.values())
+        for w in order:
+            w.tick = lambda w=w: ran.append(w) or self.choose()  # the first one's tick lets both be turned off
+        self.host.handle("__tick__", {})
+        self.assertEqual(ran, order[:1])
+        self.old.store.data["orch"].update(session=None, blocked=None)
+        self.old.orch.creating, self.old.orch.nothing_to_watch, self.spawned[:] = False, lambda: None, []
+        self.old.orch.ensure()
+        self.assertEqual(self.spawned, [])
+
+    def test_a_program_that_outlived_aoe_writes_over_nothing(self):
+        self.restart()
+        self.run_(self.host.workers["build"], "item.put", title="By the next program")
+        self.old.t.closed.set()
+        self.old.save()
+        self.assertEqual([it["title"] for it in self.on_disk()["items"].values()], ["First", "By the next program"])
+
+
 class OnAndOff(Desks):
     def test_what_the_compile_line_left_is_cleared_at_start_and_other_waits_stay(self):
         self.host.start()
