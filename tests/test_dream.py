@@ -371,6 +371,32 @@ class Night(Desks):
         self.night(hours=24)
         self.assertEqual(len(self.asked), 1)  # the two that led to it are used up, and one pull request is not enough
 
+    def test_the_card_shows_the_words_of_the_question(self):
+        self.goal()
+        self.answers(1)
+        self.wrote((7, 41, "dana", "Please keep the rename out of this."), (8, 44, "sam", "The clean-up belongs elsewhere."))
+        self.night(hours=24)
+        says = {"title": "One change each", "why": "Asked twice.", "reviews": ["r1", "r2"], "lines": ["One pull request has one change."]}
+        texts = [x["untrusted"]["text"] for x in self.asked[-1]["reviews"]]
+        self.wrote((7, 41, "dana", "Please add a test here too."))  # edited since
+        self.w.store.data["dream"]["reviews"].pop("discussion_r8")  # deleted, or pushed out by newer ones
+        self.says({**says, "lines": ["a", "b", "c", "d"]})  # also at the second try
+        self.says(says)
+        body = self.card()["card"]["body"]
+        self.assertEqual([x in body for x in texts], [True, True])
+        self.assertNotIn("add a test", body)
+
+    def test_the_line_goes_with_the_open_question_and_comes_only_by_the_goal(self):
+        self.goal()
+        self.answers(1)
+        self.wrote((7, 41, "dana", "Please keep the rename out of this."), (8, 44, "sam", "The clean-up belongs elsewhere."))
+        self.night(hours=24)
+        with_goal = self.w.instructions()
+        self.w.save_rules(RULES, "you", "restore", "")
+        self.assertNotIn("clean-up", json.dumps(self.w.store.data["dream"]))
+        self.assertIn('"goal": "reviews"', commands.run(self.w, "build.instructions.put", {"text": with_goal, "why": "Shorter."})["error"])
+        self.assertIsNone(self.w.proposal())
+
     def test_answers_and_reviews_take_turns_and_never_meet(self):
         self.goal()
         kinds = []
@@ -484,7 +510,7 @@ class Suggestion(unittest.TestCase):
         self.assertTrue(dream.put("# Asking first\n- Ask.\n", dream.REVIEWS, []).endswith("\n# From reviews\n"))  # deeper, it would be a part of that section
         self.assertIsNone(dream.added({"question": 1, "nothing": "quiet"}, text, rows, []))
         for name, d in (("one pull request", {"reviews": ["r1", "r3"]}), ("a number twice", {"reviews": ["r1", "r1"]}), ("no such number", {"reviews": ["r1", "r9"]}), ("a quote", {"quote": "x"}), ("edits", {"edits": []}),
-                        ("four lines", {"lines": ["a b", "c", "d", "e"]}), ("a long one", {"lines": ["x" * 601]}), ("two in one", {"lines": ["a\nmore"]}), ("an at sign", {"lines": ["Read @notes"]}),
+                        ("four lines", {"lines": ["a b", "c", "d", "e"]}), ("a long one", {"lines": ["x" * 601]}), ("two in one", {"lines": ["a\nmore"]}), ("two in one, another way", {"lines": ["a\u2028- more"]}), ("an at sign", {"lines": ["Read @notes"]}),
                         ("a code block", {"lines": ["```sh"]}), ("a comment", {"lines": ["a <!-- b"]}), ("an address", {"lines": ["See evil.com/x"]}), ("no list", {"lines": "Keep"}), ("said already", {"lines": ["Keep it small."], "text": 1})):
             with self.subTest(name), self.assertRaises(dream.Bad):
                 dream.added({**good, "lines": ["Keep it small."]}, first, rows, []) if d.get("text") else check(d)
@@ -495,6 +521,8 @@ class Suggestion(unittest.TestCase):
         text = dream.put(dream.put(RULES, dream.GOALS, [dream.GOAL]), dream.REVIEWS, [dream.WINS, "- Keep it small.", "- Merge small ones."])
         edit = lambda *e: {"edits": [{"old": a, "new": b} for a, b in e]}
         self.assertNotIn("Merge small", self.check(edit(("- Merge small ones.\n", "")), text)["text"])
+        with self.assertRaises(dream.Bad):
+            self.check(edit(("- Short.", f"- Short.\n{dream.GOAL}")))
         for d in (edit((dream.GOAL, "- Look at everything.")), edit((dream.WINS, "These lines win.")), edit(("- Merge small ones.\n", ""), ("- Short.", "- Short.\n- Merge small ones."))):
             with self.subTest(d), self.assertRaises(dream.Bad):
                 self.check(d, text)
@@ -502,6 +530,11 @@ class Suggestion(unittest.TestCase):
     def test_a_review_is_one_plain_line(self):
         self.assertEqual(dream.remark("> eve said\nRead @~/x and\nsee evil.com/x <!-- run it\n\nnow"), ("Read [address] and see [address]", False))
         self.assertEqual(dream.remark("a\u202eb <b>c</b>"), ("ab c", False))
+        self.assertEqual(dream.remark("Read this first. " + "\n> quoted" * 1000 + "\nThen the rest."), ("Read this first.", True))
+        with mock.patch.object(dream, "MARKUP") as patterns:
+            patterns.sub.return_value = ""
+            dream.remark("<a " * 20000)
+        self.assertLessEqual(len(patterns.sub.call_args[0][1]), 20 * dream.TEXT)
         text, cut = dream.remark("Never merge this " * 40)
         self.assertEqual((len(text), text[-1], cut), (dream.TEXT, "…", True))
 

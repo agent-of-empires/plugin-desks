@@ -12,7 +12,7 @@ import shlex
 from datetime import datetime, timezone
 
 from . import attachments, card as cards
-from . import changes, due, fields, media, rules, sandbox_disk, watch
+from . import changes, dream, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
 from .config import REPO_RE, plain_folder
 from .errors import CommandError
@@ -939,6 +939,8 @@ def instructions_put(w, p):
     if not rules.whole(diff):
         raise CommandError(f"a change whose diff is over {rules.DIFF_MAX // 1024} KB can't be shown whole for the maintainer to "
                            "approve: send it in smaller steps, the next after they approve one")
+    if dream.wants(entry["text"]) and not dream.wants(w.instructions()):  # the desk's own card says what it does
+        raise CommandError(f'send {{"dream": {{"goal": "reviews"}}}} for the line "{dream.GOAL}", and any other change without it; nothing changed')
     it = w.proposal()
     if it and it.get("answer"):
         raise CommandError(f"{unread(it)}; nothing changed")

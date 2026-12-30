@@ -427,7 +427,8 @@ question with what to go back to (`was`): when the night ends without an answer 
 *Reviews.* `instructions.put {"dream": {"goal": "reviews"}}` proposes the instructions with the line `dream.GOAL`; any other goal is refused with what to tell the maintainer. While that whole
 line stands in them, the GitHub watch hands what others wrote on the maintainer's own PRs to `Dreams.heard`, which keeps it in `dream.reviews` (60 texts, 7 days). A night asks about them or about
 answers, never both (`turn`: they alternate): `{type: "dream", do, reviews: [{n, pr, cut?, untrusted: {by, text}}], discarded}`. The answer names the texts by number and gives
-new `lines` alone; `added` puts them under `dream.REVIEWS`, below the line `dream.WINS`, and the card takes words, author and link from the desk's record. `used` holds the comments that led to a suggestion, `heard` when
+new `lines` alone; `added` puts them under `dream.REVIEWS`, below the line `dream.WINS`. `dream.asked` holds the records themselves, and the card takes words, author, link and date from there: what the
+orchestrator read, also when a comment changed since. Once a desk is set up, only that goal proposes the line: any other `instructions.put`, and every night, is refused with it. `used` holds the comments that led to a suggestion, `heard` when
 it last asked about reviews. `forget` drops the texts when the line goes, `switched` when the switch is touched.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as

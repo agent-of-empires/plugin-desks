@@ -275,6 +275,8 @@ def checked(d, text, said, discarded, prune=False):
         raise Bad("it does not make the instructions shorter")
     if kept(new) != kept(text):
         raise Bad("it touches a section on asking first or on dream mode, a heading, a code block or a comment")
+    if wants(new) != wants(text):
+        raise Bad("whether dream mode looks at reviews is not for it to change")
     if all(a != b for a, b in zip(parted(text), parted(new))):
         raise Bad(f"it changes the section {REVIEWS} and another one: one of them at a time")
     clean(text, new, (title, why, *plus), discarded)
@@ -303,14 +305,17 @@ def clean(text, new, words, discarded):
 # what reviewers wrote -----------------------------------------------------------------------------
 def remark(body):
     """(what a reviewer wrote, on one line, whether it is cut): without quoted lines, markup, addresses, keys, what does not show and any at sign."""
-    text = MARKUP.sub(" ", re.sub(r"<!--.*?(?:-->|\Z)", " ", str(body or ""), flags=re.S))
+    whole = str(body or "")
+    body = whole[:20 * TEXT]  # before the patterns: they take long on a very long one
+    text = MARKUP.sub(" ", re.sub(r"<!--.*?(?:-->|\Z)", " ", body, flags=re.S))
     text = " ".join(" ".join(x for x in text.splitlines() if not x.lstrip().startswith(">")).split())
-    text = clip(seen(text).replace("@", ""), 100 * TEXT)
-    return clip(text, TEXT), len(text) > TEXT
+    text = clip(seen(text).replace("@", ""), 20 * TEXT)
+    return clip(text, TEXT), len(text) > TEXT or len(whole) > len(body)
 
 
 def added(d, text, rows, discarded):
-    """The suggestion of a review night, None when there is none: {title, why, reviews, text}. `rows`: what each number of the question stands for."""
+    """The suggestion of a review night, None when there is none: {title, why, reviews, text}. `rows`: each number of the question with its record as it was
+    then, so that the card shows the words the orchestrator read, also when a comment changed since."""
     if "lines" not in d:
         return None
     if set(d) - {"question", "title", "why", "reviews", "lines"}:
@@ -321,7 +326,7 @@ def added(d, text, rows, discarded):
     lines, numbers = [re.sub(r"^[-*+]\s+", "", x.strip()) for x in d["lines"]], list(dict.fromkeys(d["reviews"]))
     if not (title and why and len(title) <= 140 and len(why) <= 600):
         raise Slip("no title or why, or a long one")
-    if not 1 <= len(lines) <= GAIN or not all(lines) or any("\n" in x or "\r" in x for x in lines) or sum(map(len, lines)) > GAINED:
+    if not 1 <= len(lines) <= GAIN or not all(lines) or any(len(x.splitlines()) > 1 for x in lines) or sum(map(len, lines)) > GAINED:
         raise Slip(f"1 to {GAIN} lines, together at most {GAINED} characters")
     if len(numbers) > 4 or any(x not in rows for x in numbers):
         raise Slip('"reviews" has 2 to 4 numbers of the question, such as "r1"')
@@ -475,7 +480,7 @@ class Dreams:
         said = {} if prune or others else said  # to shorten it takes the instructions alone
         d["asked"] = {"text": stamp(w.instructions()), "said": said, "prune": prune, "was": {k: d.get(k) for k in ("since", "count")}}
         if others:
-            d["asked"].update(reviews={f"r{i}": k for i, k in enumerate(self.remarks(w, now), 1)}, was={k: d.get(k) for k in ("since", "count", "heard", "turn")})
+            d["asked"].update(reviews={f"r{i}": dict(x) for i, x in enumerate(self.remarks(w, now), 1)}, was={k: d.get(k) for k in ("since", "count", "heard", "turn")})
             d.update(heard=iso(now), turn="reviews")
         elif not prune:  # the next one starts here; the shortening one sees no answers, and the answers wait while it is about reviews
             d.update(since=iso(now), turn="answers")
@@ -507,7 +512,7 @@ class Dreams:
 
     @staticmethod
     def remarks(w, now):
-        """The texts a night about reviews can be asked about, the newest first: none unless one is new, and two pull requests have one that led to
+        """The records a night about reviews can be asked about, the newest first: none unless one is new, and two pull requests have one that led to
         no suggestion yet. Long instructions may only get shorter, so there is none then either."""
         d, text = w.store.data["dream"], w.instructions()
         if not wants(text) or len(text.splitlines()) > LONG:
@@ -520,7 +525,7 @@ class Dreams:
             each[x["pr"]] += 1
             room -= size
             out[k] = x
-        return list(out) if len(each) > 1 and any(x["noted"] > (d.get("heard") or "") for x in out.values()) else []
+        return list(out.values()) if len(each) > 1 and any(x["noted"] > (d.get("heard") or "") for x in out.values()) else []
 
     def goal(self, w, name):
         """The maintainer wants dream mode to look at something else too: the desk writes that line itself, on a card for them."""
@@ -539,12 +544,14 @@ class Dreams:
         w.propose_rules(new, f"{WANTED}\n\n{OFF}" if off else WANTED)
         return "the maintainer has a card for it now; it starts when they approve"
 
-    @staticmethod
-    def forget(w):
+    def forget(self, w):
         """The instructions changed: a desk that looks at no reviews keeps none of their texts."""
+        d = w.store.data["dream"]
         if not wants(w.instructions()):
+            if (d.get("asked") or {}).get("reviews"):  # the open question holds texts too
+                self.shut(w, over=True)
             for k in ("reviews", "heard", "turn"):
-                w.store.data["dream"].pop(k, None)
+                d.pop(k, None)
 
     def shut(self, w, now=None, over=False):
         """Whether no question is open. One that nobody answered this night is taken back, and the same day waits for the next."""
@@ -574,7 +581,7 @@ class Dreams:
             ask = REVIEWED.replace("{gain}", str(GAIN)).replace("{n}", str(d["n"])).replace("{end}", end)
             return [{"type": "dream", "do": fill(ask, w.cfg, w.desk), "discarded": discarded,
                      "reviews": [{"n": n, "pr": x["pr"], **({"cut": True} if x["cut"] else {}), "untrusted": {"by": x["by"], "text": x["text"]}}
-                                 for n, k in a["reviews"].items() if (x := (d.get("reviews") or {}).get(k))]}]
+                                 for n, x in a["reviews"].items()]}]
         only = SHORTER if a["prune"] else TIGHT if len(text.splitlines()) > LONG else ""
         ask = ASK.replace("{only}", only).replace("{lines}", str(PRUNED if a["prune"] else LINES)).replace("{n}", str(d["n"])).replace("{end}", end)
         return [{"type": "dream", "do": fill(ask, w.cfg, w.desk), "discarded": discarded,
@@ -593,8 +600,8 @@ class Dreams:
             self.shut(w, over=True)
             return "the instructions changed meanwhile: nothing more to do tonight"
         try:
-            no, rows = [x["diff"] for x in d.get("no") or []], {n: x for n, k in (a.get("reviews") or {}).items() if (x := (d.get("reviews") or {}).get(k))}
-            s = added(p, text, rows, no) if a.get("reviews") else checked(p, text, a["said"], no, a["prune"])
+            no = [x["diff"] for x in d.get("no") or []]
+            s = added(p, text, a["reviews"], no) if a.get("reviews") else checked(p, text, a["said"], no, a["prune"])
         except Slip as e:
             log(f"dream: a slip: {e}")
             if a.get("slip"):  # as when nobody answered
