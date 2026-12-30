@@ -390,8 +390,8 @@ params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of y
 
 ## Configuring the orchestrator
 
-The plugin has three settings, all optional, under the *Orchestrator session* labels on its settings page in aoe. They
-shape every desk's orchestrator session; blank keeps the default.
+The plugin has four settings on its settings page in aoe. *Dream mode* has [a section of its own](#dream-mode). The three under the
+*Orchestrator session* labels are optional and shape every desk's orchestrator session; blank keeps the default.
 
 | Setting | Blank means |
 |---|---|
@@ -421,6 +421,36 @@ saved agent or model that is not in the list stays chosen and is marked. A desk 
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
 model change leaves a desk that overrides it alone. Running work sessions are untouched.
+
+## Dream mode
+
+At night, between 4:00 and 7:00, each desk's orchestrator looks back at the answers you gave and may suggest **one change** to the desk's
+instructions. It waits as a card, *Change to the desk instructions*, that says what happened, quotes what you wrote or chose and shows
+what changes. Approve or discard it; nothing changes without your yes, and the History lists it as *From dream mode*. The card sends no
+notification of its own. Most nights bring no suggestion, and that is fine. The desk and its sessions work on through the night as before.
+
+- **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. What you answer
+  from the update on counts, so the first look back comes in the first night with enough of it. The first card says what dream mode is.
+- **Every agent.** The question goes to the desk's own orchestrator, whatever agent it runs on, a custom one and a start command of your own
+  too. It comes with a message the orchestrator gets anyway, at least every two hours, as the last thing on its list. It starts no
+  session and wakes nobody.
+- **What it costs.** About one more turn of the orchestrator a night. The question has up to about 4,000 tokens, mostly your own words.
+  The answer comes on top, and the orchestrator reads its conversation once more, as at every step it takes. Question and answer
+  then stay in the conversation until the agent shortens it.
+- **Nothing is asked** when you wrote nothing and chose nothing twice. Nor for a desk with fewer than five answered cards since the last
+  time (at most a week back), that you have not answered for two days, that is paused or not set up, that has a change to its instructions still open, whose
+  orchestrator is held up by a usage limit or an error, whose instructions have no heading with the word *ask*, or while the disk is
+  low. A computer that sleeps from 4:00 to 7:00 waits for the next night, and so does a question the orchestrator left unanswered.
+- **What it uses.** What you wrote and what you chose on two cards, with the cards' titles, at most 12 KB, with what looks like a key left out.
+  The orchestrator knows its instructions already.
+- **Small changes.** At most ten lines added and ten removed. Sections on asking first, headings and fenced code stay as they
+  are. The same choice on two cards can only add a line; to change or remove one, the orchestrator has to quote what you wrote, and the card
+  says how many lines go. When only buttons speak for a new line, the card says that too. Every seventh time it may only shorten the instructions (by up to 40 lines), without the day's
+  cards and without a quote. Above 200 lines, every change has to make them shorter.
+- **The orchestrator judges its own work.** So the desk checks every suggestion itself: your words have to be yours, and the change small.
+- **What it can't judge** is what a line means. A new line may loosen a rule somewhere else: that is what your Approve is for.
+- **Five suggestions in a row without a yes,** over at least two weeks, and it stops suggesting for that desk and asks whether to stay on.
+  Discarded ones count, and those left unanswered. Nights without a suggestion do not.
 
 ## The desk instructions
 

@@ -173,11 +173,13 @@ class Manifest(unittest.TestCase):
         # the maintainer is gh's login and the desk instructions are edited on the page; the worker reads every setting
         from desk_core.config import ORCH_SETTINGS
         decl = {s["key"]: s for s in M["settings"]}
+        dream = decl.pop("dream")
+        self.assertEqual((dream["type"], dream["default"]), ("bool", True))
         self.assertEqual(sorted(decl), sorted(ORCH_SETTINGS))
         keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
                 "multiline", "option_source", "depends_on", "fields", "item_id_key", "min_items",
                 "max_items", "per_project"}
-        for s in M["settings"]:
+        for s in decl.values():
             self.assertLessEqual(set(s), keys, s["key"])  # the documented keys only (plugin-api.md)
             self.assertTrue(s["label"].startswith("Orchestrator session: "))
             self.assertNotIn("default", s)
