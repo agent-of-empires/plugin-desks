@@ -90,6 +90,8 @@ that desk alone stops, and its page says what is wrong with which file.
 **Going back** to a version of the plugin without desks of your own: turn those desks off first. That version refuses their
 commands, while their orchestrators would run on. Their data stays.
 
+**Working hours.** A desk can carry an optional schedule of weekdays and a start and end time (in the machine's timezone). Outside that window the desk is paused by schedule and behaves like a paused desk, reusing the same catch-up refresh when the window opens. A manual pause overrides the schedule; resuming during an off window holds the desk running through that window (`Running until ...`). Set it from the desk's page (*Working hours* row: *Turn on* for Monday-Friday 09:00-17:00, then the weekday checkboxes and start/end time inputs, *Turn off* to disable) or from the terminal view under *This desk*. While schedule-paused, both *Resume* and *Pause* are offered, so the desk can be kept stopped past the next window.
+
 **Removing a desk** (*⋯* on its row under **Manage desks**) asks first. Its orchestrator session is archived, and its folder moves whole to
 `removed/` in the plugin's data folder. Open cards wait with it. Work sessions that still run are left running, and no desk
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,
@@ -355,11 +357,11 @@ changes; then read the new card, choose again, and find your earlier words under
 |---|---|
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
-| `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
+| `session.message` | One-line messages typed into each orchestrator's terminal and into a session's: your answers, and the PR notices for a session named on an item (`sessions.message.send`). |
 | `session.integration` | The rule by which a *Desks* session reads Waiting. |
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `acp.capabilities.read`, `acp.capabilities.probe` | The models to choose from for a desk's orchestrator, and in the setup's questions. The probe starts the agent once with no prompt, to ask it for its models: while that list is open or when the setup asks for it, once an hour at most, and again after 3 minutes when it named none or could not be asked. The count starts anew with the plugin. |
-| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
+| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, or a pane before a PR notice, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come), `uploads/` and `drafts.json` (what is attached or typed on the page and not sent), `removed/` and, in each orchestrator's folder, `attachments/` (the files you sent), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -382,7 +384,7 @@ Each desk has the same 14:
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.choices` | What a session can start with: aoe's profiles and the agents installed here; with `agent`, that agent's models. The setup's questions offer these. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
-| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
+| `build.item.put` | Make or change an item: title, links, its PRs, the session that hears of its PR, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
@@ -395,8 +397,8 @@ params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of y
 
 ## Configuring the orchestrator
 
-The plugin has three settings, all optional, under the *Orchestrator session* labels on its settings page in aoe. They
-shape every desk's orchestrator session; blank keeps the default.
+The plugin has four settings on its settings page in aoe. *Dream mode* has [a section of its own](#dream-mode). The three under the
+*Orchestrator session* labels are optional and shape every desk's orchestrator session; blank keeps the default.
 
 | Setting | Blank means |
 |---|---|
@@ -426,6 +428,36 @@ saved agent or model that is not in the list stays chosen and is marked. A desk 
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
 model change leaves a desk that overrides it alone. Running work sessions are untouched.
+
+## Dream mode
+
+At night, between 4:00 and 7:00, each desk's orchestrator looks back at the answers you gave and may suggest **one change** to the desk's
+instructions. It waits as a card, *Change to the desk instructions*, that says what happened, quotes what you wrote or chose and shows
+what changes. Approve or discard it; nothing changes without your yes, and the History lists it as *From dream mode*. The card sends no
+notification of its own. Most nights bring no suggestion, and that is fine. The desk and its sessions work on through the night as before.
+
+- **On by default.** *Dream mode* on the plugin's settings page in aoe switches it off for every desk. What you answer
+  from the update on counts, so the first look back comes in the first night with enough of it. The first card says what dream mode is.
+- **Every agent.** The question goes to the desk's own orchestrator, whatever agent it runs on, a custom one and a start command of your own
+  too. It comes with a message the orchestrator gets anyway, at least every two hours, as the last thing on its list. It starts no
+  session and wakes nobody.
+- **What it costs.** About one more turn of the orchestrator a night. The question has up to about 4,000 tokens, mostly your own words.
+  The answer comes on top, and the orchestrator reads its conversation once more, as at every step it takes. Question and answer
+  then stay in the conversation until the agent shortens it.
+- **Nothing is asked** when you wrote nothing and chose nothing twice. Nor for a desk with fewer than five answered cards since the last
+  time (at most a week back), that you have not answered for two days, that is paused or not set up, that has a change to its instructions still open, whose
+  orchestrator is held up by a usage limit or an error, whose instructions have no heading with the word *ask*, or while the disk is
+  low. A computer that sleeps from 4:00 to 7:00 waits for the next night, and so does a question the orchestrator left unanswered.
+- **What it uses.** What you wrote and what you chose on two cards, with the cards' titles, at most 12 KB, with what looks like a key left out.
+  The orchestrator knows its instructions already.
+- **Small changes.** At most ten lines added and ten removed. Sections on asking first, headings and fenced code stay as they
+  are. The same choice on two cards can only add a line; to change or remove one, the orchestrator has to quote what you wrote, and the card
+  says how many lines go. When only buttons speak for a new line, the card says that too. Every seventh time it may only shorten the instructions (by up to 40 lines), without the day's
+  cards and without a quote. Above 200 lines, every change has to make them shorter.
+- **The orchestrator judges its own work.** So the desk checks every suggestion itself: your words have to be yours, and the change small.
+- **What it can't judge** is what a line means. A new line may loosen a rule somewhere else: that is what your Approve is for.
+- **Five suggestions in a row without a yes,** over at least two weeks, and it stops suggesting for that desk and asks whether to stay on.
+  Discarded ones count, and those left unanswered. Nights without a suggestion do not.
 
 ## The desk instructions
 
@@ -526,10 +558,16 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
-  wakes it at once. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
-  line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
-  branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points
-  are all answered but who was not asked to look again. The orchestrator is told of your open PRs that no item names.
+  wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
+  it on the item. On the item's own open PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
+  a short notice with the link (never the comment's text) for a change request, a commented review or a review comment
+  from a bot or someone with a role in the repository (owner, member or collaborator), a comment from a person with such
+  a role, failed CI or a conflict. It sends nothing on a parked item, or to a session that is Stopped, in Error, snoozed,
+  at a prompt or stalled on a quota or API error. A failed CI run it sent does not wake the orchestrator. The card's header says in two lines at most
+  what its PRs need now, and by whom. A tap shows the rest, a line for each PR: state, CI, approvals, what keeps it from
+  merging, and the reviews. CI means the latest run of each check the branch rules require. On your own PRs this counts
+  what reviewers said that nobody answered, and names a reviewer whose points are all answered but who was not asked to
+  look again. The orchestrator is told of your open PRs that no item names.
 
 ## Trust
 

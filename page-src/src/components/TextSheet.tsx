@@ -12,7 +12,7 @@ import { useKeepLayout } from "../usePhone";
 import { useUnsent } from "../useUnsent";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
-const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"])';
+const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="time"])';
 
 /** What a field asks for: its question's words, or its own name. */
 const asks = (el: Field) => el.dataset.ask || el.ariaLabel || el.closest("label")?.firstChild?.textContent || "";

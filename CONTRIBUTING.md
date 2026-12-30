@@ -4,6 +4,8 @@ Unit tests and the page harness are in the guide's [Development](docs/guide.md#d
 the orchestrator's brief and the end to end rig. [AGENTS.md](AGENTS.md) has the rule for a change you can see: it
 covers the page and the terminal view, and its PR description has a screenshot or short video of each.
 
+Optional: run `pre-commit install` to enable the repository's file and commit-message hooks.
+
 ## Changing the orchestrator's brief
 
 A running orchestrator is not sent its brief again after a plugin update; it gets the entries of
