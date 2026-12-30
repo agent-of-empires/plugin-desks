@@ -116,9 +116,16 @@ class Places(Designs):
     def test_a_desk_has_the_order_of_its_page(self):
         self.w.store.data["orch"]["session"] = "S"
         self.assertEqual(self.texts("build", "desk", "This desk"), [
-            "Orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]", "Instructions"])
+            "Orchestrator", "[ Pause ]", "[ Working hours on ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]", "Instructions"])
         self.assertEqual([s["title"] for s in self.view("build", "desk")["sections"] if "title" in s][-3:], ["This desk", "Agent", "Model"])
         self.assertEqual(self.texts("build", "desk")[-2:], ["[ Turn off ]", "[ Remove the desk ]"])
+
+    def test_working_hours_edit_shows_weekday_names_and_accepts_them(self):
+        self.assertEqual(self.press("build", "desk", "Working hours on"), "ok")
+        row = next(r for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Working hours edit"))
+        self.assertEqual(row["open"]["defaults"]["days"], "Mon,Tue,Wed,Thu,Fri")
+        self.assertEqual(self.press("build", "desk", "Working hours edit", days="Tue,Thu", start="08:00", end="18:00"), "ok")
+        self.assertEqual(self.w.store.data["schedule"], {"days": [1, 3], "start": "08:00", "end": "18:00"})
 
     def test_a_desk_has_no_limit_and_no_view_of_its_own(self):
         methods = {r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r} - {None}
