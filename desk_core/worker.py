@@ -418,7 +418,9 @@ class Worker:
             if "finalLost" in out:
                 about.append("Post nothing from this card: the desk could not save its final texts.")
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
-        self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
+        rec = self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
+        # for an orchestrator that no longer has this reply: state {key} shows the record
+        rec.update({k: out[k] for k in ("final", "finalLost") if k in out})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
         add_feed(it, {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
@@ -467,12 +469,18 @@ class Worker:
             self.relay()
 
     def relay(self):
-        """Each waiting answer into its card's session. One that does not arrive is an event, unless its
-        item ended meanwhile; one a restart or a failed save left waiting goes at the next tick."""
+        """Each waiting answer into its card's session, and each PR notice into the session named for
+        it (watch.notice). An answer that does not arrive is an event, unless its item ended
+        meanwhile; a notice's news goes to the orchestrator either way, marked "sentTo" when it arrived.
+        One a restart or a failed save left waiting goes at the next tick."""
         waiting = self.store.data["relays"]
         while waiting:
             self.save()  # the answer is read for good before its session hears of it
             r = waiting[0]
+            if "news" in r:
+                self.relay_news(r)
+                waiting.pop(0)
+                continue
             try:
                 self.tell(r["session"], r["text"], f"card-{r['card']}")
             except Exception as e:  # whatever went wrong, the orchestrator can still tell it
@@ -482,6 +490,50 @@ class Worker:
                     self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
                                 "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
             waiting.pop(0)
+
+    def relay_news(self, r):
+        row = self.session_row(r["session"])  # before the checks, as the pane read: both give up the lock
+        refused = self.pane_refuses(r["session"], row)
+        it = self.store.items.get(r["key"])
+        if not it:
+            return
+        repo, n, new = r["news"]
+        sent, failed = r["session"], False
+        if (it.get("state") in ENDED or watch.owner(self, it, repo, n, watch.watch_of(it, repo, n)) != sent
+                or not self.awake(sent, row) or refused):
+            sent = None
+        else:
+            try:
+                self.send_line(sent, r["text"])
+            except Exception as e:  # whatever went wrong, the orchestrator gets the news and is woken
+                log(f"{r['key']}: {sent} did not hear of its PR: {clip(e, 300)}")
+                sent, failed = None, True
+        watch.tell_orchestrator(self, it, repo, n, new, sent=sent, failed=failed)
+
+    def awake(self, sid, row):
+        """Whether a line of the desk's own may go to the session: aoe starts a stopped one again when it
+        gets a message, a snoozed one too, one that is Waiting shows a prompt that the line would answer, and one
+        stalled on a quota or API error can't act on it.
+        `row`: aoe's listing of it now; neither it nor the last status seen may say so."""
+        row, rec = row or {}, self.store.data["sessions"].get(sid) or {}
+        return (bool(row.get("status")) and not any(row.get(f) for f in ("archived", "trashed", "snoozed"))
+                and not rec.get("stall") and not {row.get("status"), rec.get("lastStatus")} & {"Stopped", "Error", "Waiting"})
+
+    def pane_refuses(self, sid, row):
+        """aoe's status is up to a poll old: unless it says Idle, a terminal session's pane is read afresh."""
+        if (row or {}).get("status") == "Idle":
+            return False
+        prof = self.profile_of(sid)
+        return not self.is_acp(sid, prof) and self.pane_status(sid, prof) in (None, "waiting", "error", "stopped")
+
+    def pane_status(self, sid, prof):
+        """What the pane shows now; None when aoe can't say, and then nothing is typed unseen."""
+        code, out, err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid, "--json"], timeout=20)
+        try:
+            return json.loads(out)["status"]
+        except (ValueError, KeyError, TypeError):
+            log(f"{sid}: its pane can't be read, so nothing is typed while it runs ({clip(err or out, 200)})")
+            return None
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""
@@ -511,7 +563,12 @@ class Worker:
         except OSError as e:
             raise CommandError(f"could not write the answer file: {e}") from None
         inside = f"/aoe/artifacts/answers/{path.name}" if s.get("sandbox") else str(path)
-        message = f"The maintainer answered: read {inside} and go on as it says."
+        self.send_line(sid, f"The maintainer answered: read {inside} and go on as it says.")
+
+    def send_line(self, sid, message):
+        """One line typed into a tracked session; CommandError when it does not reach it."""
+        if sid not in self.store.data["sessions"]:
+            raise CommandError("not a session the desk tracks")
         profile = self.profile_of(sid)
         if self.foreign(profile):  # the host reaches its own profile's sessions; aoe send any
             code, _out, err = self.run_aoe(["-p", profile, "send", sid, message])
@@ -1620,20 +1677,13 @@ class Worker:
         return code != 0 or not out.strip() or bool(stall.scan(out)) or stall.signed_out(out)
 
     def orch_prompted(self):
-        """Whether the orchestrator's pane shows a prompt or an error now, read afresh: aoe's status is up
-        to a poll old. True too when aoe can't say, so that nothing is typed unseen. An ACP orchestrator has no
-        pane: it is typed into while it runs (sessions.message.send sends, steers or queues). Only a Running status asks this
-        (Orchestrator.nudge); a Waiting or Error status already holds the send back there, so it needs no pane read."""
+        """Whether the orchestrator's pane shows a prompt or an error now, or can't be read. An ACP one has
+        no pane: it is typed into while it runs (sessions.message.send sends, steers or queues). Only a Running
+        status asks this (Orchestrator.nudge); a Waiting or Error status already holds the send back there, so
+        it needs no pane read."""
         if self.orch_view() == "acp":
             return False
-        prof = self.cfg.get("profile")
-        code, out, err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture",
-                                       self.store.data["orch"]["session"], "--json"], timeout=20)
-        try:
-            return json.loads(out)["status"] in ("waiting", "error")
-        except (ValueError, KeyError, TypeError):
-            log(f"orchestrator: its pane can't be read, so nothing is typed while it runs ({clip(err or out, 200)})")
-            return True
+        return self.pane_status(self.store.data["orch"]["session"], self.cfg.get("profile")) in (None, "waiting", "error")
 
     def is_acp(self, sid, prof):
         """Whether a work session is a structured (ACP) one. Neither sessions.list nor aoe session show names the
@@ -1939,6 +1989,7 @@ class Worker:
             state = r.get("state") or "live"
             row = {"id": r["id"], "title": r.get("title") or "", "tool": r.get("tool") or "", "profile": profile,
                    "trashed": state == "trashed", "archived": state == "archived",
+                   "snoozed": bool(r.get("snoozed_until")),  # aoe fills it only while the snooze lasts
                    **({"worktree": r["worktree"]} if isinstance(r.get("worktree"), dict) else {})}
             if r["id"] in tracked and state == "live":
                 code, shown, _ = self.run_aoe(["-p", profile, "session", "show", r["id"], "--json"])

@@ -176,11 +176,26 @@ explains it).
 The first read of a PR only records where it stands
 (`item.watch`). News is what has an id past the last one seen, so reading more of the conversation
 (for "you posted since") never makes an old comment new. A watch from before `shape` 2 is read
-afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes one `github` event `{key, repo, pr, session?, new:
-[{what: pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
-path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
-login are left out: the sessions post as them. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
-An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure and a
+afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes a
+`github` event (what a named session gets is one of its own, below) `{key, repo, pr, session?, sentTo?, new: [{what:
+pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed |
+reopened, by?, state?, id?, path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the
+maintainer's own login are left out: the sessions post as them.
+
+`pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
+
+**Notices to a session.** `item.put` `news` names one of the item's sessions that hears of its PR itself (`""` takes it
+off); with none named nothing is sent. It is the orchestrator's choice, from the desk instructions. On the maintainer's own
+open PR that is the item's own (not one of `otherPrs`), the named session then gets a change request, a commented review or
+a review comment (from a bot or someone whose `author_association` is owner, member or collaborator), such a person's
+comment, failed CI and a conflict: one typed line in the desk's words with the PR's link and no text from GitHub. The
+orchestrator gets the same entries as a `github` event with `sentTo`, with a later message (a change request still wakes
+it). Nothing is sent on a parked item, to a session that is Stopped, Error or snoozed (aoe would start it again), or to
+one at a prompt (the line would answer it; a terminal session not listed as Idle has its pane read first) or stalled
+on a quota or API error: the event goes as below,
+without `sentTo`. So does one whose line the session does not take, and it wakes the orchestrator.
+
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
@@ -304,8 +319,9 @@ answer only. The desk instructions decide who posts, pushes, or merges.
 **Final drafts file.** Reading the answer to a card with drafts writes `final/<key>-<card>.json` in the desk's data folder:
 `{desk, key, card, at, button?, answers?, text?, head?, outdated?, rewritten?, replies}`, `replies` as the maintainer left
 them (edits applied, skipped ones out). The answer's `final` is its path (`finalLost` when it could not be written), and
-whoever posts takes the texts from it only. It goes with its item. A card is `rewritten` while its session's drafts no
-longer read as the card's copy; it can still be answered, and the file has the card's copy.
+whoever posts takes the texts from it only. The card's record keeps `final` or `finalLost`, so `<prefix>.state {key}`
+still returns it. The file goes with its item. A card is `rewritten` while its session's drafts no longer read as the
+card's copy; it can still be answered, and the file has the card's copy.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in

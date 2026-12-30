@@ -350,11 +350,11 @@ changes; then read the new card, choose again, and find your earlier words under
 |---|---|
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
-| `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
+| `session.message` | One-line messages typed into each orchestrator's terminal and into a session's: your answers, and the PR notices for a session named on an item (`sessions.message.send`). |
 | `session.integration` | The rule by which a *Desks* session reads Waiting. |
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `acp.capabilities.read`, `acp.capabilities.probe` | The models to choose from for a desk's orchestrator, and in the setup's questions. The probe starts the agent once with no prompt, to ask it for its models: while that list is open or when the setup asks for it, once an hour at most, and again after 3 minutes when it named none or could not be asked. The count starts anew with the plugin. |
-| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
+| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, or a pane before a PR notice, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come), `uploads/` and `drafts.json` (what is attached or typed on the page and not sent), `removed/` and, in each orchestrator's folder, `attachments/` (the files you sent), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -377,7 +377,7 @@ Each desk has the same 14:
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.choices` | What a session can start with: aoe's profiles and the agents installed here; with `agent`, that agent's models. The setup's questions offer these. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
-| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
+| `build.item.put` | Make or change an item: title, links, its PRs, the session that hears of its PR, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
@@ -521,10 +521,16 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
-  wakes it at once. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
-  line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
-  branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points
-  are all answered but who was not asked to look again. The orchestrator is told of your open PRs that no item names.
+  wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
+  it on the item. On the item's own open PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
+  a short notice with the link (never the comment's text) for a change request, a commented review or a review comment
+  from a bot or someone with a role in the repository (owner, member or collaborator), a comment from a person with such
+  a role, failed CI or a conflict. It sends nothing on a parked item, or to a session that is Stopped, in Error, snoozed,
+  at a prompt or stalled on a quota or API error. A failed CI run it sent does not wake the orchestrator. The card's header says in two lines at most
+  what its PRs need now, and by whom. A tap shows the rest, a line for each PR: state, CI, approvals, what keeps it from
+  merging, and the reviews. CI means the latest run of each check the branch rules require. On your own PRs this counts
+  what reviewers said that nobody answered, and names a reviewer whose points are all answered but who was not asked to
+  look again. The orchestrator is told of your open PRs that no item names.
 
 ## Trust
 
