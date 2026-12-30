@@ -324,6 +324,6 @@ type = "bool"
 [[settings]]
 key = "dream"
 label = "Dream mode"
-description = "At night, Claude looks back at the day's answers of each desk and may suggest one change to its instructions. It waits on a card; nothing changes without your yes. Your sessions work on as before. It costs about 20,000 to 30,000 tokens a night for each desk, and nothing for a desk with little going on. For now it works only for desks whose orchestrator runs on Claude: it is the one agent we found that can be kept from running commands."
+description = "At night, between 4:00 and 7:00, each desk's orchestrator looks back at the day's answers and may suggest one change to its instructions. The suggestion waits on a card; nothing changes without your yes. Your computer has to be awake at that time. It works with every agent. The question has up to about 4,000 tokens; its answer and one more reading of the conversation come on top. When you wrote nothing and chose nothing twice, nothing is asked."
 type = "bool"
 default = true

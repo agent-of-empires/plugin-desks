@@ -35,7 +35,7 @@ COMMANDS = {
     "session.plan": of("key role repo project branch base title brief tool slug", flag="sandbox"),
     "session.attach": {**of("key session role profile tool brief", flag="sandbox"), **ITEM},
     "session.forget": of("key session"),
-    "instructions.put": of("text why"),
+    "instructions.put": {**of("text why"), "dream": "object"},
 }
 # inside a card.put and an item's context
 QUESTION = of("header question text rec", list_="options", flag="multi")

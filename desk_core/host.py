@@ -549,13 +549,12 @@ class Host:
         else:
             self.handle(method, {})
 
-    def spawn(self, argv, done, worker=None, text=None, cwd=None):
-        """Run the aoe CLI, or Claude with `text` to read, beside the jobs; done(code, out, err) is a job of its own, for the
-        desk's worker when one asked."""
+    def spawn(self, argv, done, worker=None):
+        """Run the aoe CLI beside the jobs; done(code, out, err) is a job of its own, for the desk's worker when
+        one asked."""
         def go():
             try:
-                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, cwd=cwd,
-                                   **({"stdin": subprocess.DEVNULL} if text is None else {"input": text}))
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
                 res = (r.returncode, r.stdout, r.stderr)
             except (OSError, subprocess.TimeoutExpired) as e:
                 res = (-1, "", str(e))

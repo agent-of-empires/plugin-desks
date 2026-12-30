@@ -1,4 +1,4 @@
-// One quiet line over the page before dream mode asks Claude for the first time: what that is, what it costs and where the switch
+// One quiet line over the page before dream mode asks for the first time: what that is, what it costs and where the switch
 // is. The worker has the words (dream.py) and says when.
 import { Moon } from "lucide-react";
 import type { Desk } from "../useDesk";
