@@ -238,6 +238,18 @@ class Screen(unittest.TestCase):
         self.app.press("back")
         self.assertFalse(self.app.help_open)
 
+    def test_help_wraps_and_scrolls_to_show_every_instruction_at_a_narrow_width(self):
+        self.app.typed(keys("?")[0])
+        seen = []
+        for _ in range(20):
+            seen.append("\n".join(self.draw(32, 12)))
+            if not self.app.help_pane.more():
+                break
+            self.app.press("pgdn")
+        text = " ".join(" ".join(seen).split())
+        self.assertIn("refused while your words are unsent", text)
+        self.assertNotIn("refused while …", text)
+
     def test_every_size_is_filled_and_never_passed(self):
         for reading in (False, True):
             for cols, rows in ((32, 22), (41, 21), (80, 24), (160, 50), (10, 4), (3, 1)):

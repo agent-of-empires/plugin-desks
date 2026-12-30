@@ -297,7 +297,7 @@ class App:
         def build(height):
             if self.help_open:
                 self.body = 0, height
-                self.help_pane.show(lines(self.help_view(), cols, compact=True), height)
+                self.help_pane.show(lines(self.help_view(), cols), height)
                 return self.help_pane.drawn(cols, self.style, True, None, down)
             named = height > 2  # the line with the sides' names
             height -= named
