@@ -406,6 +406,42 @@ class Answer(unittest.TestCase):
         self.assertIsInstance(self.app.box, Editor)
         self.assertEqual(self.app.box.text, "Mine")
 
+    def test_words_from_a_removed_desks_reply_editor_stay_recoverable_after_esc(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
+                {"desk": "notes", "title": "Notes", "needs": 0}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.type("]")
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "build"}, None, "")
+        self.draw()
+        self.type("\r")
+        self.app.took(("build", "w1"), {**LIST, "tabs": tabs, "active": "build"}, view(1), "")
+        self.draw()
+        self.click("Your reply")
+        self.type("Mine")
+        left = {**LIST, "tabs": [tabs[0], tabs[2]], "active": "build", "sections": [{"title": "Notes desk", "open": {"desk": "notes", "key": "desk"}, "rows": []}]}
+        self.app.took(None, left, None, "")
+        notes = {"ok": True, "head": "1 needs you", "page": "/desks", "tabs": [tabs[0], tabs[2]], "active": "notes",
+                 "sections": [{"title": "Notes desk", "open": {"desk": "notes", "key": "desk"}, "rows": []}]}
+        self.app.took(None, notes, None, "")
+        self.type("\x1b")  # closes the editor after the desk is gone
+        self.assertEqual(self.app.unsent(), ["w1"])
+        self.assertIn(("build", "w1"), self.app.recovered)
+        shown = "\n".join(self.draw())
+        self.assertIn("Recover your words for build w1: Mine", shown)
+        self.assertIn("Discard your words for build w1", shown)
+        self.type("q")
+        self.assertFalse(self.app.done)
+        self.assertIn("not sent", self.app.note)
+        self.click("Recover your words")
+        self.assertIsInstance(self.app.box, Editor)
+        self.assertEqual(self.app.box.text, "Mine")
+        self.type("\x1b")
+        self.assertIn(("build", "w1"), self.app.recovered)
+        self.click("Discard your words")
+        self.assertEqual((self.app.recovered, self.app.unsent()), ({}, []))
+        self.type("q")
+        self.assertTrue(self.app.done)
+
     def test_removing_the_active_desk_with_one_left_says_so(self):
         tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
                 {"desk": "notes", "title": "Notes", "needs": 0}]

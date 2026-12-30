@@ -412,11 +412,15 @@ def frame(cols, rows, head, trouble, note, style, build, box, keys, tabs_row=Non
     trouble_rows = [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:4] if trouble else [])]
     tab_rows = [tabs_row] if tabs_row is not None else []
     # a phone's browser takes a tap beside an address as one on it, so the keys keep their distance
-    foot = [ink(style["note"], x) for x in ([*linked(note, cols)[:5], ""] if note else [])]
-    foot += box
+    note_rows = [*linked(note, cols)[:5], ""] if note else []
     show = len(trouble_rows)
-    if box:  # the open box stays in the frame: the header gives its rows first, keeping the head and tabs
-        show = min(show, max(0, rows - len(keys) - len(head_rows) - len(tab_rows) - len(foot) - 1))
+    if box:  # the open box stays in the frame: the note gives its rows first, before the box and keys
+        room = max(0, rows - len(keys) - len(head_rows) - len(tab_rows) - min(len(trouble_rows), 4) - len(box) - 1)
+        if len(note_rows) > room:
+            keep = max(0, room - 1)  # the blank separator takes one row too
+            note_rows = [*note_rows[:keep], ""] if keep else []
+        show = min(show, max(0, rows - len(keys) - len(head_rows) - len(tab_rows) - len(note_rows) - len(box) - 1))
+    foot = [ink(style["note"], x) for x in note_rows] + box
     top = [*head_rows, *trouble_rows[:show], *tab_rows]
     out = [*top, *build(max(1, rows - len(top) - len(foot) - len(keys))), *foot]
     return [*out[:max(0, rows - len(keys))], *keys][:rows], len(top)

@@ -168,6 +168,45 @@ class Screen(unittest.TestCase):
         self.draw()
         self.assertEqual(self.app.left.target(), pick)
 
+    def test_a_tab_keeps_a_saved_wheel_position_until_its_rows_or_window_change(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 0}, {"desk": "build", "title": "Build", "needs": 40}]
+        rows = [{"text": f"w{i} A title", "open": {"desk": "build", "key": f"w{i}"}} for i in range(40)]
+        view = {"ok": True, "head": "40 need you", "page": "/desks", "tabs": tabs, "active": "build",
+                "sections": [{"title": "Build desk", "rows": rows}]}
+        self.app.took(None, {**view, "active": "_needs", "sections": []}, None, "")
+        self.draw(160, 12)
+        self.app.press("tab2")
+        self.app.took(None, view, None, "")
+        self.draw(160, 12)
+        self.app.mouse(65, 5, 5, True)  # the wheel over the list
+        self.draw(160, 12)
+        saved = self.app.left.top
+        self.assertGreater(saved, 0)
+        self.assertIsNone(self.app.left.target())  # the wheel left the selection out of view
+        self.app.press("tab1")
+        self.app.took(None, {**view, "active": "_needs", "sections": []}, None, "")
+        self.draw(160, 12)
+        self.app.press("tab2")
+        self.app.took(None, view, None, "")
+        self.draw(160, 12)
+        self.assertEqual((self.app.left.top, self.app.left.target()), (saved, None))
+        self.app.press("tab1")
+        self.app.took(None, {**view, "active": "_needs", "sections": []}, None, "")
+        self.draw(160, 12)
+        self.app.press("tab2")
+        changed = {**view, "sections": [{"title": "New", "rows": [{"text": "w9x", "open": {"desk": "build", "key": "w9x"}}]}, *view["sections"]]}
+        self.app.took(None, changed, None, "")
+        self.draw(160, 12)
+        self.assertEqual(self.app.left.target(), {"desk": "build", "key": "w0"})
+
+    def test_a_small_screen_trims_a_note_before_an_open_editor_and_its_separator(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "")
+        self.app.box = Editor({"act": "reply", "title": "Your reply", "hint": "", "max": 100, "desk": "build", "key": "w1"}, "my draft words")
+        self.app.press("quit")
+        got = self.draw(32, 10)
+        self.assertIn("my draft words", "\n".join(got))
+        self.assertIn("Not quit", "\n".join(got))
+
     def test_a_tab_keeps_the_open_cards_place(self):
         self.app.took(None, {**LIST, "tabs": TABS}, None, "")
         self.draw()
