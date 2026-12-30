@@ -153,7 +153,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         st.update({"shape": SHAPE, "sift": True})
         st.pop("whole", None)
     me = (w.maintainer or "").lower()
-    if not st.get("mine") and st.get("me") != me:  # it may be theirs, read while their login was unknown
+    if me and st.get("me") != me:  # whose it is was read for another login, or while theirs was unknown
         st.pop("etags", None)
         st.pop("whole", None)
     st["me"] = me

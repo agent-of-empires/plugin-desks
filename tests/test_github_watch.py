@@ -855,6 +855,14 @@ class Login(Watched):
         self.poll()
         self.assertEqual([f["id"] for f in watch.findings(self.item()["watch"])], ["c60", "r4"])
 
+    def test_a_pr_is_no_longer_theirs_when_another_login_is_signed_in(self):
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": self.w.maintainer}}
+        self.poll()
+        self.assertTrue(self.item()["watch"]["mine"])
+        self.w.cfg["maintainer"] = "sam"
+        self.assertEqual(self.poll(), [])  # and nothing old is news
+        self.assertFalse(self.item()["watch"]["mine"])
+
 
 class LoosePrs(Watched):
     def test_a_desk_with_no_repository_is_not_woken_at_every_refresh(self):
