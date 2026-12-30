@@ -14,8 +14,6 @@ import time
 import tty
 from pathlib import Path
 
-from desk_core.actions import ACTION_BY_ID, TAB_NEEDS
-
 from . import aoe
 from .box import KEYS as BOX_KEYS, Confirm, Editor
 from .draft import Draft, filled, one_line, rows
@@ -39,11 +37,16 @@ KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "
         "[": "tab.prev", "]": "tab.next", "\t": "tab.next", "\x1b[Z": "tab.prev",
         **{str(i): f"tab{i}" for i in range(1, 10)}}
 HELP_GROUPS = (
-    ("Everywhere", ("quit", "help")),
-    ("Desk tabs", ("tab.next", "tab.prev", "tab.jump")),
-    ("The list", ("up", "down", "enter", "next", "prev", "ask", "order", "less", "more", "browser", "pgdn")),
-    ("A card", ("up", "down", "enter", "next", "prev", "ask", "browser", "back", "undo", "pgdn")),
-    ("A confirm", ("yes", "back", "up", "down", "pgup", "pgdn")),
+    ("Everywhere", (("q / Ctrl-C", "Quit the terminal view"), ("?", "Show help"))),
+    ("Desk tabs", (("] / Tab", "Next desk tab"), ("[ / Shift-Tab", "Previous desk tab"), ("1-9", "Go to a desk tab (1-9)"))),
+    ("The list", (("↑ / k", "Move up"), ("↓ / j", "Move down"), ("Enter", "Open the selected row"), ("n", "Next waiting card in this tab"),
+                 ("p", "Previous waiting card in this tab"), ("a", "Ask the orchestrator"), ("o", "Sort the list"), ("<", "Narrow the list"),
+                 (">", "Widen the list"), ("b", "Open in the browser"), ("PgDn / Space", "Page down"))),
+    ("A card", (("↑ / k", "Move up"), ("↓ / j", "Move down"), ("Enter", "Open the selected row"), ("n", "Next waiting card in this tab"),
+                ("p", "Previous waiting card in this tab"), ("a", "Ask the orchestrator"), ("b", "Open in the browser"), ("Esc", "Back or close"),
+                ("u", "Take the answer back"), ("PgDn / Space", "Page down"))),
+    ("A confirm", (("y", "Send it (confirm)"), ("Esc", "Back or close"), ("↑ / k", "Move up"), ("↓ / j", "Move down"),
+                  ("PgUp", "Page up"), ("PgDn / Space", "Page down"))),
 )
 # clicks, the wheel and, from a terminal that can, every move, as \x1b[<button;column;row and M or m
 MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1003h\x1b[?1006h", "\x1b[?1006l\x1b[?1003l\x1b[?1000l"
@@ -52,6 +55,7 @@ TOKEN = re.compile(r"\x1b\[200~(?P<paste>.*?)\x1b\[201~|\x1b\[<(\d+);(\d+);(\d+)
 FULL = re.compile(r"^\x1b(?:\[(?:[0-9]+;)*\d*[A-Z~]|O[A-Z])$")  # a complete terminal key: an arrow with a modifier, F1-F12, Home, End
 WHEEL = {64: -3, 65: 3}
 MOVED, NO_BUTTON = 32, 3  # in a report's button: the mouse moved; none is down
+TAB_NEEDS = "_needs"  # the leading tab: every desk, what waits for you first (not a valid desk id)
 PLACES = ("desk", "instructions", "manage")  # what is no card
 LEAVES = ("design.drop", "design.approve", "desk.remove")  # the place is gone after it
 
@@ -124,8 +128,6 @@ class App:
         self.tab_list = []  # the strip's tabs from the last view, kept while another tab's list is on its way
         self.memory, self.restore_mem, self.restore_right, self.tabs_seen = {}, None, None, None  # per-tab selection, scroll, open card and trail
         self.quit_once = False  # q was refused once: a second q quits anyway
-        self.waiting_cards = {}  # tab -> {(desk, key)} of the cards that wait there, across tabs
-        self.recovered = {}  # (desk, key) -> (words, do) closed from a reply editor of a desk that was removed
         self.help_open, self.help_pane = False, Pane()  # ? help over the same state, Esc closes it
         self.done = False  # q or Ctrl-C asked to quit
         self.tabs_at, self.tab_spots = None, []  # the tab row's line and the click spots on it
@@ -137,7 +139,6 @@ class App:
         if view and view.get("active") in (None, self.tab):  # a list for another tab is out of date: wait for this tab's own
             self.sync_tabs(view)
             self.list = view
-            self.see_tab(view)
         if card:
             self.cards[want] = card
             hold, was = card.get("hold"), self.undoable
@@ -169,28 +170,16 @@ class App:
         """The cards that wait for an answer, in the list's order."""
         return [r["open"] for s in (self.list or {}).get("sections") or [] for r in s["rows"] if "sub" in r]
 
-    def see_tab(self, view):
-        """Which cards wait on the list's tab: kept per tab, so that words for another tab's card still count as unsent."""
-        pairs = {(r["open"]["desk"], r["open"]["key"]) for s in view.get("sections") or [] for r in s["rows"] if "sub" in r}
-        pairs |= {(o["desk"], o["key"]) for s in view.get("sections") or [] for r in s["rows"] if (o := r.get("open") or {}).get("desk") == "all"}
-        active = view.get("active") or TAB_NEEDS
-        if active == TAB_NEEDS:  # every desk at once
-            self.waiting_cards = {TAB_NEEDS: pairs}
-        else:
-            self.waiting_cards[active] = pairs
-            for tab in [t for t in self.waiting_cards if t != active]:  # this desk's cards that stopped waiting go everywhere
-                self.waiting_cards[tab] = {c for c in self.waiting_cards[tab] if c[0] != active or c in pairs}
-
     def unsent(self):
         """Whose words an update of the program would lose: an answer counts while its card waits, on any tab."""
-        cards = set().union(*self.waiting_cards.values()) if self.waiting_cards else set()
+        cards = {(r["open"]["desk"], r["open"]["key"]) for s in (self.list or {}).get("sections") or [] for r in s["rows"] if "sub" in r}
         cards |= {(x["desk"], x["key"]) for s in (self.list or {}).get("sections") or [] for r in s["rows"] if (x := r.get("open") or {}).get("desk") == "all"}
+        cards |= {(d, k) for t in self.tab_list for d, k in t.get("cards") or ()}
         cards |= {self.open} if (self.cards.get(self.open) or {}).get("cards") else set()
         # a field draft counts while it has words, and a cleared override too: blanking one is a change
-        return [*(key or desk for (desk, key), d in self.drafts.items()
-                 if d.question.strip() or (d.fields and (d.baseFields or any(map(str.strip, d.fields.values()))))
-                 or (desk, key) in cards and d.unsent()),
-                *(key or desk for desk, key in self.recovered)]
+        return [key or desk for (desk, key), d in self.drafts.items()
+                if d.question.strip() or (d.fields and (d.baseFields or any(map(str.strip, d.fields.values()))))
+                or (desk, key) in cards and d.unsent()]
 
     def sent(self, do, params, error, lost=False, note=""):
         """What became of it."""
@@ -261,12 +250,8 @@ class App:
                 ("?", "help", "help"), ("q", "quit", "quit")]
 
     def help_view(self):
-        """`?` help, built from the action table."""
-        sections = []
-        for title, ids in HELP_GROUPS:
-            rows = [{"text": f"{' / '.join(a.keys)}   {a.title}"} for a in (ACTION_BY_ID[i] for i in ids)]
-            if rows:
-                sections.append({"title": title, "rows": rows})
+        """`?` help: every key and what it does."""
+        sections = [{"title": title, "rows": [{"text": f"{keys}   {text}"} for keys, text in rows]} for title, rows in HELP_GROUPS]
         sections.append({"title": "Editing text", "rows": [{"text": x} for x in (
             "Ctrl+S   send the words", "Esc   keep them and close", "Enter   new line", "Ctrl+U / Ctrl+W   delete to the line start / word",
             "Home / End / PgUp / PgDn   move in the field", "Ctrl-C   quit (refused while your words are unsent)")]})
@@ -284,16 +269,6 @@ class App:
         def on_side(right):
             return over[1] if isinstance(over, tuple) and over[0] == right else None
 
-        def listed_view(view):
-            if not self.recovered:
-                return view
-            rows = []
-            for (desk, key), (text, _) in self.recovered.items():
-                title = next((t.get("title") for t in tabs if t.get("desk") == desk), desk)
-                rows.append({"text": f"Recover your words for {title} {key}: {one_line(text)}", "open": {"act": "recover", "desk": desk, "key": key}})
-                rows.append({"text": f"Discard your words for {title} {key}", "open": {"act": "discard", "desk": desk, "key": key}})
-            return {**view, "sections": [*(view.get("sections") or []), {"title": "Your words on a removed desk", "rows": rows}]}
-
         def build(height):
             if self.help_open:
                 self.body = 0, height
@@ -303,20 +278,16 @@ class App:
             height -= named
             self.body = int(named), height
             if wide or not self.reading:
-                self.left.show(lines(filled(listed_view(self.list or {}), self.draft), listed, self.folds, compact=True), height)
+                self.left.show(lines(filled(self.list or {}, self.draft), listed, self.folds, compact=True), height)
                 if self.restore_mem is not None and self.list and self.list.get("active") in (None, self.tab):
                     mem, self.restore_mem = self.restore_mem, None
                     pane = self.left
-                    if mem.get("fresh"):
-                        pane.cur = next((i for i, x in enumerate(pane.lines) if x.get("do")), None)
-                        pane.top = 0
-                    else:
-                        idx = next((i for i, x in enumerate(pane.lines) if mem.get("cur") and x.get("id") == mem["cur"]), None)
-                        if idx is not None:
-                            pane.cur, pane.top = idx, max(0, min(mem.get("top", 0), max(0, len(pane.lines) - pane.height)))
-                            same = mem.get("rows") == tuple((x.get("id"), x["text"]) for x in pane.lines) and pane.height >= (mem.get("height") or pane.height)
-                            if not same and not pane.top <= pane.cur < pane.top + pane.height:
-                                pane.reveal()
+                    idx = next((i for i, x in enumerate(pane.lines) if mem.get("cur") and x.get("id") == mem["cur"]), None)
+                    if idx is not None:
+                        pane.cur, pane.top = idx, max(0, min(mem.get("top", 0), max(0, len(pane.lines) - pane.height)))
+                        same = mem.get("rows") == tuple((x.get("id"), x["text"]) for x in pane.lines) and pane.height >= (mem.get("height") or pane.height)
+                        if not same and not pane.top <= pane.cur < pane.top + pane.height:
+                            pane.reveal()
                 if self.list and not self.started:
                     self.started, first = True, (self.waiting() or [None])[0]
                     self.left.cur = next((i for i, x in enumerate(self.left.lines) if first and x.get("do") == first), self.left.cur)
@@ -546,8 +517,6 @@ class App:
             self.press("back")
         elif raw == "\x13":
             self.press("send")
-        elif raw in ("\x1b[5~", "\x1b[6~"):  # the card behind, to look at while writing
-            (self.right if self.reading else self.left).scroll(3 if raw == "\x1b[6~" else -3)
         else:
             self.note = ""
             self.box.key(raw)
@@ -584,8 +553,6 @@ class App:
                     self.load_tab()
                     self.note = f"The {old_title} desk is gone: moved to Needs you."
             return
-        for gone in [t["desk"] for t in (self.tabs_seen or []) if t["desk"] not in ids]:
-            self.waiting_cards.pop(gone, None)
         if self.tab not in ids:
             old = [t["desk"] for t in (self.tabs_seen or [])]
             at = old.index(self.tab) if self.tab in old else 0
@@ -600,6 +567,9 @@ class App:
 
     def save_tab(self):
         """What this tab keeps while another is shown: selection, scroll, open card, trail and the card's place."""
+        if not self.list and self.restore_mem is None:  # its list never came: keep nothing
+            self.memory.pop(self.tab, None)
+            return
         pane, cur = self.left, self.left.cur
         if self.restore_mem is not None:  # never restored: what was kept still holds
             cid, top = self.restore_mem.get("cur"), self.restore_mem.get("top", 0)
@@ -626,7 +596,8 @@ class App:
             self.restore_right = {"cur": mem.get("right_cur"), "top": mem.get("right_top", 0)}
         else:
             self.reading, self.open, self.trail = False, None, []
-            self.restore_mem, self.restore_right = {"fresh": True}, None
+            self.restore_mem, self.restore_right = None, None
+        self.started = bool(mem)
         box = self.box if isinstance(self.box, Editor) and self.box.text.strip() else None  # words typed stay in the field
         self.left, self.right, self.box = Pane(), Pane(REACH), box
         self.list = None  # the last tab's rows go; the strip stays in tab_list
@@ -740,7 +711,7 @@ class App:
                 return
             if key in ("back", "send"):
                 self.keep()
-            if key == "send" and box.do["act"] in ("ask", "reply"):
+            if key == "send" and box.do["act"] in ("ask", "reply") and self.box is None:
                 self.confirm(box.do)
         elif key == "back":
             self.box = None
@@ -752,21 +723,17 @@ class App:
             self.box, self.sending, self.went = None, box.do, self.draft(box.do).state()
             self.out.append((box.do, box.params))
 
-    def alive(self, desk):
-        """Whether the desk is in the tabs, or in the one-desk list when there are no tabs."""
-        tabs = self.tabs()
-        if tabs:
-            return any(t.get("desk") == desk for t in tabs)
-        return any((s.get("open") or {}).get("desk") == desk or any((r.get("open") or {}).get("desk") == desk for r in s.get("rows") or [])
-                   for s in (self.list or {}).get("sections") or [])
-
     def keep(self):
         """The field's words into the draft."""
         box, self.box = self.box, None
         do, text = box.do, box.text
-        if do["act"] == "reply" and text.strip() and not self.alive(do["desk"]):
-            self.recovered[(do["desk"], do["key"])] = (text, dict(do))
-            self.note = f"The {do['desk']} desk is gone: your words are kept. Recover or discard them in the list."
+        gone = bool(do["act"] == "reply" and text.strip() and do["desk"] != "all" and not getattr(box, "gone", False)
+                    and not any(t.get("desk") == do["desk"] for t in self.tabs())
+                    and not any((s.get("open") or {}).get("desk") == do["desk"] or any((r.get("open") or {}).get("desk") == do["desk"] for r in s.get("rows") or [])
+                               for s in (self.list or {}).get("sections") or []))
+        if gone:
+            self.box, box.gone = box, True
+            self.note = f"The {do['desk']} desk is gone: copy your words, then Esc closes the field."
             return
         draft = self.draft(do)
         if do["act"] == "ask":
@@ -876,19 +843,6 @@ class App:
     def choose(self, do):
         """A part of the answer, or a question."""
         act = do["act"]
-        if act in ("recover", "discard"):
-            key = (do["desk"], do.get("key"))
-            got = self.recovered.pop(key, None)
-            if got:
-                text, editor = got
-                if act == "recover":
-                    self.box = Editor(editor, text)
-                else:
-                    draft = self.drafts.get(key)
-                    if draft and draft.reply == text:
-                        draft.reply = ""
-                    self.note = "Discarded your words for the removed desk."
-            return
         draft = self.draft(do)
         if act not in ("ask", "undo", "field", "find", "set", "do"):
             draft.sent = False

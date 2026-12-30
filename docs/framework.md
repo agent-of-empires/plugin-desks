@@ -619,9 +619,9 @@ they change, and follows the event `tab {id}`.
 ### The terminal
 
 `desk_terminal/` is a program for aoe's terminal interface: the page's `terminal` in the manifest gives it a row above the sessions,
-`[[agent_integrations]]` declares it as the agent `desks` too, and the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
-every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections}` (`desk_core/view.py` has the
-shape). That call changes nothing, and not which card is open on the page. What the maintainer sends goes with `desks.act {method, desk, ...}`,
+`[[agent_integrations]]` declares it as the agent `desks` too, and the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?, order?, tab?}`
+every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections, tabs, active}` (`desk_core/view.py` has the
+shape). `tab` names one desk's tab, or `_needs` for every desk; `tabs` is the strip the program draws, one `{desk, title, needs, cards}` per tab in registry order (empty while there is only one desk), and `active` is the tab the list is for. `needs` is what the first line counts, and `cards` are the keys of its waiting cards. That call changes nothing, and not which card is open on the page. What the maintainer sends goes with `desks.act {method, desk, ...}`,
 answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on the way and may have been taken.
 
 - **The worker decides, the program draws.** Every word, group, order and fold comes from `view.py`, which uses the page's own

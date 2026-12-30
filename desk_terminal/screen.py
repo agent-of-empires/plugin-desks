@@ -353,19 +353,10 @@ def tabbar(tabs, active, cols, style, over=None, down=False):
     left = 2 if chosen[0] > 0 else 0
     right = 2 if chosen[-1] < len(pieces) - 1 else 0
     room = max(0, cols - left - right - 3 * (len(chosen) - 1))
-    raw = [cells(pieces[i][1]) for i in chosen]
-    widths = list(raw)
-    if sum(widths) > room:
-        n = len(chosen)
-        widths = [1] * n if room >= n else [0] * n
-        extra = room - sum(widths)
-        order = ([chosen.index(at)] if at in chosen else []) + [i for i in range(n) if i != (chosen.index(at) if at in chosen else -1)]
-        for pos in order:
-            if extra <= 0:
-                break
-            add = min(max(0, raw[pos] - widths[pos]), extra)
-            widths[pos] += add
-            extra -= add
+    widths = [cells(pieces[i][1]) for i in chosen]
+    cut = sum(widths) - room
+    if cut > 0:  # only the active tab alone can be wider than the screen
+        widths[chosen.index(at)] = max(0, widths[chosen.index(at)] - cut)
     out, x, spots = [], 0, []
 
     def put(text, code, desk=None):
