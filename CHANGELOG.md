@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.30.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.29.0...v0.30.0) (2026-12-30)
+
+
+### Features
+
+* **desk:** one GitHub reader for all desks ([#322](https://github.com/agent-of-empires/plugin-desks/issues/322)) ([f14dd62](https://github.com/agent-of-empires/plugin-desks/commit/f14dd626d81277881d9f458a811d11ee87f5115d))
+
+
+### Bug Fixes
+
+* **desk:** keep one store per desk, and only whole pull requests ([#329](https://github.com/agent-of-empires/plugin-desks/issues/329)) ([90e0135](https://github.com/agent-of-empires/plugin-desks/commit/90e0135bb579adee2d00795d42dc8c0251e296c7))
+* **desk:** one Desks at a time, and no empty desk for an unread file ([#333](https://github.com/agent-of-empires/plugin-desks/issues/333)) ([a7ffbb0](https://github.com/agent-of-empires/plugin-desks/commit/a7ffbb0565abb647ea5ccbf7a44648b5b3f1cb83))
+* **desk:** start no orchestrator while aoe lists none of the sessions ([#334](https://github.com/agent-of-empires/plugin-desks/issues/334)) ([867515f](https://github.com/agent-of-empires/plugin-desks/commit/867515ff0909b214b791f460226e231e2083187f))
+* keep the tests away from the installed aoe ([#331](https://github.com/agent-of-empires/plugin-desks/issues/331)) ([b9bb9e0](https://github.com/agent-of-empires/plugin-desks/commit/b9bb9e0948e2891da315a5317837d7f9347e214e))
+* read a relative DESK_DATA_DIR from the home folder in both views ([#326](https://github.com/agent-of-empires/plugin-desks/issues/326)) ([d7404ac](https://github.com/agent-of-empires/plugin-desks/commit/d7404ac66dd28068597e15a4139038175a9a7f43)), refs [#321](https://github.com/agent-of-empires/plugin-desks/issues/321)
+* use the folder aoe started the worker from ([#332](https://github.com/agent-of-empires/plugin-desks/issues/332)) ([fb1df0c](https://github.com/agent-of-empires/plugin-desks/commit/fb1df0c9c0ea9b969f14eb8ce7395388e716642b))
+
 ## [0.29.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.28.0...v0.29.0) (2026-12-30)
 
 

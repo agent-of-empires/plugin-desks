@@ -835,20 +835,27 @@ def attach(w, p):
     role = w.desk.role(str(p.get("role") or "job"))
     if not role:
         raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")
-    if sid == w.store.data["orch"]["session"]:
-        raise CommandError("that is your own session")
-    item = live_item(w, p) if p.get("key") else None
-    known = w.store.data["sessions"].get(sid)
-    if known:
-        if item and known.get("key") == item["key"]:
-            return {"ok": True, "session": sid, "key": item["key"], "note": "already tracked"}
-        raise CommandError(f"session {sid} works on {known.get('key')}")
+
+    def free():
+        """The item it is for, and what to answer when it has the session already."""
+        if sid == w.store.data["orch"]["session"]:
+            raise CommandError("that is your own session")
+        item, known = live_item(w, p) if p.get("key") else None, w.store.data["sessions"].get(sid)
+        if known and not (item and known.get("key") == item["key"]):
+            raise CommandError(f"session {sid} works on {known.get('key')}")
+        return item, known and {"ok": True, "session": sid, "key": item["key"], "note": "already tracked"}
+    item, there = free()
+    if there:
+        return there
     slug = str(p.get("brief") or "")
     src = w.store.path.parent / "briefs" / f"{slug}.md"
     if slug and (not re.fullmatch(r"[a-z0-9._-]{1,120}", slug) or not src.is_file()):
         raise CommandError(f"no brief {slug!r}: send the \"brief\" from the plan, or none for a session you "
                            "brief yourself")
     profile, row = session_in_profile(w, sid, p)
+    item, there = free()  # another command can have taken it while aoe answered
+    if there:
+        return there
     tool = session_tool(row, p)
     warnings = []
     if not item:
