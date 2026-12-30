@@ -2418,14 +2418,14 @@ class Worker:
         o["old"] = [sid for sid in o["old"] if sid in live or sid not in listed_then["old"]]
 
     def forget_gone_at_start(self):
+        o = self.store.data["orch"]
+        then = {"session": o["session"], "old": set(o["old"]), "sessions": set(self.store.data["sessions"])}  # not one attached meanwhile
         try:
             sessions = self.all_rows()
         except HostError as e:
             log(f"sessions.list: {e}")
             return
-        o = self.store.data["orch"]
-        self.forget_gone(sessions, {"session": o["session"], "old": set(o["old"]),
-                                    "sessions": set(self.store.data["sessions"])})
+        self.forget_gone(sessions, then)
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
         st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None

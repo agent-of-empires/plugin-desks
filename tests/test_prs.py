@@ -2,6 +2,7 @@
 the rows outlive a restart."""
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -360,13 +361,51 @@ class Asked(Two):
         self.gh.fail = set()
         self.assertEqual((self.ask(1)["ok"], self.asked[1]), (True, [200] * 4))  # none asked with a tag of the other's
         self.host.prs.save()
-        self.gh.viewer = None
+        self.gh.said = (None, 0, None)
         self.start()  # until GitHub said who it is, what is on the disk is nobody's
         self.assertFalse(self.host.prs.known(REPO, 12))
-        self.gh.viewer = "https://ghe.example/bob"
-        self.assertFalse(self.host.prs.known(REPO, 12))
-        self.gh.viewer = self.gh.login
-        self.assertTrue(self.host.prs.known(REPO, 12))
+        for login, known in (("https://ghe.example/bob", False), (self.gh.login, True)):
+            self.gh.told(login, self.gh.asking())
+            self.assertEqual(self.host.prs.known(REPO, 12), known)
+
+    def test_a_new_login_gets_nothing_of_the_last_one(self):
+        with mock.patch.dict(os.environ, GH_CONFIG_DIR=str(self.root)):
+            (self.root / "hosts.yml").write_text("user: alice")
+            self.assertTrue(self.ask()["ok"])
+            (self.root / "hosts.yml").write_text("user: bob")  # as gh does
+            self.gh.fail = {"graphql"}
+            self.assertIn("HTTP 504", self.ask(1)["error"])
+            self.gh.fail, self.gh.login = set(), "https://github.com/bob"
+            self.assertEqual((self.ask(1)["ok"], self.asked), (True, (1, [200] * 4)))
+
+    def test_an_older_answer_to_another_login_leaves_the_newer_row(self):
+        real, kept = self.gh.graphql, []
+
+        def slow(query):  # it is asked as alice; before the answer comes, the desk asks as bob and has the answer
+            self.gh.graphql, late = real, real(query)
+            self.gh.login = "https://github.com/bob"
+            self.assertTrue(self.ask(1)["ok"])
+            kept.append(json.dumps(self.host.prs.row(REPO, 12)))
+            return late
+        self.gh.graphql = slow
+        with mock.patch("time.time", side_effect=lambda: self.clock):
+            began = self.clock
+            pics, _ = picture.read(self.gh, [(REPO, 12)])
+            self.host.prs.note(REPO, 12, pics[REPO, 12], began)
+        self.assertEqual((json.dumps(self.host.prs.row(REPO, 12)), self.gh.viewer), (kept[0], "https://github.com/bob"))
+
+    def test_a_first_page_without_the_ones_after_it_is_no_answer(self):
+        talk = lambda *ids: [comment(i, "dave", f"{i}", created_at="2026-12-08T00:00:00Z") for i in ids]
+        self.gh.routes[TALK], self.gh.routes[f"{TALK}&page=2"] = talk(*range(100, 200)), talk(200, 201)
+        self.assertTrue(self.ask()["ok"])
+        self.gh.fail = {f"{TALK}&page=2"}
+        self.gh.merge[12]["updatedAt"] = "2026-12-30T11:00:00Z"
+        self.assertEqual(self.ask(90)["notReadAnew"], "HTTP 502")  # the first page is as it was: the last answer still stands
+        self.gh.routes[TALK], self.gh.routes[f"{TALK}&page=2"] = talk(*range(101, 201)), talk(201)
+        self.assertIn("HTTP 502", self.ask(90)["error"])
+        self.assertIn("HTTP 502", self.ask(1)["error"])
+        self.gh.fail = set()
+        self.assertEqual([t["id"] for t in self.ask(1)["texts"][-2:]], ["i200", "i201"])
 
     def test_a_push_between_the_two_reads_is_read_once_more_or_said(self):
         now, before = self.gh.routes[f"{P}/pulls/12"], {**self.gh.routes, f"{P}/pulls/12": {**self.gh.routes[f"{P}/pulls/12"]}}
@@ -498,7 +537,7 @@ class Asked(Two):
 
     def test_an_answer_that_was_overtaken_does_not_replace_the_newer_one(self):
         self.ask()
-        old = {**self.host.prs.row(REPO, 12)["pic"], "ci": "pending", "threads": None}
+        old = {**self.host.prs.row(REPO, 12)["pic"], "ci": "pending", "threads": None, "viewer": self.gh.viewer}
         with mock.patch("time.time", return_value=self.clock):
             self.host.prs.note(REPO, 12, old, self.clock - 5)
         self.assertEqual(self.ask()["ci"], "failure")

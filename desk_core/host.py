@@ -526,14 +526,20 @@ class Host:
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
-                w = Worker(self.registry[did], host=self, store=self.taken_over(did))
+                store = self.taken_over(did)
+                w = Worker(self.registry[did], host=self, store=store)
                 self.workers[did] = w
                 try:
                     with as_desk(did):
                         w.start()
                 except Exception as e:  # the other desks start, and the next tick makes it a new Worker
-                    w.store.closed = True
+                    if self.workers.get(did) is not w:  # turned off meanwhile, and maybe on again
+                        continue
                     del self.workers[did]
+                    if store:  # the old Worker may still save in it, and the next one takes it over
+                        self.left[did] = store
+                    else:
+                        w.store.closed = True
                     self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
                     continue
                 if self.threaded:

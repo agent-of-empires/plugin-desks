@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from desk_core import dream, look, picture, view, watch
-from desk_core.gh import Gh, GhError
+from desk_core.gh import Gh, GhError, Login
 from desk_core.orchestrator import empty_state
 from desk_core.state import build
 from desk_core.times import ts
@@ -21,7 +21,7 @@ from tests.helpers import REPO
 P = f"repos/{REPO}"
 
 
-class WatchGh:
+class WatchGh(Login):
     """GitHub as the watch reads it: routes by path, an etag per body, 304 when it matches."""
 
     def __init__(self):
@@ -31,7 +31,7 @@ class WatchGh:
         self.fail = set()
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer
-        self.viewer, self.login = None, "https://github.com/alice"  # as the desk knows it, and as GitHub says it
+        self.login = "https://github.com/alice"  # who asks, as GitHub says it
         self.mine = []  # the maintainer's open PRs, as a search gives them
         self.lists = {}
 

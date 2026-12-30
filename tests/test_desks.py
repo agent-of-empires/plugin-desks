@@ -180,6 +180,66 @@ class OffAndOn(Desks):
             self.host.handle("__relay__", {"desk": "build"})
         self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"].count("S1"), 1)
 
+    def test_it_is_sent_once_also_when_the_desk_does_not_start_again_at_first(self):
+        self.run_(self.old, "session.attach", key="w1", session="S1")
+        self.old.store.data["relays"].append({"session": "S1", "key": "w1", "card": 1, "text": "Yes."})
+        self.old.save()
+
+        def meanwhile():
+            self.set("build", False)
+            with mock.patch.object(W.Worker, "start", side_effect=OSError("disk full")):
+                self.set("build", True)
+        self.during("sessions.message.send", meanwhile)
+        self.host.handle("__relay__", {"desk": "build"})
+        self.assertNotIn("build", self.host.workers)
+        self.host.handle("__tick__", {})
+        self.assertEqual((self.host.workers["build"].store.data["relays"], self.on_disk()["relays"]), ([], []))
+        self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"].count("S1"), 1)
+
+    def test_a_start_that_fails_late_leaves_the_worker_that_came_after_it(self):
+        start, new = W.Worker.start, []
+
+        def slow(w):
+            if not new:
+                new.append(None)
+                new[0] = self.again()
+                raise OSError("disk full")
+            start(w)
+        self.set("build", False)
+        with mock.patch.object(W.Worker, "start", slow):
+            self.set("build", True)
+        self.assertIs(self.host.workers["build"], new[0])
+        self.assertTrue(self.run_(new[0], "item.put", title="Second")["ok"])
+
+    def test_a_late_message_that_found_no_session_leaves_the_new_orchestrator(self):
+        orch = self.old.store.data["orch"]
+        orch.update(session="O1", briefed=False, blocked=None)
+        self.old.orch.creating = False
+
+        def call(m, p=None, **kw):
+            if m != "sessions.message.send":
+                return self.host_call(m, p, **kw)
+            self.host.call = self.host_call
+            self.listed.append({"id": "O2", "title": "o", "status": "Running"})
+            orch.update(session="O2", status="idle")
+            self.again()
+            raise HostError({"code": -32000, "message": "no", "data": {"kind": "session_not_found"}})
+        self.host.call = call
+        self.old.orch.nudge()
+        self.assertIsNot(self.host.workers["build"], self.old)
+        self.assertEqual(orch["session"], "O2")
+
+    def test_a_session_attached_while_the_desk_starts_is_kept(self):
+        self.set("build", False)
+        self.listed, now = [], self.listed
+
+        def attached():
+            self.listed = now
+            self.assertTrue(self.run_(self.old, "session.attach", key="w1", session="S1")["ok"])
+        self.during("sessions.list", attached)
+        self.set("build", True)
+        self.assertEqual(list(self.on_disk()["sessions"]), ["S1"])
+
     def test_a_store_changed_by_hand_meanwhile_counts_and_the_late_command_is_refused(self):
         def meanwhile():
             self.set("build", False)

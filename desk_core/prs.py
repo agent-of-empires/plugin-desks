@@ -62,7 +62,7 @@ class Prs:
         return self.dir / f"{key[0].replace('/', '~')}~{key[1]}.json"  # GitHub has no "~" in either name
 
     def row(self, repo, n):
-        """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, textsOf: the state the PR
+        """{v, parts: {name: {at, etag, body, new: when the body came}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, textsOf: the state the PR
         was in then, usedAt, viewer: the login that read it}"""
         key = (repo.lower(), n)
         if key not in self.rows:
@@ -100,24 +100,24 @@ class Prs:
             now = row["parts"].get(name)  # a read begun later may have ended while this one ran
             if now is part or now["at"] <= began:
                 if status == 304:
-                    row["parts"][name] = {**part, "at": began, "etag": tag}
+                    row["parts"][name] = {**part, "at": began, "etag": tag, "new": min(began, part.get("new", 0))}
                 else:
-                    row["parts"][name] = {"at": began, "etag": tag, "body": slim(name.partition(":")[0], body)}
+                    row["parts"][name] = {"at": began, "new": began, "etag": tag, "body": slim(name.partition(":")[0], body)}
                     self.changed.add(key)
             part = row["parts"][name]
         return None if seen and part["etag"] == seen else part["body"], part["etag"]
 
     def note(self, repo, n, pic, at):
         """Its checks and merge state, as one GraphQL answer had them; its review threads when that asked for them."""
-        row, viewer = self.row(repo, n), self.host.gh.viewer
+        row, viewer = self.row(repo, n), pic["viewer"]
+        if at < row.get("picAt", 0) <= time.time():  # an older answer, maybe to another login
+            return
         if row.get("viewer") != viewer:  # what another login may see says nothing about this one
             used = {k: row[k] for k in ("usedAt",) if k in row}
             self.forget(repo, n)
             row = self.row(repo, n)
             row.update({**used, "viewer": viewer})
-        if at < row.get("picAt", 0) <= time.time():
-            return
-        rest = {k: v for k, v in pic.items() if k not in ("threads", "threadsMore")}
+        rest = {k: v for k, v in pic.items() if k not in ("threads", "threadsMore", "viewer")}
         now = {"pic": rest, **({"threads": [pic["threads"], pic["threadsMore"]]} if pic["threads"] is not None else {})}
         if any(row.get(k) != v for k, v in now.items()):
             self.changed.add((repo.lower(), n))
@@ -191,8 +191,9 @@ class Prs:
         self.row(repo, n)["usedAt"] = time.time()
 
     def has(self, repo, n):
-        """Whether every part is there."""
-        return all(k in self.row(repo, n)["parts"] for k in PARTS)
+        """Whether every part is there, and the lists to their end."""
+        row = self.row(repo, n)
+        return all(k in row["parts"] for k in PARTS) and ended(row, "reviews") and ended(row, "ic")
 
     def known(self, repo, n):
         """Whether it can be given whole, with the times it was read: once it is over, as it was then or later."""
@@ -252,7 +253,7 @@ def usable(row):
     if not isinstance(row, dict) or row.get("v") != VERSION or not isinstance(row.get("parts"), dict):
         return False
     when = lambda x: isinstance(x, (int, float))
-    return (all(isinstance(x, dict) and when(x.get("at")) and "etag" in x and "body" in x
+    return (all(isinstance(x, dict) and when(x.get("at")) and when(x.get("new", 0)) and "etag" in x and "body" in x
                 and (x["body"] is None or isinstance(x["body"], dict) if name == "pr" else isinstance(x["body"], list) and all(isinstance(r, dict) for r in x["body"]))
                 for name, x in row["parts"].items())
             and isinstance(row.get("pic", {}), dict) and all(when(row[k]) for k in ("picAt", "threadsAt", "textsAt", "usedAt") if k in row)
@@ -291,6 +292,19 @@ def listed(row, name):
         if len(got) < FULL_PAGE:
             break
     return out
+
+
+def ended(row, name):
+    """Whether a list was read to its last page: a page that follows one that changed was read after that."""
+    page = row["parts"][name]
+    for i in range(2, PAGES_MAX + 1):
+        if len(page["body"]) < FULL_PAGE:
+            break
+        after = row["parts"].get(f"{name}:{i}")
+        if not after or after["at"] < page.get("new", 0):
+            return False
+        page = after
+    return True
 
 
 def is_bot(user):

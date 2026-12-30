@@ -56,7 +56,34 @@ def lowest(was, left, limit, reset):
     return {"remaining": left, "limit": limit, "reset": reset}
 
 
-class Gh:
+def logins():
+    """gh's own file of logins as it is now: gh writes it when another one is chosen."""
+    folder = os.environ.get("GH_CONFIG_DIR") or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gh")
+    try:
+        at = os.stat(os.path.join(folder, "hosts.yml"))
+    except OSError:
+        return None
+    return at.st_ino, at.st_mtime_ns, at.st_size
+
+
+class Login:
+    """Which login gh reads as: its page, as the answer to the last question had it. None until then, and once gh's file of logins changed."""
+    asked, said = 0, (None, 0, None)  # said: (its page, which question it was, the file then)
+
+    def asking(self):
+        self.asked += 1
+        return self.asked, logins()
+
+    def told(self, url, asking):
+        if url and asking[0] >= self.said[1]:  # an answer may come after that to a later question
+            self.said = (url, *asking)
+
+    @property
+    def viewer(self):
+        return self.said[0] if self.said[2] == logins() else None
+
+
+class Gh(Login):
     def __init__(self, binary=None, executor=None):
         self.binary = binary or os.environ.get("DESK_GH", "gh")
         self.executor = executor or self._exec
@@ -67,7 +94,6 @@ class Gh:
         self.fast = None  # {perMinute, left, reset, at}: others use the quota unusually fast
         self.marks = {}  # a count's reset -> what was left of it when last looked at, for `fast`
         self.used = 0  # what the desk itself used
-        self.viewer = None  # the page of the login that read last (picture.read)
         self.lists = {}  # path -> (when, etag, body): what get_shared last read
         # around each gh process the worker gives up its lock, so page actions never wait on GitHub
         self.waiting = contextlib.nullcontext
