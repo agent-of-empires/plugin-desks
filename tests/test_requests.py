@@ -3,6 +3,7 @@ once, also while the session works, and the last one is on its item when it stop
 import contextlib
 import os
 import time
+from datetime import timedelta
 from unittest import mock
 
 from desk_core import orchestrator, requests
@@ -94,6 +95,25 @@ class Requests(Awake, Case):
             self.assertEqual(self.tick(), [])
         self.w.session_status("S1", "Idle")
         self.assertEqual((self.told(), self.item()["asks"]["text"]), ([], "SLOT start"))
+
+    def test_outside_working_hours_a_line_waits_as_an_answer_does_and_comes_with_the_catch_up(self):
+        self.awake()
+        opens = (self.at + timedelta(minutes=30)).astimezone()
+        self.w.store.data["schedule"] = {"days": [*range(7)], "start": f"{opens:%H:%M}", "end": f"{opens + timedelta(minutes=10):%H:%M}"}
+        with mock.patch("desk_core.worker.now", lambda: self.at):
+            self.assertEqual(self.tick(), [])
+            self.run_("card.put", key="w1", body="Merge it?", buttons=["Merge"])
+            self.answer(button="Merge")
+            self.assertEqual(self.tick(5), [])
+            self.state("state.txt", "QUESTION: which base?\n")
+            self.assertEqual(self.tick(5), [])
+            self.calls.clear()
+            self.w.session_status("S1", "Idle")
+            self.assertEqual((self.typed(), self.tick(5)), ([], []))
+            self.say("DONE-x")  # just before they open
+            (said,) = self.tick(14)
+        self.assertIn("Desk: 1 answer, 2 events", said)
+        self.assertEqual(self.told(), ["QUESTION: which base?", "DONE-x"])
 
     def test_a_line_told_by_the_version_before_is_not_told_after_the_update(self):
         self.state("state.txt", "DONE-x\n")

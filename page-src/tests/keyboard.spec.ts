@@ -104,7 +104,7 @@ test("the walk below has every text field of the page", () => {
   const inSource = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((f) => /(?<!\.test|TextSheet|SpokenField)\.tsx$/.test(f))
     .flatMap((f) => readFileSync(src + f, "utf8").match(/<(?:input|textarea|SpokenField)\b[\s\S]*?\/>|contentEditable/g) || [])
-    .filter((tag) => !/type=("checkbox"|"radio"|"file"|\{type\})/.test(tag));
+    .filter((tag) => !/type=("checkbox"|"radio"|"file"|"time"|\{type\})/.test(tag));
   // + the question box under a card, on a desktop only (a phone asks from the card bar, in the sheet: ask.spec.ts),
   // the box that asks a desk (the phone's is the sheet: ask.spec.ts too),
   // and a drafted reply's box: a phone edits it in the sheet from its Edit button (below)
