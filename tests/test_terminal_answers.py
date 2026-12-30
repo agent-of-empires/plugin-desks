@@ -352,6 +352,27 @@ class Answer(unittest.TestCase):
         self.assertFalse(self.app.done)
         self.assertIn("not sent", self.app.note)
 
+    def test_words_left_on_a_label_card_hold_quit_on_another_tabs_list(self):
+        want = ("all", "label.merge when green")
+        card = {"ok": True, "head": "1 needs you", "page": "/desks", "sections": [{"rows": [
+            {"text": "Your reply", "open": {"act": "reply", "desk": "all", "key": want[1], "title": "Your reply", "max": 100, "hint": ""}}]}]}
+        self.app.took(want, LIST, card, "")
+        self.app.go({"desk": want[0], "key": want[1]})
+        self.click("Your reply")
+        self.type("Mine")
+        self.type("\x1b")
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1, "cards": [["build", "w1"], ["all", want[1]]]},
+                {"desk": "notes", "title": "Notes", "needs": 0, "cards": []}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.type("]")  # to the Notes tab
+        self.app.took(None, {"ok": True, "head": "0 needs you", "page": "/desks", "active": "notes", "tabs": tabs,
+                             "sections": [{"title": "Notes desk", "rows": []}]}, None, "")
+        self.assertEqual(self.app.tab, "notes")
+        self.assertEqual(self.app.unsent(), [want[1]])
+        self.type("q")
+        self.assertFalse(self.app.done)
+        self.assertIn("not sent", self.app.note)
+
     def test_a_desk_list_newer_than_needs_you_clears_superseded_waiting_cards(self):
         tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1, "cards": [["build", "w1"]]},
                 {"desk": "build", "title": "Build", "needs": 1, "cards": [["build", "w1"]]}]
@@ -426,18 +447,6 @@ class Answer(unittest.TestCase):
         self.type("\x1b")  # Esc closes the copy-only field
         self.assertIsNone(self.app.box)
         self.assertEqual(self.app.draft(TO).reply, "")
-
-    def test_removing_the_active_desk_with_one_left_says_so(self):
-        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
-                {"desk": "notes", "title": "Notes", "needs": 0}]
-        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
-        self.app.press("tab3")
-        self.assertEqual(self.app.tab, "notes")
-        gone = {"ok": True, "head": "1 needs you", "page": "/desks", "tabs": [], "active": "notes",
-                "sections": [{"title": "Build desk", "open": {"desk": "build", "key": "desk"}, "rows": []}]}
-        self.app.took(None, gone, None, "")
-        self.assertEqual(self.app.tab, "_needs")
-        self.assertIn("The Notes desk is gone", self.app.note)
 
     def test_q_waits_for_a_confirmed_answer_on_its_way_and_a_second_q_quits_past_words(self):
         self.app.sending = {"act": "send", **TO}

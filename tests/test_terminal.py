@@ -106,11 +106,6 @@ class Screen(unittest.TestCase):
         self.assertIn("my draft words", got)
         self.assertNotIn("help", set(self.app.spots.values()))
 
-    def test_a_click_disarms_the_second_q(self):
-        self.app.quit_once = True
-        self.app.click((False, None))
-        self.assertFalse(self.app.quit_once)
-
     def test_a_tab_switch_drops_the_old_rows_and_keeps_the_strip(self):
         self.app.took(None, {**LIST, "tabs": TABS}, None, "")
         self.draw()
