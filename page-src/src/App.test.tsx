@@ -1518,7 +1518,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
   if (o.calm) for (const b of Object.values(bodies)) b.items = b.items!.filter((x) => x.state !== "open");
   const acks: Record<string, string> = {};
   const worker = { viewed: [o.desk ?? "build"], gone: [] as string[] };
-  const more: { progress?: Frame["progress"]; way?: Record<string, number>; refuse?: string; refuseAsk?: string; refusePause?: string; state?: Record<string, DeskRow["state"]>; paused?: string } = {};
+  const more: { progress?: Frame["progress"]; way?: Record<string, number>; refuse?: string; refuseAsk?: string; refusePause?: string; elsewhere?: string; state?: Record<string, DeskRow["state"]>; paused?: string } = {};
   let on = o.on ?? ["build", "review"];
   let push: Parameters<Bridge["subscribe"]>[0] = () => {};
   const bridge: Bridge = {
@@ -1541,6 +1541,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
         }
         for (const b of Object.values(f.bodies!)) if ("off" in b) Object.assign(b, o.off);
         for (const id of worker.gone) delete f.bodies![id];
+        if (more.elsewhere) (body.entries[1].payload as Frame) = { desks: { rows: [], from: 0, total: 0, cards: 0, need: 0, elsewhere: more.elsewhere } };
         return structuredClone(body) as T;
       }
       if (method === "action" && p?.method === "desk.open") {
@@ -2073,6 +2074,20 @@ describe("one page for every desk", () => {
     const off = within(await screen.findByRole("main", { name: "Desk off" }));
     expect(off.getByText("The Review desk has not started. /d/definition.json can't be used: it is cut short.")).toBeTruthy();
     expect(off.queryByRole("button")).toBeNull();
+  });
+
+  it("says only that the desks run in another aoe, and shows them once they are here", async () => {
+    const t = twoDesks({});
+    await screen.findByRole("navigation", { name: "Cards" });
+    t.more.elsewhere = "Desks is already running in another aoe.";
+    await act(() => t.store.poll());
+    expect(screen.getByText("Desks is already running in another aoe.")).toBeTruthy();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    t.more.elsewhere = undefined;
+    await act(() => t.store.poll());
+    expect(screen.getByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Cards" })).toBeTruthy();
   });
 
   it("a refused Turn on says why", async () => {

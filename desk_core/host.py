@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import definition, roster, slots, state, view, watch
+from . import alone, definition, roster, slots, state, view, watch
 from .choices import Choices
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
@@ -130,6 +130,10 @@ class Host:
         self.threaded = False
         self.main_thread = None
         self.started = threading.Event()
+        self.folder = None  # the lock on the data folder, held until this program ends (alone.py)
+        self.barred = ""  # why no command is taken yet, while the folder is not this program's
+        self.over = threading.Event()  # run() is through, or this program is about to end
+        self.elsewhere = False  # another program keeps it: what comes in is dropped
         self.outbox = {}
         self.out_ready = threading.Condition()
         self.t = Transport(inp, out, self.route, self.provider_call)
@@ -527,7 +531,14 @@ class Host:
             if did not in self.workers:
                 log(f"{did}: turned on")
                 store = self.taken_over(did)
-                w = Worker(self.registry[did], host=self, store=store)
+                try:
+                    w = Worker(self.registry[did], host=self, store=store)
+                except OSError as e:  # its cards may all be there still: never an empty desk in their place
+                    if store:
+                        self.left[did] = store
+                    self.hold(did, f"The desk's file can't be read right now ({e.strerror or type(e).__name__}). Nothing in it was changed, and the "
+                                   f"desk tries again within a minute. The file: {self.root / did / 'desk.json'}")
+                    continue
                 self.workers[did] = w
                 try:
                     with as_desk(did):
@@ -639,6 +650,10 @@ class Host:
                 worker.orch.unwanted(*res, self.spawn)
 
     def route(self, method, params):
+        if method == "__eof__" and self.threaded:
+            threading.Thread(target=self.end_soon, daemon=True).start()
+        elif self.elsewhere:
+            return
         if method == "draft.open":  # at once: the page's next request, which does not queue, has the pass
             return self.attachments.open(params)
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
@@ -651,6 +666,8 @@ class Host:
         if not method.startswith("provider."):
             raise LookupError(method)
         name = method[len("provider."):]
+        if self.barred:
+            return view.alone(self.barred) if name == "desks.view" and self.barred == alone.SAID else {"ok": False, "error": self.barred}
         if name == "desks.media":
             return self.media_part(params)
         if name == "desks.attach":
@@ -768,13 +785,31 @@ class Host:
         return [*((m, m[0]) for m in (w.msgs.values() if w else ())),
                 *((x, x.get("msg")) for x in (self.said, self.refused.get(did, {}), self.unnamed.get(did, {})))]
 
+    def end_soon(self):
+        """aoe is gone. The program ends after the page actions that came before, and with the state lock: never within a save."""
+        if self.over.wait(alone.END_AFTER):
+            return
+        self.actions.put(("__end__", {}))
+        if not self.over.wait(alone.END_MOST):
+            alone.leave()
+
     def run(self):
+        try:
+            return self.work()
+        finally:
+            self.over.set()
+
+    def work(self):
         self.threaded, self.main_thread = True, threading.get_ident()
         self.jobs.put(("__start__", {}))
+        self.folder = alone.take(self.root)
+        self.barred = "" if self.folder else alone.STARTING
         threading.Thread(target=self.sender, daemon=True).start()
+        threading.Thread(target=self.t.reader, daemon=True).start()
+        if not self.folder and not self.wait_for_folder():
+            return 0
         threading.Thread(target=self.serve_actions, daemon=True).start()
         threading.Thread(target=self.maker, daemon=True).start()
-        threading.Thread(target=self.t.reader, daemon=True).start()
         if TICK > 0:
             threading.Thread(target=self.ticker, daemon=True).start()
         while True:
@@ -784,6 +819,26 @@ class Host:
             self.job(method, params)
             if method == "__start__":
                 self.started.set()
+
+    def wait_for_folder(self):
+        """Another program has the data folder: whether this one got it before GIVE_UP. After that it only says so, until aoe ends it."""
+        began = time.monotonic()
+        while not self.t.closed.wait(alone.LOOK_EVERY):
+            self.folder = alone.take(self.root)
+            if self.folder:
+                self.barred = ""
+                return True
+            waited = time.monotonic() - began
+            if waited >= alone.SAY_AFTER and self.barred != alone.SAID:
+                self.barred = alone.SAID
+                log(alone.SAID)
+                self.page_rev += 1
+                self.send_state("page", slots.PAGE_ID, view.nothing(alone.SAID, self.page_rev))
+                self.send_state(*slots.alone(alone.SAID))
+            if waited >= alone.GIVE_UP:
+                self.elsewhere = True
+                self.t.closed.wait()
+        return False
 
     def job(self, method, params):
         with self.lock:
@@ -799,6 +854,10 @@ class Host:
         self.started.wait()
         while True:
             method, params = self.actions.get()
+            if method == "__end__":
+                with self.lock:
+                    self.over.set()
+                    alone.leave()
             self.job(method, params)
 
     def sender(self):

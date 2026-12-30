@@ -63,6 +63,12 @@ def row(r):
             **({"sublabel": ", ".join(says[1:])} if says[1:] else {}), "href": f"{PAGE}?link={r['id']}"}
 
 
+def alone(said):
+    """The pane while another Desks program has the data folder."""
+    return "home-pane", HOME_ID, {"title": TITLE, "icon": ICON, "href": PAGE, "blocks": [
+        {"kind": "row", "icon": ICON, "label": said.partition(".")[0], "tone": QUIET, "value": "Open desks", "href": PAGE, "tooltip": said}]}
+
+
 def build_slots(desks, designs=()):
     """`desks`: every one, as on the page's list (Host.desk_row); with none, the pane's one row is the way to choose them.
     `designs`: the desks being designed that need the maintainer, one row for them all."""

@@ -122,6 +122,30 @@ class Desks(unittest.TestCase):
         return key
 
 
+class Unread(Desks):
+    def test_a_desk_whose_file_cannot_be_read_waits_for_it_with_its_cards(self):
+        self.host.start()
+        self.put_card("build", "First")
+        self.host.workers["build"].save()
+        file, real = self.root / "build" / "desk.json", open
+        was = file.read_bytes()
+
+        def refused(path, *a, **kw):
+            if Path(path) == file:
+                raise PermissionError(13, "Permission denied")
+            return real(path, *a, **kw)
+        with mock.patch("desk_core.store.open", refused, create=True):
+            self.restart()
+            self.host.handle("__tick__", {})
+            self.assertEqual(self.on(), ["notes"])
+            why = self.page("build")["why"]
+            self.assertIn("The desk's file can't be read right now (Permission denied).", why)
+            self.assertIn(why, self.host.provider_call("provider.build.state", {})["error"])
+        self.assertEqual((file.read_bytes(), [f.name for f in file.parent.iterdir() if "unreadable" in f.name]), (was, []))
+        self.host.handle("__tick__", {})
+        self.assertEqual([it["title"] for it in self.host.workers["build"].store.items.values()], ["First"])
+
+
 class OffAndOn(Desks):
     """The Build desk turned off, and mostly on again, while something of it still waits for aoe or GitHub."""
 
@@ -195,6 +219,14 @@ class OffAndOn(Desks):
         self.host.handle("__tick__", {})
         self.assertEqual((self.host.workers["build"].store.data["relays"], self.on_disk()["relays"]), ([], []))
         self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"].count("S1"), 1)
+
+    def test_a_desk_that_cannot_be_made_again_at_first_goes_on_with_its_store(self):
+        self.set("build", False)
+        with mock.patch.object(W.Worker, "__init__", side_effect=OSError(24, "Too many open files")):
+            self.set("build", True)
+        self.assertIn("Too many open files", self.host.held["build"])
+        self.host.handle("__tick__", {})
+        self.assertIs(self.host.workers["build"].store, self.old.store)
 
     def test_a_start_that_fails_late_leaves_the_worker_that_came_after_it(self):
         start, new = W.Worker.start, []

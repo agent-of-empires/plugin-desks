@@ -9,7 +9,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AskSaid } from "./components/AskDesk";
 import { CardView, SessionGone } from "./components/Cards";
-import { DeskOff } from "./components/DeskOff";
+import { DeskOff, Elsewhere } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
 import { OrchSaid } from "./components/OrchButton";
 import { ReadsWait } from "./components/ReadsWait";
@@ -335,6 +335,7 @@ export default function App({ store }: { store: DeskStore }) {
       ))}
     </>
   );
+  if (s.desks?.elsewhere) return <Elsewhere>{s.desks.elsewhere}</Elsewhere>;
   return (
     <ImagesCtx value={!!s.ctx.webImages}>
       <div className="flex h-full flex-col overflow-hidden bg-page text-sm text-text-primary">
