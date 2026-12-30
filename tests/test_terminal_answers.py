@@ -423,14 +423,37 @@ class Answer(unittest.TestCase):
         self.app.press("quit")
         self.assertFalse(self.app.done)
         self.assertIn("on its way", self.app.note)
+        self.app.press("quit")  # a second q does not quit past an answer on its way
+        self.assertFalse(self.app.done)
+        shown = " ".join(clean(x) for x in self.draw(60, 24))
+        self.assertIn("on its way", shown)  # and Sending... does not hide the refusal
         self.app.sending = None
         self.click("One")  # a picked option counts as unsent
         self.assertEqual(self.app.unsent(), ["w1"])
         self.type("q")
         self.assertFalse(self.app.done)
         self.assertIn("not sent", self.app.note)
+        self.app.click((False, None))  # a click is a new action
+        self.type("q")
+        self.assertFalse(self.app.done)
         self.type("q")
         self.assertTrue(self.app.done)
+
+    def test_a_reply_for_another_tab_does_not_move_the_active_one(self):
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "build", "title": "Build", "needs": 1},
+                {"desk": "notes", "title": "Notes", "needs": 0}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.app.press("tab3")
+        self.assertEqual(self.app.tab, "notes")
+        old = {"ok": True, "head": "1 needs you", "page": "/desks", "tabs": [], "active": "build",
+               "sections": [{"title": "Build desk", "open": {"desk": "build", "key": "desk"}, "rows": []}]}
+        self.app.took(None, old, None, "")
+        self.assertEqual(self.app.tab, "notes")
+        self.assertNotIn("gone", self.app.note)
+        gone = {**old, "active": "notes"}
+        self.app.took(None, gone, None, "")
+        self.assertEqual(self.app.tab, "_needs")
+        self.assertIn("The Notes desk is gone", self.app.note)
 
     def test_every_size_holds_a_field_and_a_confirm_and_every_key_shows(self):
         for opened in ("Your reply", "[ Send the answer ]"):

@@ -95,7 +95,8 @@ def only_desk(sections, did):
         group = s.get("group")
         if group:
             desks = [d for d in group.get("desks") or [] if d == did] or [did]
-            section["group"] = {**group, "desks": desks}
+            opens = group.get("opens") or {}
+            section["group"] = {**group, "desks": desks, "open": opens.get(did, group.get("open", False))}
             section["note"] = str(len(rows))
         out.append(section)
     return out
@@ -193,7 +194,7 @@ def listed(host, by_time=False, tab=None):
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
     out[:0] = waits_on_github(host)
-    out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
+    out += [*folded(host.workers.values(), groups), *loose([w for w in host.workers.values() if tab in (None, TAB_NEEDS, w.desk.id)])]
     orch = []
     for w in host.workers.values():
         orch += [ask] if (ask := asking(host, w)) else []
@@ -327,9 +328,12 @@ def folded(workers, groups):
         if g == "need" or not groups[g]:
             continue
         dids = [*dict.fromkeys(r["open"]["desk"] for r in groups[g])]
-        is_open = all(not w.store.data["listFolds"].get(g, g in FOLDED) for w in workers if w.desk.id in dids)
+        opens = {w.desk.id: not w.store.data["listFolds"].get(g, g in FOLDED) for w in workers if w.desk.id in dids}
+        group = {"name": g, "desks": dids, "open": all(opens.values())}
+        if len(opens) > 1:  # a desk tab picks its own desk's value
+            group["opens"] = opens
         out.append({"title": label, "note": f"{today} today, {len(groups[g])} in all" if g == "done" and today else str(len(groups[g])), "rows": groups[g],
-                    "fold": True, "group": {"name": g, "desks": dids, "open": is_open}})
+                    "fold": True, "group": group})
     return out
 
 

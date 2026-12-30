@@ -79,6 +79,27 @@ class View(Shown):
         done = next(s for s in build["sections"] if s.get("title") == "Done")
         self.assertEqual((done["group"]["desks"], done["note"]), (["build"], "1"))
 
+    def test_loose_prs_are_counted_per_desk_tab_and_shared_by_desks_that_see_them(self):
+        pr = {"repo": "acme/widgets", "num": 5, "title": "Loose work", "told": True}
+        other = {"repo": "acme/widgets", "num": 6, "title": "Only build", "told": True}
+        self.w.store.data["look"]["loose"] = {"acme/widgets#5": pr, "acme/widgets#6": other}
+        self.host.workers["notes"].store.data["look"]["loose"] = {"acme/widgets#5": pr}
+        build = next(s for s in self.view(tab="build")["sections"] if s.get("title") == "Open PRs on no item")
+        self.assertEqual((build["note"], len(build["rows"])), ("2", 2))
+        notes = next(s for s in self.view(tab="notes")["sections"] if s.get("title") == "Open PRs on no item")
+        self.assertEqual((notes["note"], [r["text"] for r in notes["rows"]]), ("1", ["widgets#5 Loose work"]))
+
+    def test_a_group_is_open_as_the_desk_tab_keeps_it(self):
+        self.put("item.put", title="Queued build", repo=REPO, stage="queued", **CONTEXT)
+        out = self.host.provider_call("provider.notes.item.put", {**CONTEXT, "title": "Queued notes", "repo": REPO, "stage": "queued"})
+        self.assertTrue(out["ok"], out)
+        self.w.store.data["listFolds"] = {"queued": False}  # Build keeps Queued open
+        self.host.workers["notes"].store.data["listFolds"] = {"queued": True}
+        build = next(s for s in self.view(tab="build")["sections"] if s.get("title") == "Queued")
+        notes = next(s for s in self.view(tab="notes")["sections"] if s.get("title") == "Queued")
+        self.assertEqual((build["group"]["open"], build["group"]["desks"]), (True, ["build"]))
+        self.assertEqual((notes["group"]["open"], notes["group"]["desks"]), (False, ["notes"]))
+
     def test_one_desk_hides_the_tabs(self):
         root = Path(self.tmp.name) / "one"
         (root / "build").mkdir(parents=True)

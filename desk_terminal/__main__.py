@@ -49,6 +49,7 @@ HELP_GROUPS = (
 MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1003h\x1b[?1006h", "\x1b[?1006l\x1b[?1003l\x1b[?1000l"
 PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"  # a paste comes between \x1b[200~ and \x1b[201~
 TOKEN = re.compile(r"\x1b\[200~(?P<paste>.*?)\x1b\[201~|\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O][0-9;]*[A-Za-z~]|\x1b[^\x1b\[O]|\x1b|.", re.S)
+FULL = re.compile(r"^\x1b(?:\[(?:[0-9]+;)*\d*[A-Z~]|O[A-Z])$")  # a complete terminal key: an arrow with a modifier, F1-F12, Home, End
 WHEEL = {64: -3, 65: 3}
 MOVED, NO_BUTTON = 32, 3  # in a report's button: the mouse moved; none is down
 PLACES = ("desk", "instructions", "manage")  # what is no card
@@ -83,7 +84,7 @@ def joined(rest, text, late):
     if late and rest:
         before, pending = keys(rest)
         cross = got[len(before):len(before) + 1]
-        whole = bool(cross) and (isinstance(cross[0], tuple) or (isinstance(cross[0], str) and (cross[0] in KEYS or cross[0] in BOX_KEYS)))
+        whole = bool(cross) and (isinstance(cross[0], tuple) or (isinstance(cross[0], str) and (cross[0] in KEYS or cross[0] in BOX_KEYS or FULL.match(cross[0]))))
         if pending and not left and cross and not whole:
             got, left = [*keys(rest, over=True)[0], *keys(text)[0]], keys(text)[1]
     return got, left
@@ -132,11 +133,10 @@ class App:
     def took(self, want, view, card, error):
         """A look's answer. What was read last stays while there is no new one."""
         self.trouble = f"No answer from the desks, trying again: {error}" if error else ""
-        if view:
+        if view and view.get("active") in (None, self.tab):  # a list for another tab is out of date: wait for this tab's own
             self.sync_tabs(view)
-            if view.get("active") in (None, self.tab):  # a list for another tab is out of date
-                self.list = view
-                self.see_tab(view)
+            self.list = view
+            self.see_tab(view)
         if card:
             self.cards[want] = card
             hold, was = card.get("hold"), self.undoable
@@ -328,14 +328,14 @@ class App:
             return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
 
         box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box and not self.help_open else []
-        bar, self.spots = keybar(self.hints(), cols, self.style, 3 if rows >= 16 else 1, over, down)
+        bar, self.spots = keybar(self.hints(), cols, self.style, 3 if rows >= 16 else 1, over, down, None if isinstance(self.box, Editor) else "help")
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
         trouble = self.trouble or ("" if self.list else "Reading the desks…") or (
             f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
             if self.late and self.unsent() else "")
         left = self.taking()
         note = f"Sent. u takes it back ({math.ceil(left)} s); n goes to the next card." if left and not self.box else self.note
-        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else note, self.style, build, box, bar, tabs_row)
+        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending and not self.note else note, self.style, build, box, bar, tabs_row)
         named, height = self.body
         self.tabs_at = top - 1 if tabs_row is not None else None
         self.tab_spots = tab_spots
@@ -478,6 +478,7 @@ class App:
         if isinstance(got, str):
             return self.press(got, self.clock())
         right, name = got
+        self.quit_once = False  # a click is a new action: a second q no longer quits past the warning
         if self.reading and not right:
             self.leave()
         self.note, self.reading = "", right
@@ -510,6 +511,7 @@ class App:
                 self.at = None
                 self.unselect()
             if isinstance(x, tuple) and x[0] == "paste":
+                self.quit_once = False
                 if isinstance(self.box, Editor):
                     self.box.insert(x[1])
                 else:
@@ -649,14 +651,14 @@ class App:
         if key == "quit":
             if isinstance(self.box, Editor) and self.box.text.strip():
                 self.note = "Not quit: your words are not sent. Esc keeps them and closes the field."
+            elif self.out or self.sending:
+                self.note = "Not quit yet: an answer is on its way. Press q again when it is sent."
             elif words := self.unsent():
                 if self.quit_once:
                     self.done = True
                 else:
                     self.quit_once = True
                     self.note = f"Not quit: what you wrote on {', '.join(map(clean, words))} is not sent. Press q again to quit and lose it, or open it to send it."
-            elif self.out or self.sending:
-                self.note = "Not quit yet: an answer is on its way. Press q again when it is sent."
             else:
                 self.done = True
             return
@@ -669,7 +671,8 @@ class App:
                 self.help_pane.scroll((self.help_pane.height - 1) * (1 if key == "pgdn" else -1))
             return
         if key == "help":
-            self.open_help()
+            if not isinstance(self.box, Editor):  # typing stays in the field, not under a help view
+                self.open_help()
             return
         if key in ("tab.next", "tab.prev") or (key.startswith("tab") and (key[3:].isdigit() or key.startswith("tab:"))):
             if not self.box:

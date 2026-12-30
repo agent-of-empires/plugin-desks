@@ -282,10 +282,10 @@ def titled(name, width, style, active, over=False, down=False):
     return f"{ink(line, bar)}{gap}{ink(word, name)}{gap}{ink(line, bar * (width - cells(name) - 3))}" if width > 6 else ink(line, bar * width)
 
 
-def keybar(hints, cols, style, most=1, over=None, down=False):
+def keybar(hints, cols, style, most=1, over=None, down=False, marker="help"):
     """The keys, in as many rows as they need and may have, and where each stands: (rows, {(row, from, to): what a click on it presses}).
     over: what the one under the mouse presses; down: so is the button. A hint that does not fit leaves `… ?` at the end:
-    the bar never drops an action silently."""
+    the bar never drops an action silently; marker is what a click on `?` presses, None when it is inert."""
     rows_h, at, dropped = [[]], 0, False
     for item in hints:
         key, word = item[0], item[1]
@@ -303,7 +303,7 @@ def keybar(hints, cols, style, most=1, over=None, down=False):
         width = lambda items: sum(cells(f"{k} {w}") for k, w, _ in items) + 2 * (len(items) - 1)
         while row and width(row) + 2 + 3 > cols:
             row.pop()
-        rows_h[-1] = [*row, ("…", "?", None)]
+        rows_h[-1] = [*row, ("…", "?", marker)]
     out, spots = [], {}
     for r, items in enumerate(rows_h):
         pieces_out, from_ = [], 0
@@ -408,12 +408,15 @@ def linked(note, cols):
 
 def frame(cols, rows, head, trouble, note, style, build, box, keys, tabs_row=None):
     """The whole screen: the count, what is wrong, the tab strip, build(height)'s rows, a note, the open box and keys' rows; and where the second begins."""
-    top = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
-    top += [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:4] if trouble else [])]
-    if tabs_row is not None:
-        top.append(tabs_row)
+    head_rows = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
+    trouble_rows = [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:4] if trouble else [])]
+    tab_rows = [tabs_row] if tabs_row is not None else []
     # a phone's browser takes a tap beside an address as one on it, so the keys keep their distance
     foot = [ink(style["note"], x) for x in ([*linked(note, cols)[:5], ""] if note else [])]
     foot += box
+    show = len(trouble_rows)
+    if box:  # the open box stays in the frame: the header gives its rows first, keeping the head and tabs
+        show = min(show, max(0, rows - len(keys) - len(head_rows) - len(tab_rows) - len(foot) - 1))
+    top = [*head_rows, *trouble_rows[:show], *tab_rows]
     out = [*top, *build(max(1, rows - len(top) - len(foot) - len(keys))), *foot]
     return [*out[:max(0, rows - len(keys))], *keys][:rows], len(top)

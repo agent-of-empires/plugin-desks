@@ -112,6 +112,22 @@ class Screen(unittest.TestCase):
         self.assertEqual(joined("\x1b", "[A", True), (["\x1b[A"], ""))
         self.assertEqual(joined("\x1b", "q", True), (["\x1b", "q"], ""))
         self.assertEqual(joined("\x1b[1", "o", True), (["o"], ""))
+        self.assertEqual(joined("\x1b", "[1;5C", True), (["\x1b[1;5C"], ""))
+        self.assertEqual(joined("\x1b", "[15~", True), (["\x1b[15~"], ""))
+
+    def test_a_small_screen_keeps_the_editor_visible_and_the_help_marker_is_inert_in_it(self):
+        self.app.took(None, {**LIST, "tabs": TABS}, None, "No answer from the desks, trying again: " + "a long reason " * 8)
+        self.draw(32, 10)
+        self.assertIn("help", set(self.app.spots.values()))
+        self.app.box = Editor({"act": "reply", "title": "Your reply", "hint": "", "max": 100, "desk": "build", "key": "w1"}, "my draft words")
+        got = "\n".join(self.draw(32, 10))
+        self.assertIn("my draft words", got)
+        self.assertNotIn("help", set(self.app.spots.values()))
+
+    def test_a_click_disarms_the_second_q(self):
+        self.app.quit_once = True
+        self.app.click((False, None))
+        self.assertFalse(self.app.quit_once)
 
     def test_small_screens_keep_the_strip_and_the_error(self):
         self.app.took(None, {**LIST, "tabs": TABS}, None, "")
