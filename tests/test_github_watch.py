@@ -363,7 +363,7 @@ class Watch(Watched):
             ("ci", None, "failure"), ("review", "carol", "CHANGES_REQUESTED"), ("review_comment", "carol", None), ("comment", "dave", None)])
         self.assertEqual({k: ev["new"][2][k] for k in ("id", "line", "untrusted")},
                          {"id": 6, "line": 10, "untrusted": {"path": "src/a.py", "text": "Rename this."}})
-        self.assertEqual(ev["new"][0]["text"], "test")
+        self.assertEqual(ev["new"][0]["untrusted"], {"text": "test"})
         full = build(self.w.store.data, "w1")["focus"]["watch"]
         self.assertEqual({k: full[k] for k in ("pr", "state", "ci", "approved", "changes")},
                          {"pr": 12, "state": "open", "ci": "failure", "approved": 0, "changes": 1})
@@ -705,7 +705,7 @@ class Findings(Watched):
             if isinstance(x, dict):
                 return [y for k, v in x.items() if k != "untrusted" for y in outside(v)]
             return [y for v in x for y in outside(v)] if isinstance(x, list) else [x] if "Theirs" in str(x) else []
-        self.assertEqual(outside([[x for x in new if x["what"] != "ci"], whole, concise]), [])
+        self.assertEqual(outside([new, whole, concise]), [])
 
     def test_a_thread_is_settled_also_when_no_review_was_ever_read(self):
         self.gh.fail = {f"{P}/pulls/12/reviews?per_page=100"}
@@ -1117,8 +1117,8 @@ class OnChecks(Watched):
         self.gh.merge = {12: {"mergeStateStatus": "BLOCKED", "reviewDecision": "REVIEW_REQUIRED", "isInMergeQueue": True}}
         (ev,) = self.look()
         self.assertEqual(self.at_once, [True])
-        self.assertEqual(ev["new"], [{"what": "ci", "state": "failure", "head": "h1", "text": "test", "open": ", ".join(f"lint {i:03}" for i in range(60)), "canMerge": False,
-                                      "merge": "blocked", "review": "review_required", "queued": True}])
+        self.assertEqual(ev["new"], [{"what": "ci", "state": "failure", "head": "h1", "untrusted": {"text": "test", "open": ", ".join(f"lint {i:03}" for i in range(60))},
+                                      "canMerge": False, "merge": "blocked", "review": "review_required", "queued": True}])
         self.gh.routes[self.CI] = checks(("test", "completed", "success"))
         self.gh.merge = {}
         (ev,) = self.look()

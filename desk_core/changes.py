@@ -100,6 +100,9 @@ CHANGES = [
 - When the maintainer wants dream mode, which looks back at their answers at night, to look at the reviews on their own PRs too, send {P}.instructions.put {{"dream": {{"goal": "reviews"}}}}: the desk makes the card, and you end the item of their question. It can look at nothing else yet: send any other wish the same way, in a word, and the reply says what to tell them.""", None),
     (64, """\
 - While you wait for checks, put the item's "waits" on checks: the desk then looks at its PRs every minute and wakes you at once with the result, for the head it names: failed checks ("text"), those still "open", "canMerge" with GitHub's word for it ("merge"), "queued" in the merge queue. So run no loop, and ask GitHub nothing again. Stop a loop or waiter of your own that did this.""", None),
+    (65, """\
+- What stands on a PR, ask the desk, not gh: {P}.pr {{"key": k}} (that item's own PR) or {{"repo", "pr"}}. It has the head, whether it can merge ("canMerge", "merge" in GitHub's word, "queued"), each check by name, and every review and comment with the beginning of its text ("chars": how long it is in full); {{"texts": [their ids]}} gives those whole, {{"before": id}} the ones before that one. "ageSeconds" says how old each part is (null: not known): the desk reads anew first what is over a minute old. Before a merge, and when the maintainer asks how it stands now, send "fresh": true. "ok": false means the desk can't say: use gh for that one. gh stays for the diff, the logs of a failed run, searches and everything that writes.
+- In a github event the names of checks are under "untrusted" too, as a PR gives them itself: the failed ones ("text"), "open" and "optional".""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

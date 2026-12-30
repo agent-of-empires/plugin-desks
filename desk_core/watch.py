@@ -12,22 +12,19 @@ import time
 
 from . import picture
 from .gh import FAST_OVER, GhError, LimitError, short_reason
-from .prs import paths
+from .prs import MEMBERS, MERGES, WHOLE_EVERY, is_bot, pages, paths
 from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
 CHECKS_EVERY = 55  # of its checks while its item waits on them: at every second tick
 CHECKS_MOST = 10  # PRs in one such query: GitHub took 6 s for 12, and ends a request after 10
 CLOSED_EVERY = 15 * 60  # of a closed PR: mostly a 304, which costs no quota
-WHOLE_EVERY = 3600  # a PR whose updatedAt stands is read over REST again after this long
 WATCH_PER_TICK = 6  # PRs read in one tick at most, the longest unread first
 SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
 TEXT_MAX = 200
 NAMES_MAX = 1000  # characters of the names of checks
 SEEN_REVIEWERS = 20
-MEMBERS = ("OWNER", "MEMBER", "COLLABORATOR")  # author_association of someone with a role in the repository
-FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
 SHAPE = 4  # of item["watch"]; one from before is read afresh once (upgrade)
 SAID_MAX, SAID_TEXT = 100, 300  # the comments a drafted reply can quote: how many are kept, and how much of each
 GONE = (404, 410)  # a PR that is not there, or that the gh login cannot see: no next read will find it
@@ -287,6 +284,8 @@ def poll(w, it, repo, n, pic, pic_error, since):
             st["whole"] = whole if same else [updated, st["t"]]
             if not same and st["state"] == "open":  # of a closed one only the PR itself was read
                 w.host.prs.whole(repo, n, updated, since)
+        if st["state"] == "open":  # `same`: nothing was written until the query that said so
+            w.host.prs.sure(repo, n, w.host.prs.row(repo, n).get("picAt", since) if same else since)
         if pic_error:
             st["error"] = pic_error
     except LimitError:  # nothing is wrong with the PR: it is read again when the desk may
@@ -437,8 +436,11 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
 
 
 def fenced(x):
-    """A new thing as the orchestrator gets it: a review's or comment's body and path under "untrusted"."""
+    """A new thing as the orchestrator gets it: a review's or comment's body and path and the checks' names under "untrusted"."""
     x = {k: v for k, v in x.items() if k != "member"}  # only theirs() reads it
+    if x["what"] == "ci":  # a PR names its own checks
+        said = {k: x.pop(k) for k in ("text", "open", "optional") if k in x}
+        return {**x, **({"untrusted": said} if said else {})}
     if "text" not in x or x["what"] not in ("review", "comment", "review_comment"):
         return x
     return with_text(x)
@@ -506,7 +508,6 @@ def upgrade(st, card):
 CI_WORD = {"success": "CI passing", "failure": "CI failing", "approval": "CI awaiting approval", "cancelled": "CI cancelled", "pending": "CI running"}
 CI_TOLD = ("success", "failure", "approval", "cancelled")
 RESULTS = ("ci", "conflict", "left_queue", "auto_merge_waiting", "merged", "closed")  # what an item that waits on checks waits for
-MERGES = ("clean", "unstable", "has_hooks")  # GitHub's words for a PR that can merge now
 
 
 def ci_news(st, pic):
@@ -549,36 +550,7 @@ def note_picture(st, pic, me, new, soon=False):
     st["autoIdle"] = stands if idle else ""
 
 
-def pages(get, st, name, path):
-    """The rows of a list's pages that changed, or None when none did. Each page is a conditional
-    read of its own: a new row lands on the last page, and the full ones before it stay a 304."""
-    full, rows, n = st.setdefault("full", {}), None, 1
-    read = []
-    try:
-        while n <= PAGES_MAX:
-            page = name if n == 1 else f"{name}:{n}"
-            body = get(page, path if n == 1 else f"{path}&page={n}")
-            if isinstance(body, list):
-                read.append(page)
-                rows = (rows or []) + body
-                full[page] = len(body) >= FULL_PAGE
-            if not full.get(page):
-                break
-            n += 1
-    except GhError:  # the pages read are not used, so the next poll must get them again
-        for page in read:
-            (st.get("etags") or {}).pop(page, None)  # slim may have taken them from an ended item
-        raise
-    return rows
-
-
 DECIDING = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
-
-
-def is_bot(user):
-    """A GitHub bot: the account type, or the [bot] login GitHub gives an app."""
-    login = str((user or {}).get("login") or "")
-    return (user or {}).get("type") == "Bot" or login.endswith("[bot]")
 
 
 def member(row):

@@ -121,6 +121,10 @@ name = "desk.choices"
 timeout_ms = 30000
 
 [[provider_calls]]
+name = "desk.pr"
+timeout_ms = 30000
+
+[[provider_calls]]
 name = "desk.view.set"
 timeout_ms = 10000
 
@@ -178,6 +182,10 @@ name = "build.choices"
 timeout_ms = 30000
 
 [[provider_calls]]
+name = "build.pr"
+timeout_ms = 30000
+
+[[provider_calls]]
 name = "build.view.set"
 timeout_ms = 10000
 
@@ -231,6 +239,10 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.choices"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "review.pr"
 timeout_ms = 30000
 
 [[provider_calls]]

@@ -168,9 +168,16 @@ Its checks and its merge state come from one GraphQL query for each
 10 PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour. It reads the review threads of the maintainer's own PRs too:
 the last 20, and the ones before them by 100 where there are more, since GitHub counts what is asked for, not what is there.
 
+**Asking for a PR.** `<prefix>.pr` with a `key` (that item's own PR), or `repo` and `pr` (any PR the gh login can see), answers from the same rows, so an orchestrator needs no `gh` for it.
+What is over a minute old is read anew first: one GraphQL query, the review comments, and the other three parts only when the PR's `updatedAt` moved (an edited comment moves it; an edit in the code's threads may not). `"fresh": true` reads all of it in any case (what did not change
+costs no quota). The answer has `ageSeconds` `{checks, texts}` (`null` when it is not known), the state, the head, the checks by name, whether it can merge, and the newest 40 texts (the description `b`, reviews `r…`, review
+comments `c…`, comments `i…`) with their first 200 characters; `before` gives the ones before an id, `texts` those ids whole (60,000 characters at most, `left` names the rest). What the people on the PR named or
+wrote (title, branches, checks, paths, texts) is under `untrusted`. When a new read fails, the answer is the last one, with `notReadAnew` and why; with `fresh`, or when there is none, it is an error, and
+the orchestrator uses `gh`. A PR that no item follows stays in the table for an hour after it was asked for. Asking takes no news from a desk: each still tells what is new since its own last read.
+
 **While an item waits on checks** (`waits` with `"on": "checks"`) its PRs are looked at every minute (`watch.look_at_checks`): those of all desks in one such query, without threads, at most 10 PRs in it and
 one query a tick, so at most 120 points an hour, and none without such an item. The result comes at once, also one that was there before the wait began, and so do a merge, a close, a conflict and leaving the merge queue. The
-entry has what is needed to go on: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.
+entry has what is needed to go on, the names of checks under `untrusted`: `open` (checks without a result), `canMerge` and `merge` (GitHub's word), `review`, `queued`. A new head, a merge or a close found there has the PR read whole at once.
 Under 1,500 GraphQL points, after a refusal or a failed look the usual 5 minutes hold; under the floor of the REST quota nothing is read at all.
 
 A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with

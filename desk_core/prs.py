@@ -6,7 +6,8 @@ import json
 import re
 import time
 
-from .gh import GhError
+from . import picture
+from .gh import GhError, short_reason
 from .rpc import log
 from .store import write_text
 
@@ -14,7 +15,17 @@ FOLDER = ".prs"  # no desk's folder: a desk id begins with a letter
 VERSION = 1  # of a row; one of another version is read again
 ROW_MAX, FOLDER_MAX = 4_000_000, 64_000_000  # bytes of one row's file, and of all
 SWEEP = 3600
-REPO = re.compile(r"[A-Za-z0-9-]{1,100}/[A-Za-z0-9._-]{1,100}")
+KEEP = 3600  # seconds a PR that no item follows stays after a desk asked for it
+WHOLE_EVERY = 3600  # a PR whose updatedAt stands is read over REST again after this long: an edit in the code's threads may not move it
+FRESH = 60  # an answer older than this is read anew first
+THREADS_LATE = 300  # what is resolved is said only when it was read about when the texts were
+SHOWN, BEGIN = 40, 200  # texts in one answer, and how much of each
+TEXTS_MAX = 60_000  # characters of whole texts in one answer
+FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
+MEMBERS = ("OWNER", "MEMBER", "COLLABORATOR")  # author_association of someone with a role in the repository
+MERGES = ("clean", "unstable", "has_hooks")  # GitHub's words for a PR that can merge now
+NAME, NAMES = 100, 100  # characters of a check's name, and how many of one kind
+REPO = re.compile(r"[A-Za-z0-9_-]{1,100}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}")
 PARTS = ("pr", "reviews", "rc", "ic")  # the PR, its reviews, its review comments, its conversation
 SAID = ("id", "state", "submitted_at", "created_at", "updated_at", "commit_id", "html_url", "body", "author_association", "path", "line", "original_line", "in_reply_to_id")
 PR = ("number", "state", "title", "body", "created_at", "merged_at", "html_url", "draft", "author_association", "additions", "deletions", "changed_files")
@@ -51,7 +62,7 @@ class Prs:
         return self.dir / f"{key[0].replace('/', '~')}~{key[1]}.json"  # GitHub has no "~" in either name
 
     def row(self, repo, n):
-        """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when]}"""
+        """{v, parts: {name: {at, etag, body}}, pic, picAt, threads, threadsAt, whole: [updatedAt, when], textsAt, usedAt}"""
         key = (repo.lower(), n)
         if key not in self.rows:
             try:
@@ -81,7 +92,7 @@ class Prs:
                 status, body, tag = self.host.gh.get_cached(path, part and part["etag"])
             except GhError as e:
                 self.failed[key, name] = (began, e)
-                if name == "pr" and e.status == 404:  # gone, or this login may not see it any more
+                if e.status == 404:  # gone, or this login may not see it any more
                     self.forget(repo, n)
                 raise
             self.failed.pop((key, name), None)
@@ -113,14 +124,62 @@ class Prs:
             self.changed.add((repo.lower(), n))
         row["whole"] = [updated, at]
 
+    def sure(self, repo, n, at):
+        """Its texts are as the row has them, by a read of the parts or since its `updatedAt` stands."""
+        self.row(repo, n)["textsAt"] = at
+
+    def stands(self, repo, n, updated, now):
+        """Whether nothing was written on it since all parts were read."""
+        was = self.row(repo, n).get("whole")
+        return bool(updated and was and was[0] == updated and 0 <= now - was[1] < WHOLE_EVERY and self.has(repo, n))
+
+    def read(self, repo, n, every=False):
+        """Read it now for a desk that asks; `every`: each part, also when nothing seems to have changed. Why something of it could not
+        be read, or ""."""
+        began, at = time.time(), paths(repo, n)
+        pics, why = picture.read(self.host.gh, [(repo, n)], {(repo, n)})
+        pic = pics.get((repo, n))
+        if pic:
+            self.note(repo, n, pic, began)
+        elif not why:
+            why = "GitHub gave no checks for it"
+        since = time.time()  # younger than its `updated`, as in a round of the watch
+        stood = not every and pic and self.stands(repo, n, pic["updated"], began)
+        try:
+            self.get(repo, n, "rc", at["rc"], None, since)  # in any case: an edit there may not move `updated`
+            if not stood:
+                self.get(repo, n, "pr", at["pr"], None, since)
+                for name in ("reviews", "ic"):
+                    pages(lambda part, path: self.get(repo, n, part, path, None, since)[0], {}, name, at[name])
+        except GhError as e:
+            self.save()
+            return short_reason(e)
+        if not stood:
+            got = (self.row(repo, n)["parts"].get("pr") or {}).get("body") or {}
+            if pic and pic["updated"] and pic["head"] == (got.get("head") or {}).get("sha"):  # else REST is behind
+                self.whole(repo, n, pic["updated"], since)
+        self.sure(repo, n, began)
+        self.save()
+        return why or ""
+
+    def age(self, repo, n):
+        """{checks, texts}: how many seconds ago each was read, None when never or when the clock was set back since."""
+        row, now = self.row(repo, n), time.time()
+        since = lambda *of: round(now - min(row[k] for k in of)) if all(k in row and row[k] <= now for k in of) else None
+        return {"checks": since("picAt"), "texts": since("textsAt", "threadsAt")}
+
+    def use(self, repo, n):
+        self.row(repo, n)["usedAt"] = time.time()
+
     def has(self, repo, n):
         """Whether every part is there."""
         return all(k in self.row(repo, n)["parts"] for k in PARTS)
 
     def keep(self, followed):
-        """The rows of PRs that no item follows any more go, their files too."""
+        """The rows of PRs that no item follows any more go, their files too; one a desk asked for stays a while."""
         now = time.time()
-        for k in [k for k in self.rows if k not in followed]:
+        asked = lambda r: "usedAt" in r and 0 <= now - r["usedAt"] < KEEP
+        for k in [k for k, r in self.rows.items() if k not in followed and not asked(r)]:
             del self.rows[k]
             self.changed.discard(k)
             drop(self.path(k))
@@ -174,3 +233,91 @@ def usable(row):
                 for name, x in row["parts"].items())
             and isinstance(row.get("pic", {}), dict) and all(when(row[k]) for k in ("picAt", "threadsAt", "textsAt", "usedAt") if k in row)
             and ("whole" not in row or (isinstance(row["whole"], list) and len(row["whole"]) == 2 and when(row["whole"][1]))))
+
+
+def pages(get, st, name, path):
+    """The rows of a list's pages that changed, or None when none did. Each page is a conditional
+    read of its own: a new row lands on the last page, and the full ones before it stay a 304."""
+    full, rows, n = st.setdefault("full", {}), None, 1
+    read = []
+    try:
+        while n <= PAGES_MAX:
+            page = name if n == 1 else f"{name}:{n}"
+            body = get(page, path if n == 1 else f"{path}&page={n}")
+            if isinstance(body, list):
+                read.append(page)
+                rows = (rows or []) + body
+                full[page] = len(body) >= FULL_PAGE
+            if not full.get(page):
+                break
+            n += 1
+    except GhError:  # the pages read are not used, so the next poll must get them again
+        for page in read:
+            (st.get("etags") or {}).pop(page, None)  # slim may have taken them from an ended item
+        raise
+    return rows
+
+
+def listed(row, name):
+    """The rows of a list, from all its pages."""
+    out = []
+    for i in range(1, PAGES_MAX + 1):
+        got = ((row["parts"].get(name if i == 1 else f"{name}:{i}") or {}).get("body")) or []
+        out += got
+        if len(got) < FULL_PAGE:
+            break
+    return out
+
+
+def is_bot(user):
+    """A GitHub bot: the account type, or the [bot] login GitHub gives an app."""
+    login = str((user or {}).get("login") or "")
+    return (user or {}).get("type") == "Bot" or login.endswith("[bot]")
+
+
+def texts(row):
+    """What was written on the PR, the oldest first: [(what a desk says of it, its whole text)]. "b" is its description, r1 a review, c1 a
+    review comment, i1 a comment in the conversation."""
+    pr, out = (row["parts"].get("pr") or {}).get("body") or {}, []
+    current = row.get("threadsAt", 0) >= row.get("textsAt", 0) - THREADS_LATE
+    solved = {t["id"]: t["resolved"] for t in (row.get("threads") or [[]])[0]} if current else {}
+
+    def add(tid, what, r, at, **more):
+        user = r.get("user") or {}
+        out.append(({"id": tid, "what": what, "by": user.get("login") or "ghost", "at": at or "", **({"bot": True} if is_bot(user) else {}),
+                     **({"member": True} if r.get("author_association") in MEMBERS else {}), **{k: v for k, v in more.items() if v not in (None, "")}},
+                    str(r.get("path") or ""), str(r.get("body") or "")))
+    for r in listed(row, "reviews"):
+        if r.get("state") != "PENDING" and (r.get("body") or r.get("state") != "COMMENTED"):  # an empty one only holds its comments
+            add(f"r{r.get('id')}", "review", r, r.get("submitted_at"), state=r.get("state"), commit=r.get("commit_id"))
+    for c in (row["parts"].get("rc") or {}).get("body") or []:
+        root = c.get("in_reply_to_id") or c.get("id")
+        add(f"c{c.get('id')}", "review_comment", c, c.get("created_at"), line=c.get("line") or c.get("original_line"),
+            inReplyTo=c.get("in_reply_to_id") and f"c{c['in_reply_to_id']}", resolved=solved.get(root))
+    for c in listed(row, "ic"):
+        add(f"i{c.get('id')}", "comment", c, c.get("created_at"))
+    out.sort(key=lambda x: x[0]["at"])
+    if pr.get("body"):
+        add("b", "description", pr, pr.get("created_at"))
+        out.insert(0, out.pop())
+    return out
+
+
+def fenced(about, path, text):
+    return {**about, "untrusted": {**({"path": path} if path else {}), "text": text}}
+
+
+def stands(row):
+    """How the PR stands: the desk's and GitHub's own words, and under "untrusted" what the people on it named."""
+    pr, pic = (row["parts"].get("pr") or {}).get("body") or {}, row.get("pic") or {}
+    names = lambda k: [str(x)[:NAME] for x in pic[k][:NAMES]]
+    checks = {k: names(k) for k in ("failed", "open", "passed", "optional") if pic.get(k)}
+    state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
+    return {"url": pr.get("html_url") or "", "author": (pr.get("user") or {}).get("login") or "ghost", "state": pic.get("state") or state,
+            "head": pic.get("head") or (pr.get("head") or {}).get("sha") or "", "createdAt": pr.get("created_at") or "",
+            **({"ci": pic["ci"], "merge": pic["merge"] or "unknown", **({"canMerge": pic["merge"] in MERGES} if pic["merge"] not in ("", "unknown") else {}),
+                **{k: True for k in ("conflict", "queued") if pic.get(k)}, **({"autoMerge": True} if pic.get("auto") else {}),
+                **({"review": pic["review"]} if pic["review"] else {}), **({"requested": pic["requested"]} if pic.get("requested") else {})} if pic else {}),
+            **{name: pr[k] for k, name in (("additions", "additions"), ("deletions", "deletions"), ("changed_files", "changedFiles")) if k in pr},
+            "untrusted": {"title": str(pr.get("title") or "")[:300], "branch": str((pr.get("head") or {}).get("ref") or "")[:300],
+                          "into": str((pr.get("base") or {}).get("ref") or "")[:300], **({"checks": checks} if checks else {})}}

@@ -513,7 +513,7 @@ class Host:
         for did in list(self.workers):
             if did not in want:
                 log(f"{did}: turned off")
-                del self.workers[did]
+                del self.workers[did]  # what it has under way ends, and is saved
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")

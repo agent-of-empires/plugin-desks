@@ -114,7 +114,7 @@ def thread(t):
 
 
 def ci(checks, suites, required):
-    """The head's checks in one word, and the names behind it: {ci, failed, open, optional}; `open`: those that count and have no result yet.
+    """The head's checks in one word, and the names behind it: {ci, failed, open, passed, optional}; `open`: those that count and have no result yet.
 
     Only the latest run of a check counts: an older one, cancelled or failed, was superseded. When the
     branch rules require checks, those alone make the word and `optional` names the others that
@@ -159,4 +159,4 @@ def ci(checks, suites, required):
     else:
         word, names = ("success" if judged else "none"), []
     optional = named(FAILED, [r for r in rows if r not in judged])
-    return {"ci": word, "failed": names, "open": [*named({"pending", "expected"}), *sorted(missing)], "optional": optional}
+    return {"ci": word, "failed": names, "open": [*named({"pending", "expected"}), *sorted(missing)], "passed": named({"success", "neutral", "skipped"}), "optional": optional}

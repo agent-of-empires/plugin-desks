@@ -381,7 +381,7 @@ JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 JSON
 ```
 
-Each desk has the same 14:
+Each desk has the same 15:
 
 | Command | What it does |
 |---|---|
@@ -390,6 +390,7 @@ Each desk has the same 14:
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.choices` | What a session can start with: aoe's profiles and the agents installed here; with `agent`, that agent's models. The setup's questions offer these. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
+| `build.pr` | One pull request as it stands: its checks, whether it can merge, and what was written on it. |
 | `build.item.put` | Make or change an item: title, links, its PRs, the session that hears of its PR, stage, note, context, what is due and what it waits for, and which review findings were answered. A stage on an ended item reopens it. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
