@@ -174,7 +174,8 @@ class Concise(Case):
         self.item(key)["watch"] = {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big}
         whole = self.run_("state", key=key)["item"]
         lean = self.run_("state", key=key, concise=True)["item"]
-        self.assertEqual(whole["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big})
+        said = {"untrusted": {"said": big.pop("said")}}
+        self.assertEqual(whole["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big, **said})
         self.assertEqual(lean["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success"})
         self.assertLess(len(str(lean)), len(str(whole)))
-        self.assertEqual(self.item(key)["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big})
+        self.assertEqual(self.item(key)["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big, **said["untrusted"]})
