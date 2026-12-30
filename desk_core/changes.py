@@ -90,6 +90,10 @@ CHANGES = [
 - The line the desk types has an events command to run as it is. When it names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, leave "ack" out: what you were given once comes again with "again": true.""", None),
     (58, """\
 - A row now shows one status line the desk works out: a card, an answer, a session's question, a wait, what a PR needs, a session working or stopped, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
+    (59, """\
+- The desk can tell a session about its PR itself (a link, no GitHub text): name it on the item with {P}.item.put {{"key", "news": its session id}} ("" takes it off), when the desk instructions let it act on PR news without an OK for each round. On the item's own open PR (not one in "otherPrs"), opened by the maintainer, it then hears of a change request, commented review or review comment from a member or a bot, a member's comment, failed CI and a conflict. A github event with "sentTo" is that: do not pass it on. With none named, on a parked item, or when the desk could not send it, the event has no "sentTo" and is yours to pass on.""", None),
+    (61, """\
+- Dream mode: once a night a dream event, the last in the {P}.events reply, may ask you for one change to the desk instructions; it says how to answer. The card "From dream mode" waits for the maintainer: leave it to them, and with {P}.instructions.put, which would replace it, wait for their answer unless they ask you for a change. The desk also asks by itself whether dream mode should stay on, and carries that answer out.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

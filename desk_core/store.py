@@ -8,6 +8,7 @@ is moved aside like one that does not parse.
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -31,7 +32,7 @@ def empty():
         "nextId": 1,      # the next item number
         "sessions": {},   # session id -> a session the desk started and tracks
         "trashed": {},    # sessions in aoe's trash, their records kept (and counted) until purged or restored
-        "relays": [],     # answers read and not yet in their card's session: {session, key, card, text}
+        "relays": [],     # not yet in their session: answers read {session, key, card, text}, PR notices {session, key, text, news}
         "acpSaid": {},    # session id -> how many notices a structured session's history held at the last one raised; "<id>:rl" -> the seq of the last quota frame raised
         "orch": None,     # the orchestrator's state (orchestrator.empty_state)
         "status": {"lastPass": None},
@@ -41,8 +42,11 @@ def empty():
         "recent": [],
         "feed": [],       # the desk's old conversation, from before the page dropped it: kept, not shown
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
+        "schedule": None,  # working-hours schedule: None off; else {days, start, end}
+        "scheduleHoldUntil": None,  # manual Resume holding the desk running through an off window (ISO time)
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
+        "dream": {},      # when it last dreamed and what came of it (dream.py)
         "notify": False,  # whether the maintainer wants a notification for each new card
         "orchestrator": {},  # {agent?, model?}: this desk's orchestrator session overrides over the global settings
         "every": None,    # minutes between two batches of them (times.EVERY); None: as all desks
@@ -126,6 +130,20 @@ class Store:
         for s in base["sessions"].values():
             if isinstance(s, dict):
                 s.pop("slot", None)
+        # a working-hours schedule must have the right shape and usable times; otherwise treat it as off
+        sched = base.get("schedule")
+        hhmm = r"([01]\d|2[0-3]):[0-5]\d"
+        start = sched.get("start") if isinstance(sched, dict) else None
+        end = sched.get("end") if isinstance(sched, dict) else None
+        ok = (isinstance(sched, dict) and isinstance(sched.get("days"), list)
+              and all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in sched["days"])
+              and isinstance(start, str) and isinstance(end, str)
+              and re.fullmatch(hhmm, start.strip()) is not None and re.fullmatch(hhmm, end.strip()) is not None
+              and start.strip() < end.strip())
+        if sched is not None and not ok:
+            base["schedule"] = None
+        if not isinstance(base.get("scheduleHoldUntil"), (str, type(None))):
+            base["scheduleHoldUntil"] = None
         return base
 
     def set_aside(self, why):

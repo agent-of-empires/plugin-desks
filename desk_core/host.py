@@ -23,6 +23,7 @@ from .choices import Choices
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
+from .dream import Dreams
 from .fields import shown
 from .gh import Gh
 from .labels import SHOWN as LABELS_SHOWN, Labels
@@ -114,6 +115,7 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.designer = Designer(self)
+        self.dreams = Dreams(self)
         self.jobs = Jobs()
         self.actions = queue.Queue()
         self.tick_due = threading.Event()  # a __tick__ is queued or running
@@ -250,6 +252,13 @@ class Host:
         except Exception as e:
             log(f"designer: {what} failed: {type(e).__name__}: {e}")
             return None
+
+    def dreaming(self, what, *args):
+        """The same for the dreams."""
+        try:
+            getattr(self.dreams, what)(*args)
+        except Exception as e:
+            log(f"dream: {what} failed: {type(e).__name__}: {e}")
 
     def approved(self, did, data):
         """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
@@ -783,6 +792,7 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.dreaming("tick")
             self.attachments.sweep()
             self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
@@ -828,6 +838,8 @@ class Host:
         elif method == "session.status.changed" and self.designing("status", params.get("session_id"), params.get("to")):
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
+            if method == "plugin.settings.changed":
+                self.dreaming("switched", params)
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "project.add"):
             self.page_action(method, params)

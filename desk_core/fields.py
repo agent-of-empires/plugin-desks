@@ -27,7 +27,7 @@ COMMANDS = {
     "choices": of("agent"),
     "state": of("key cursor", number="limit", flag="concise", list_="states"),
     "view.set": of("memory", list_="order"),
-    "item.put": {**KEY, **ITEM, **of(flag="parked", list_="settled")},
+    "item.put": {**KEY, **ITEM, **of("news", flag="parked", list_="settled")},
     "item.update": of("key text", number="card"),
     "item.end": of("key as why"),
     "card.put": {**KEY, **of("body session rec head", list_="questions buttons media labels", flag="replies review"), **ITEM},
@@ -35,7 +35,7 @@ COMMANDS = {
     "session.plan": of("key role repo project branch base title brief tool slug", flag="sandbox"),
     "session.attach": {**of("key session role profile tool brief", flag="sandbox"), **ITEM},
     "session.forget": of("key session"),
-    "instructions.put": of("text why"),
+    "instructions.put": {**of("text why"), "dream": "object"},
 }
 # inside a card.put and an item's context
 QUESTION = of("header question text rec", list_="options", flag="multi")

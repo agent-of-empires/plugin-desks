@@ -26,6 +26,13 @@ class Final(Drafts):
         self.assertEqual((got["key"], got["card"], got["button"], got["head"]), ("w1", 1, "Comment", RESULT["head"]))
         self.assertEqual((got["replies"][1]["path"], got["replies"][1]["line"]), ("src/cache.py", 10))
 
+    def test_the_cards_record_keeps_its_path(self):
+        self.card()
+        self.answer(button="Comment")
+        a, _ = self.final()
+        (rec,) = self.run_("state", key="w1")["item"]["history"]
+        self.assertEqual(rec["final"], a["final"])
+
     def test_undo_while_the_answer_is_held_writes_no_file(self):
         self.card()
         self.answer(held=True, button="Comment")
@@ -48,6 +55,8 @@ class Final(Drafts):
         (a,) = self.run_("events")["answers"]
         self.assertIn("post nothing", a["finalLost"])
         self.assertNotIn("final", a)
+        (rec,) = self.run_("state", key="w1")["item"]["history"]
+        self.assertEqual(rec["finalLost"], a["finalLost"])
         text = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md").read_text()
         self.assertIn("Post nothing from this card", text)
 

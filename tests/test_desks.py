@@ -4,6 +4,7 @@ commands refuse, its page says so) or held back by a damaged definition, two des
 home pane's count across desks and the shared disk floor."""
 import io
 import json
+import os
 import random
 import shutil
 import tempfile
@@ -844,6 +845,111 @@ class Sender(Desks):
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
         Transport(io.StringIO(), out, None).send({"title": "half \ud800 é 👍"})
         self.assertEqual(json.loads(out.buffer.getvalue()), {"title": "half ? é 👍"})
+
+
+class Schedule(Desks):
+    """Working hours: paused outside them, one catch-up at the start, and a Resume hold until the next start."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        self.w = self.host.workers["build"]
+
+    def at(self, local):
+        """The worker's clock at this local wall time (naive), whatever timezone the tests run in."""
+        return mock.patch("desk_core.worker.now", lambda: local.astimezone().astimezone(timezone.utc))
+
+    def hours(self, local, days, start, end):
+        with self.at(local):
+            self.w.set_schedule({"days": days, "start": start, "end": end, "origin": "dashboard"})
+
+    def test_a_desk_pauses_outside_its_working_hours(self):
+        day = datetime(2026, 6, 10).weekday()
+        self.hours(datetime(2026, 6, 10, 8, 59), [day], "09:00", "17:00")
+        with self.at(datetime(2026, 6, 10, 8, 59)):
+            self.assertFalse(self.w.in_schedule_window())
+            self.assertTrue(self.w.paused())
+            self.assertEqual(self.w.schedule_paused_until(), iso(datetime(2026, 6, 10, 9, 0).astimezone()))
+        with self.at(datetime(2026, 6, 10, 9, 0)):
+            self.assertTrue(self.w.in_schedule_window())
+            self.assertIsNone(self.w.paused())
+            self.assertIsNone(self.w.schedule_paused_until())
+
+    def test_the_window_opening_gives_one_catch_up_refresh(self):
+        day = datetime(2026, 6, 10).weekday()
+        self.hours(datetime(2026, 6, 10, 8, 59), [day], "09:00", "17:00")
+        with self.at(datetime(2026, 6, 10, 8, 59)):
+            self.assertTrue(self.w.paused())
+            self.w._last_paused = self.w.paused()  # as the last tick left it
+        with self.at(datetime(2026, 6, 10, 9, 0)), mock.patch.object(self.w, "refresh") as refresh, \
+                mock.patch.object(self.w, "sync_sessions"), mock.patch.object(self.w, "look_for_projects"):
+            self.w.last_refresh = time.time()
+            self.w.tick()
+            self.assertEqual(refresh.call_args_list, [mock.call(force=True)])
+        with self.at(datetime(2026, 6, 10, 9, 1)), mock.patch.object(self.w, "refresh") as refresh, \
+                mock.patch.object(self.w, "sync_sessions"), mock.patch.object(self.w, "look_for_projects"):
+            self.w.last_refresh, self.w.last_sync = time.time(), time.time()
+            self.w.tick()
+            refresh.assert_not_called()
+
+    def test_unchanged_hours_saved_after_the_window_opens_still_catch_up(self):
+        day = datetime(2026, 6, 10).weekday()
+        sched = {"days": [day], "start": "09:00", "end": "17:00", "origin": "dashboard"}
+        with self.at(datetime(2026, 6, 10, 8, 59)):
+            self.w.set_schedule(sched)
+            self.assertTrue(self.w.paused())
+            self.assertTrue(self.w._last_paused)
+        with self.at(datetime(2026, 6, 10, 9, 1)), mock.patch.object(self.w, "refresh") as refresh:
+            self.w.set_schedule(sched)  # the same hours: the pending opening is kept for the tick
+            refresh.assert_not_called()
+            self.assertTrue(self.w._last_paused)
+        with self.at(datetime(2026, 6, 10, 9, 1)), mock.patch.object(self.w, "refresh") as refresh, \
+                mock.patch.object(self.w, "sync_sessions"), mock.patch.object(self.w, "look_for_projects"):
+            self.w.tick()
+            self.assertEqual(refresh.call_args_list, [mock.call(force=True)])
+
+    def test_resume_during_off_hours_holds_until_the_next_start(self):
+        day = datetime(2026, 6, 10).weekday()
+        self.hours(datetime(2026, 6, 10, 20, 0), [day], "09:00", "17:00")
+        with self.at(datetime(2026, 6, 10, 20, 0)), mock.patch.object(self.w, "refresh") as refresh:
+            self.w.set_paused({"paused": False, "origin": "dashboard"})
+            refresh.assert_called_once_with(force=True)
+            self.assertIsNone(self.w.paused())
+            self.assertIsNone(self.w.schedule_paused_until())
+            self.assertEqual(self.w.store.data["scheduleHoldUntil"], iso(datetime(2026, 6, 17, 9, 0).astimezone()))
+        with self.at(datetime(2026, 6, 17, 8, 59)):  # still held just before the next window starts
+            self.assertIsNone(self.w.paused())
+        with self.at(datetime(2026, 6, 17, 17, 1)):  # the next window's end pauses it again
+            self.assertTrue(self.w.paused())
+            self.assertEqual(self.w.schedule_paused_until(), iso(datetime(2026, 6, 24, 9, 0).astimezone()))
+
+    def test_a_weekly_window_skipped_by_a_daylight_saving_gap_finds_the_next_week(self):
+        if not hasattr(time, "tzset"):
+            self.skipTest("needs to switch the local timezone")
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+
+        def restore():
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
+        self.addCleanup(restore)
+        # Sunday 02:10-02:30: March 14 2027's window is inside the spring-forward gap
+        with self.at(datetime(2027, 3, 8, 10, 0)):
+            self.w.set_schedule({"days": [6], "start": "02:10", "end": "02:30", "origin": "dashboard"})
+            self.assertFalse(self.w.in_schedule_window())
+            expected = iso(datetime(2027, 3, 21, 2, 10).astimezone())
+            self.assertEqual(self.w.schedule_paused_until(), expected)
+            self.assertEqual(self.w.paused(), expected)
+
+    def test_a_weekday_that_is_not_an_ascii_digit_is_refused_with_a_message(self):
+        with self.at(datetime(2026, 6, 10, 8, 59)):
+            self.w.set_schedule({"days": "mon,²", "start": "09:00", "end": "17:00", "origin": "dashboard"})
+            self.assertIsNone(self.w.store.data["schedule"])
+            self.assertIn("days must be a non-empty list of weekdays", self.w.msgs["schedule"][0])
 
 
 class SharedLimits(Desks):
