@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { ChevronDown, ChevronUp, Plus, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { allNew, arr, askListed, askOf, DESK_WORDS, inAll, isShut, MANAGE, refOf, selOf, stateOf } from "../model";
+import { allNew, arr, askOf, DESK_WORDS, inAll, isShut, MANAGE, refOf, selOf, stateOf } from "../model";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
@@ -138,12 +138,12 @@ function Waits({ d }: { d: Desk }) {
 }
 
 /** Under a desk's line: the box for a question, and what became of the last one, and of the last press to its
- *  orchestrator. Beside a card that is over the card, always in view (App.tsx). `listed`: the last question has its row here. */
-function OrchSays({ d, r, box, listed }: { d: Desk; r: DeskRow; box: boolean; listed: boolean }) {
+ *  orchestrator. Beside a card that is over the card, always in view (App.tsx). */
+function OrchSays({ d, r, box }: { d: Desk; r: DeskRow; box: boolean }) {
   return (
     <>
       {box && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
-      {!inAll(d.s) && <AskSaid d={d} desk={r.id} listed={listed} className="px-3 pb-2" />}
+      {!inAll(d.s) && <AskSaid d={d} desk={r.id} className="px-3 pb-2" />}
       {!inAll(d.s) && <OrchSaid d={d} desk={r.id} className="px-3 pb-2" />}
     </>
   );
@@ -204,7 +204,7 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
         <AskButton d={d} r={r} keyed={at < 9 && !inAll(d.s) ? String(at + 1) : undefined} className="@max-[19rem]:px-1.5!" />
         <OrchButton d={d} desk={r.id} any className="@max-[19rem]:px-1.5!" />
       </div>
-      <OrchSays d={d} r={r} box={asks && open === "list"} listed={askListed(d.s, r.id)} />
+      <OrchSays d={d} r={r} box={asks && open === "list"} />
       <Jobs d={d} r={r} p={p} as={beside ? "wraps" : "row"} line={beside ? "rounded-lg px-2 py-1.5" : "rounded-lg py-2 pr-2 pl-[11px]"} />
       {p?.done && <DoneToday done={p.done} open={openJob(d, r)} className="py-1 px-2" />}
     </section>
@@ -423,7 +423,7 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
       </div>
       {whole && <Jobs d={d} r={r} p={p} max={PHONE_ROWS} line="border-t border-surface-700 px-3 py-2" />}
       {whole && done && <DoneToday done={done} open={openJob(d, r)} className="border-t border-surface-700 px-3 py-2" />}
-      {whole && <OrchSays d={d} r={r} box={asks && !phone && asking === "list"} listed={askListed(d.s, r.id, PHONE_ROWS)} />}
+      {whole && <OrchSays d={d} r={r} box={asks && !phone && asking === "list"} />}
     </section>
   );
 }

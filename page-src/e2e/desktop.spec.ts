@@ -171,7 +171,8 @@ test("a question from All is an item at once, and its answer a card; aoe's homep
   await page.keyboard.type(QUESTION);
   await shot(page, "ask-1-all-box");
   await page.keyboard.press("Control+Enter");
-  await expect(box).toContainText("Sent. The answer comes back as a card on this desk.");
+  await expect(box.getByRole("listitem").filter({ hasText: QUESTION })).toBeVisible();
+  await expect(box).not.toContainText("The answer comes back");
   const it = await until(ASKED, (x) => x.state === "open", "the answer's card");
   expect(it).toMatchObject({ title: QUESTION, about: QUESTION, stage: "asked", card: { n: 1, buttons: [{ label: "Got it" }] } });
   expect(it.feed?.[0]).toMatchObject({ by: "you", text: QUESTION, ask: true, answered: 1 });

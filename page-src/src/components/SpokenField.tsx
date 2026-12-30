@@ -28,8 +28,8 @@ type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   /** a box of one line, with the buttons at its ends until it has files or more lines; its hint stays on that line, or the first
    *  letter would make the box lower and move the card */
   inline?: boolean;
-  /** what stands along the box's lower edge, inside its frame: a hint at the left, and at the right, after the microphone, buttons */
-  foot?: { hint: ReactNode; end: ReactNode };
+  /** the buttons after the microphone, all in one row along the box's lower edge, inside its frame */
+  foot?: ReactNode;
 };
 
 export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, foot, className, onKeyDown, placeholder, ...rest }: Props) {
@@ -178,12 +178,11 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
       <div className={clsx("relative min-h-0 min-w-0", at.text)}>{text}</div>
       {attach && <Tiles attach={attach} small={sheet} className={clsx("mx-3 mt-1 mb-1", at.files)} />}
       {foot ? (
-        <div className="col-span-3 flex flex-wrap items-center gap-x-2 gap-y-1 p-1.5 pt-0">
+        <div className="@container col-span-3 flex items-center p-1.5 pt-0">
           {add}
-          <span className="min-w-0 flex-[1_1_9rem] text-xs text-text-secondary">{foot.hint}</span>
           <span className="ml-auto flex items-center gap-2">
             {mic}
-            {foot.end}
+            {foot}
           </span>
         </div>
       ) : (
