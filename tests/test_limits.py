@@ -129,7 +129,7 @@ class Bounds(Case):
             self.w.store.items["d0"]["updatedAt"] = "999"
             while got["more"]:
                 got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
-                                                                     "from": len(rows)})
+                                                                     "from": len(rows), "snapshotId": got.get("snapshotId")})
                 if got.get("reset"):
                     rows = []
                 rows += got["rows"]

@@ -207,10 +207,10 @@ describe("the omitted done cards", () => {
     await expect(store.readOmittedDone("build")).rejects.toThrow("Could not read them.");
   });
 
-  it("follows the pages in order", async () => {
+  it("follows the pages in order with snapshotId", async () => {
     const pages = [
-      { rows: [{ key: "a", title: "A" }], more: true },
-      { rows: [{ key: "b", title: "B" }], more: false },
+      { rows: [{ key: "a", title: "A" }], more: true, snapshotId: "snap_1" },
+      { rows: [{ key: "b", title: "B" }], more: false, snapshotId: "snap_1" },
     ];
     const seen: unknown[] = [];
     const store = bridgeOf((params) => {
@@ -218,7 +218,7 @@ describe("the omitted done cards", () => {
       return pages.shift();
     });
     await expect(store.readOmittedDone("build")).resolves.toEqual([{ key: "a", title: "A" }, { key: "b", title: "B" }]);
-    expect(seen).toEqual([{ desk: "build", done: true }, { desk: "build", done: true, from: 1 }]);
+    expect(seen).toEqual([{ desk: "build", done: true }, { desk: "build", done: true, from: 1, snapshotId: "snap_1" }]);
   });
 
   it("starts the read again when the worker resets the continuation", async () => {

@@ -216,7 +216,8 @@ class Worker:
         self.claimed = []  # uploads that are an item's now, for Attachments.saved
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
-        self.omitted_done_rows = None  # the rows of the read in progress, so its pages do not slice a changed list
+        self.omitted_done_snapshots = {}  # snapshot_id -> rows
+        self.omitted_done_counter = 0
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
         self.parked_known = False  # whether self.parked was built from a listing
@@ -1779,29 +1780,36 @@ class Worker:
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
 
-    def omitted_done(self, start=0, snapshot_id=None, snapshot_rows=None):
+    def omitted_done(self, start=0, snapshot_id=None):
         """A page of the done cards the desk's last page payload left out: key, title, result and closedAt,
         from `start` on, as many as fit in one reply (OMITTED_DONE_BYTES); `more` says another page follows.
-        A continuation uses a snapshot token/rows bound to that reader so concurrent readers and mid-pagination
-        mutations do not corrupt or reorder pages."""
+        A continuation uses a server-side snapshot stored in worker state indexed by snapshot_id so
+        concurrent readers and mid-pagination mutations do not corrupt or reorder pages."""
         had = self.host.built.get(self.desk.id)
         shown = {s["key"] for s in (had[1].get("items") or [])} if had and had[0] is self else set()
 
-        if snapshot_rows is not None:
-            rows = snapshot_rows
-            reset = False
+        rows = []
+        for it in ordered(self.store.items, self.store.data["orch"].get("order")):
+            if group_of(it, self.desk) != "done" or it["key"] in shown:
+                continue
+            rows.append({"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
+                         **({"result": clip(it["result"], 400)} if it.get("result") else {}),
+                         **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
+
+        old_rows = self.omitted_done_snapshots.get(snapshot_id) if snapshot_id is not None else None
+        reset = bool(start) and old_rows is not None and old_rows != rows
+        if reset:
+            start = 0
+
+        if snapshot_id is None or snapshot_id not in self.omitted_done_snapshots or reset:
+            self.omitted_done_counter += 1
+            snapshot_id = f"snap_{self.omitted_done_counter}"
+            self.omitted_done_snapshots[snapshot_id] = rows
+            if len(self.omitted_done_snapshots) > 50:
+                oldest_key = next(iter(self.omitted_done_snapshots))
+                del self.omitted_done_snapshots[oldest_key]
         else:
-            rows = []
-            for it in ordered(self.store.items, self.store.data["orch"].get("order")):
-                if group_of(it, self.desk) != "done" or it["key"] in shown:
-                    continue
-                rows.append({"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
-                             **({"result": clip(it["result"], 400)} if it.get("result") else {}),
-                             **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
-            reset = bool(start) and self.omitted_done_rows != rows
-            if reset:
-                start = 0
-            self.omitted_done_rows = rows
+            rows = self.omitted_done_snapshots[snapshot_id]
 
         start = start if isinstance(start, int) and not isinstance(start, bool) and start > 0 else 0
         out, used = [], 0
@@ -1812,9 +1820,9 @@ class Worker:
             out.append(row)
             used += n
         more = start + len(out) < len(rows)
-        res = {"rows": out, "more": more, "snapshotRows": rows, **({"reset": True} if reset else {})}
-        if not more:
-            self.omitted_done_rows = None
+        res = {"rows": out, "more": more, "snapshotId": snapshot_id, **({"reset": True} if reset else {})}
+        if not more and snapshot_id in self.omitted_done_snapshots:
+            del self.omitted_done_snapshots[snapshot_id]
         return res
 
     def msg(self, key, text):
