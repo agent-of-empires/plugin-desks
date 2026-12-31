@@ -55,6 +55,7 @@ WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
+OMITTED_DONE_BYTES = 2 * 1024 * 1024  # a page of omitted done cards stays under max_bytes of desks.media in aoe-plugin.toml
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
 # a question from the page: how long, and how the orchestrator answers it (the event carries it)
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
@@ -1777,8 +1778,9 @@ class Worker:
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
 
-    def omitted_done(self):
-        """The done cards the desk's last page payload left out: key, title, result and closedAt."""
+    def omitted_done(self, start=0):
+        """A page of the done cards the desk's last page payload left out: key, title, result and closedAt,
+        from `start` on, as many as fit in one reply (OMITTED_DONE_BYTES); `more` says another page follows."""
         had = self.host.built.get(self.desk.id)
         shown = {s["key"] for s in (had[1].get("items") or [])} if had and had[0] is self else set()
         rows = []
@@ -1788,7 +1790,15 @@ class Worker:
             rows.append({"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
                          **({"result": clip(it["result"], 400)} if it.get("result") else {}),
                          **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
-        return rows
+        start = start if isinstance(start, int) and not isinstance(start, bool) and start > 0 else 0
+        out, used = [], 0
+        for row in rows[start:]:
+            n = state.size(row)
+            if out and used + n > OMITTED_DONE_BYTES:
+                break
+            out.append(row)
+            used += n
+        return {"rows": out, "more": start + len(out) < len(rows)}
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())

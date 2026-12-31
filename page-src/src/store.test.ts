@@ -174,3 +174,50 @@ it("a question refused before the click's own reply came has its files in the bo
   expect(store.get().typed["build w1"]).toMatchObject({ text: "Why?", sent: false });
   expect(store.files.list("ask build w1").map((f) => f.name)).toEqual(["a.log"]);
 });
+
+describe("the omitted done cards", () => {
+  const bridgeOf = (request: (params: object) => unknown) => {
+    const bridge: Bridge = {
+      ready: Promise.resolve(),
+      async call<T>(method: string, params?: object): Promise<T> {
+        if (method === "plugins.uiState") return uiBody({ build: deskPayload() }, undefined, "build") as T;
+        if (method === "request") return request((params as { params: object }).params) as T;
+        return null as T;
+      },
+      subscribe() {
+        return () => {};
+      },
+    };
+    return createDeskStore(bridge, 60_000);
+  };
+
+  it("rejects a failed reply and reads again once the lock clears", async () => {
+    let calls = 0;
+    const store = bridgeOf(() => {
+      calls++;
+      if (calls === 1) return { ok: false, error: "waiting for the data folder lock" };
+      return { rows: [{ key: "w12", title: "Done" }], more: false };
+    });
+    await expect(store.readOmittedDone("build")).rejects.toThrow("waiting for the data folder lock");
+    await expect(store.readOmittedDone("build")).resolves.toEqual([{ key: "w12", title: "Done" }]);
+  });
+
+  it("rejects a reply with no rows", async () => {
+    const store = bridgeOf(() => ({ ok: true }));
+    await expect(store.readOmittedDone("build")).rejects.toThrow("Could not read them.");
+  });
+
+  it("follows the pages in order", async () => {
+    const pages = [
+      { rows: [{ key: "a", title: "A" }], more: true },
+      { rows: [{ key: "b", title: "B" }], more: false },
+    ];
+    const seen: unknown[] = [];
+    const store = bridgeOf((params) => {
+      seen.push(params);
+      return pages.shift();
+    });
+    await expect(store.readOmittedDone("build")).resolves.toEqual([{ key: "a", title: "A" }, { key: "b", title: "B" }]);
+    expect(seen).toEqual([{ desk: "build", done: true }, { desk: "build", done: true, from: 1 }]);
+  });
+});

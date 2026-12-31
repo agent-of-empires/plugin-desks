@@ -1,7 +1,7 @@
 // The left pane: what needs the maintainer in its frame, then the other items by group, with the rows of All.
 import clsx from "clsx";
 import { ChevronRight, House, MessageCircle } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { arr, asksOf, factOf, GROUPS, HOME, lastAnswerNote, linkOf, manyDesks, needText, noteOf, oneRepo, refOf, stageLabel, titleOf, type Entry } from "../model";
 import type { Item, OmittedDone, Payload } from "../types";
 import type { Desk } from "../useDesk";
@@ -64,22 +64,44 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
-  const read = async () => {
+  // the cached rows miss cards as the visible Done cards or their count change: read them again while open
+  const doneKeys = d.all
+    .filter((e) => e.group === "done")
+    .map((e) => e.key)
+    .join("\n");
+  const { readOmittedDone, s } = d;
+  const desk = s.desk;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const go = async () => {
+      try {
+        const got = await readOmittedDone(desk);
+        if (!live) return;
+        setRows(got);
+        setWhy("");
+      } catch {
+        if (!live) return;
+        setRows(null);
+        setWhy("Could not read them.");
+      } finally {
+        if (live) setBusy(false);
+      }
+    };
+    void go();
+    return () => {
+      live = false;
+      setBusy(false);
+    };
+  }, [open, count, doneKeys, desk, readOmittedDone]);
+  const toggle = () => {
     if (open) {
       setOpen(false);
       return;
     }
-    setOpen(true);
-    if (rows || busy) return;
     setBusy(true);
     setWhy("");
-    try {
-      setRows(await d.readOmittedDone(d.s.desk));
-    } catch {
-      setWhy("Could not read them.");
-    } finally {
-      setBusy(false);
-    }
+    setOpen(true);
   };
   const here = new Set(d.all.map((e) => e.key));
   const more = (rows || []).filter((r) => !here.has(r.key));
@@ -88,7 +110,7 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
       <button
         type="button"
         aria-expanded={open}
-        onClick={read}
+        onClick={toggle}
         className="flex min-h-9 w-full cursor-pointer items-center gap-1 px-3 py-1 text-left text-xs text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11"
       >
         <ChevronRight size={13} aria-hidden className={clsx("transition-transform", open && "rotate-90")} />
@@ -217,7 +239,7 @@ function Items({ d }: { d: Desk }) {
                   ))}
                 </ul>
               )}
-              {!folded && name === "done" && omittedDone > 0 && <MoreDone key={`${s.desk}:${omittedDone}`} d={d} count={omittedDone} />}
+              {!folded && name === "done" && omittedDone > 0 && <MoreDone key={s.desk} d={d} count={omittedDone} />}
             </section>
           );
         })}

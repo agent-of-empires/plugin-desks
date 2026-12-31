@@ -827,8 +827,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
     },
     async readOmittedDone(desk) {
-      const got = await bridge.call<{ rows?: OmittedDone[] }>("request", { name: "desks.media", params: { desk, done: true } });
-      return arr(got?.rows);
+      const rows: OmittedDone[] = [];
+      for (;;) {
+        const got = await bridge.call<{ ok?: boolean; error?: string; rows?: OmittedDone[]; more?: boolean }>("request", {
+          name: "desks.media",
+          params: { desk, done: true, ...(rows.length ? { from: rows.length } : {}) },
+        });
+        if (got?.ok === false) throw new Error(got.error || "Could not read them.");
+        if (!Array.isArray(got?.rows)) throw new Error("Could not read them.");
+        rows.push(...got.rows);
+        if (!got.more || !got.rows.length) return rows;
+      }
     },
     async setOrchSettings(changes, base) {
       const { desk } = state;
