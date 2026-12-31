@@ -220,4 +220,19 @@ describe("the omitted done cards", () => {
     await expect(store.readOmittedDone("build")).resolves.toEqual([{ key: "a", title: "A" }, { key: "b", title: "B" }]);
     expect(seen).toEqual([{ desk: "build", done: true }, { desk: "build", done: true, from: 1 }]);
   });
+
+  it("starts the read again when the worker resets the continuation", async () => {
+    const pages = [
+      { rows: [{ key: "a", title: "A" }], more: true },
+      { rows: [{ key: "b", title: "B" }], more: true, reset: true },
+      { rows: [{ key: "c", title: "C" }], more: false },
+    ];
+    const seen: unknown[] = [];
+    const store = bridgeOf((params) => {
+      seen.push(params);
+      return pages.shift();
+    });
+    await expect(store.readOmittedDone("build")).resolves.toEqual([{ key: "b", title: "B" }, { key: "c", title: "C" }]);
+    expect(seen).toEqual([{ desk: "build", done: true }, { desk: "build", done: true, from: 1 }, { desk: "build", done: true, from: 1 }]);
+  });
 });

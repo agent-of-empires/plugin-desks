@@ -534,8 +534,10 @@ plays H.264. There `play` is never asked for; else the page shows it, with a not
 `desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
 `desks.media {choices: desk, agent, probe?, again?}` gives what the desk's orchestrator can run on (`desk_core/choices.py`).
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
-`desks.media {desk, done: true}` gives `{rows}`, the ended cards the desk's last payload left out
-(`omittedDone`), each `{key, title, result?, closedAt?}`, so that the page's Done section can list them.
+`desks.media {desk, done: true}` gives `{rows, more}`, the ended cards the desk's last payload left out
+(`omittedDone`), each `{key, title, result?, closedAt?}`, so that the page's Done section can list them. `from`
+continues the pages of the first page's rows; when those rows changed meanwhile the reply starts at the first page
+again and says `reset`, so the page reads the list again.
 
 An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
 list. A page keeps up to 48 MB of pictures for its visit.

@@ -114,6 +114,27 @@ class Bounds(Case):
         self.assertTrue(all(S.size(p) < 2_100 for p in pages))
         self.assertEqual([r["key"] for p in pages for r in p["rows"]], [f"d{i}" for i in range(200)])
 
+    def test_a_continuation_restarts_when_the_rows_change_between_pages(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": f"{i:03}"}
+        self.w.host.open_desk({"desk": "build", "by": "p1.1"})
+        rows = []
+        with mock.patch.object(W, "OMITTED_DONE_BYTES", 2_000):
+            got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+            rows += got["rows"]
+            self.assertTrue(got["more"])
+            # archiving the session of an already-returned card moves it later by updatedAt
+            self.w.store.items["d0"]["updatedAt"] = "999"
+            while got["more"]:
+                got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
+                                                                     "from": len(rows)})
+                if got.get("reset"):
+                    rows = []
+                rows += got["rows"]
+        self.assertEqual([r["key"] for r in rows], [f"d{i}" for i in range(1, 200)] + ["d0"])
+
     def test_a_full_desk_keeps_the_row_of_a_held_answer(self):
         rows = {f"w{i}": {"key": f"w{i}", "title": "t" * 80, "state": "active", "updatedAt": f"{i:03}"} for i in range(200)}
         rows["w199"].update(state="answered", answer={"n": 1, "holdUntil": iso(W.now() + timedelta(seconds=60))})

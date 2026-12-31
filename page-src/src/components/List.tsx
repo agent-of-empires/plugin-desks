@@ -75,6 +75,7 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
     if (!open) return;
     let live = true;
     const go = async () => {
+      setBusy(true);
       try {
         const got = await readOmittedDone(desk);
         if (!live) return;
@@ -91,7 +92,6 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
     void go();
     return () => {
       live = false;
-      setBusy(false);
     };
   }, [open, count, doneKeys, desk, readOmittedDone]);
   const toggle = () => {

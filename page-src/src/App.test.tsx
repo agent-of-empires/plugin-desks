@@ -278,6 +278,55 @@ describe("the desk", () => {
     expect(screen.queryByText("None left.")).toBeNull();
   });
 
+  it("shows loading, not None left, while a focus-change refresh is pending", async () => {
+    const p = deskPayload();
+    const all = p.items!;
+    const done = (key: string) => structuredClone(all.find((it) => it.key === key)!);
+    p.items = [...all.filter((it) => it.group !== "done"), done("w12")];
+    p.omitted = 1;
+    p.omittedDone = 1;
+    const t = await setup(p);
+    await t.user.click(screen.getByRole("button", { name: /^Done/ }));
+    const call = t.bridge.call;
+    const omitted = (key: string) => ({ key, title: FULL[key].title, result: FULL[key].result, closedAt: FULL[key].closedAt });
+    let reads = 0;
+    let release: (() => void) | null = null;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const q = (params as { params?: { done?: boolean; link?: string } } | undefined)?.params;
+      if (method === "plugins.uiState") {
+        const body = await call<T>(method, params);
+        const shown = p.focus?.key === "w11" ? "w11" : "w12";
+        const frame = (body as { entries: { payload: { bodies: Record<string, Payload> } }[] }).entries[1].payload;
+        frame.bodies.build = { ...p, items: [...all.filter((it) => it.group !== "done"), done(shown)] };
+        return body;
+      }
+      if (method === "request" && q?.done) {
+        reads++;
+        if (reads === 1) return { rows: [omitted("w11")], more: false } as T;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { rows: [omitted(p.focus?.key === "w11" ? "w12" : "w11")], more: false } as T;
+      }
+      if (method === "request" && q?.link) return { key: q.link.split(".").pop() } as T;
+      return call<T>(method, params);
+    };
+    await t.user.click(screen.getByRole("button", { name: "Show 1 more" }));
+    const more = () => within(screen.getByRole("list", { name: "More done" }));
+    const bRow = await more().findByRole("button", { name: new RegExp(FULL.w11.title!.slice(0, 12)) });
+    await t.user.click(bRow);
+    await waitFor(() => expect(sent(t.calls, "focus")).toContainEqual({ key: "w11" }));
+    await act(() => t.store.poll());
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    await waitFor(() => expect(more().getByText("Loading…")).toBeTruthy());
+    expect(screen.queryByText("None left.")).toBeNull();
+    await act(async () => {
+      release?.();
+    });
+    await waitFor(() => expect(more().getByRole("button", { name: new RegExp(FULL.w12.title!.slice(0, 12)) })).toBeTruthy());
+    expect(more().queryByText("Loading…")).toBeNull();
+  });
+
   it("the Done section counts the cards the worker left out, lists them on a click, and opens one", async () => {
     const p = deskPayload();
     p.items = p.items!.filter((it) => it.group !== "done");

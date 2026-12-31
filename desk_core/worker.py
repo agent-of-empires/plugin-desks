@@ -216,6 +216,7 @@ class Worker:
         self.claimed = []  # uploads that are an item's now, for Attachments.saved
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
+        self.omitted_done_rows = None  # the rows of the read in progress, so its pages do not slice a changed list
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
         self.parked_known = False  # whether self.parked was built from a listing
@@ -1780,7 +1781,9 @@ class Worker:
 
     def omitted_done(self, start=0):
         """A page of the done cards the desk's last page payload left out: key, title, result and closedAt,
-        from `start` on, as many as fit in one reply (OMITTED_DONE_BYTES); `more` says another page follows."""
+        from `start` on, as many as fit in one reply (OMITTED_DONE_BYTES); `more` says another page follows.
+        A continuation reads the rows of the first page's snapshot; when the live rows differ (an item moved,
+        or a card is now shown), it starts again at the first page and says `reset`."""
         had = self.host.built.get(self.desk.id)
         shown = {s["key"] for s in (had[1].get("items") or [])} if had and had[0] is self else set()
         rows = []
@@ -1791,6 +1794,10 @@ class Worker:
                          **({"result": clip(it["result"], 400)} if it.get("result") else {}),
                          **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
         start = start if isinstance(start, int) and not isinstance(start, bool) and start > 0 else 0
+        reset = bool(start) and self.omitted_done_rows != rows
+        if reset:
+            start = 0
+        self.omitted_done_rows = rows
         out, used = [], 0
         for row in rows[start:]:
             n = state.size(row)
@@ -1798,7 +1805,10 @@ class Worker:
                 break
             out.append(row)
             used += n
-        return {"rows": out, "more": start + len(out) < len(rows)}
+        more = start + len(out) < len(rows)
+        if not more:
+            self.omitted_done_rows = None
+        return {"rows": out, "more": more, **({"reset": True} if reset else {})}
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())

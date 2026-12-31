@@ -829,12 +829,13 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     async readOmittedDone(desk) {
       const rows: OmittedDone[] = [];
       for (;;) {
-        const got = await bridge.call<{ ok?: boolean; error?: string; rows?: OmittedDone[]; more?: boolean }>("request", {
+        const got = await bridge.call<{ ok?: boolean; error?: string; rows?: OmittedDone[]; more?: boolean; reset?: boolean }>("request", {
           name: "desks.media",
           params: { desk, done: true, ...(rows.length ? { from: rows.length } : {}) },
         });
         if (got?.ok === false) throw new Error(got.error || "Could not read them.");
         if (!Array.isArray(got?.rows)) throw new Error("Could not read them.");
+        if (got.reset) rows.length = 0;
         rows.push(...got.rows);
         if (!got.more || !got.rows.length) return rows;
       }
