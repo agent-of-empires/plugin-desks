@@ -1,6 +1,7 @@
-// aoe's split pane beside the desk: it holds the orchestrator and nothing else; a work
-// session gets a browser tab; and the narrow frame a split leaves on a desktop stacks the list
-// above the card. harness/host.html stands in for aoe's split.
+// aoe's split pane beside the desk: the orchestrator and a card's work session open there with
+// their panes where aoe has split view; without it a work session gets a browser tab; and the
+// narrow frame a split leaves on a desktop stacks the list above the card. harness/host.html
+// stands in for aoe's split.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
 import { actions, card, DESK_META, deskTabs, loaded, open, opened, pageFrame, toSession } from "./harness";
@@ -31,9 +32,16 @@ for (const [side, toggle] of [["below", false], ["beside", false], ["below", tru
     await expect(toSession(frame)).toHaveCount(0);
     for (const k of ["w2", "w3", "w1"]) await row(frame, k).click();
     await (await loaded(frame)).getByRole("button", { name: "Work session" }).click();
-    await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
-    await expect(pane(page)).toHaveText(ORCH);
-    expect(await opened(page)).toEqual([ORCH]);
+    if (toggle) {
+      // an older aoe says nothing of splitView, so the card keeps the desk with a browser tab
+      await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
+      await expect(pane(page)).toHaveText(ORCH);
+      expect(await opened(page)).toEqual([ORCH]);
+    } else {
+      await expect(pane(page)).toHaveText("sess-w1");
+      await expect.poll(() => opened(page)).toEqual([ORCH, "sess-w1"]);
+      expect(await opened(page, true)).toEqual([]);
+    }
     expect(errors).toEqual([]);
   });
 }
