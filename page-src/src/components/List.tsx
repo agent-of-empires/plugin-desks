@@ -64,9 +64,8 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
-  // the cached rows miss cards as the visible Done cards or their count change: read them again while open
-  const doneKeys = d.all
-    .filter((e) => e.group === "done")
+  const omittedKeys = d.all
+    .filter((e) => e.group === "done" || e.group === "need" || e.group === "late" || e.group === "wait" || e.group === "park")
     .map((e) => e.key)
     .join("\n");
   const { readOmittedDone, s } = d;
@@ -93,7 +92,7 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
     return () => {
       live = false;
     };
-  }, [open, count, doneKeys, desk, readOmittedDone]);
+  }, [open, count, omittedKeys, desk, readOmittedDone]);
   const toggle = () => {
     if (open) {
       setOpen(false);

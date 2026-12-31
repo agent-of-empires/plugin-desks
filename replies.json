@@ -1,0 +1,12 @@
+[
+  {
+    "pr": 342,
+    "in_reply_to": 5110700133,
+    "body": "Fixed in latest commit. `omitted_done` now generates and stores a snapshot token/ID (`snapshot` / `omitted_done_snapshot`) along with the snapshot rows when `start` is 0 or reset. Continuations require the matching snapshot token; if the store or order changes between pages so the snapshot doesn't match, it automatically resets to 0. Added a two-reader / concurrent mutation interleaving test."
+  },
+  {
+    "pr": 342,
+    "in_reply_to": 5110700140,
+    "body": "Fixed in latest commit. `MoreDone` now tracks omitted membership changes (using a sorted join of omitted row keys) in addition to visible Done keys and count, sets busy/loading state on background refreshes, and includes a deferred-reply test verifying focus switching between Done cards without count changes."
+  }
+]

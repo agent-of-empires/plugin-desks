@@ -1,0 +1,5 @@
+{
+  "title": "Seluj78 P2 worker.py:1797 (bind continuation to a snapshot) and P2 List.tsx:96 (invalidate on omitted membership change + deferred-reply test)",
+  "body": "Fix PR plugin-desks#342 review threads:\n\n- `desk_core/worker.py:1797`: Bind omitted-done continuation reads to an explicit snapshot ID (or token) returned by the first page, rejecting mismatched or stale continuations so concurrent updates or reorderings cannot duplicate or skip cards across page boundaries.\n- `page-src/src/components/List.tsx:96`: Invalidate and refetch omitted done rows when the omitted membership changes (not just count or visible Done keys), mark loading state appropriately during updates, and add a deferred-reply test covering switch-focus behavior without count changes.",
+  "head": "7d090b3b7eaa9e219ccd649214177c2068479a28"
+}

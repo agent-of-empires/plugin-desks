@@ -962,7 +962,7 @@ class Host:
             if not w:
                 return {"rows": [], "more": False}
             with self.lock, as_desk(did):
-                return w.omitted_done(q.get("from"))
+                return w.omitted_done(q.get("from"), q.get("snapshotId"), q.get("snapshotRows"))
         if w and isinstance(key, str):
             with self.lock, as_desk(did):
                 return w.media_of(key)
