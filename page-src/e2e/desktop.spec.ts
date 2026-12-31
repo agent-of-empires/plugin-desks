@@ -79,20 +79,20 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // one press puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
-  // a browser tab, and the desk stays where it is
+  // one press puts the orchestrator in aoe's split pane, a card's Work session opens there too (with
+  // its own panes), replacing it while the card and the desk stay where they are
   const session = frame.getByRole("button", { name: "Open the Build orchestrator" });
   await session.click();
   const pane = page.getByTestId("plugin-page-split-title");
   await expect(pane).toHaveText("Build orchestrator");
   await expect(session).toHaveCount(0);
-  const popup = page.waitForEvent("popup");
-  await frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Work session" }).filter({ visible: true }).click();
-  const tab = await popup;
-  await expect(tab).toHaveURL(new RegExp(`/session/${sid}`));
-  await tab.close();
+  const workTitle = hostSessions().find((s) => s.id === sid)!.title;
+  const work = frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Work session" }).filter({ visible: true });
+  await work.click();
+  await expect(pane).toHaveText(workTitle);
+  await expect(work).toHaveCount(0);
   await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
-  await expect(pane).toHaveText("Build orchestrator");
+  await expect(pane).toHaveText(workTitle);
   await openItem(frame);
   await shot(page, "desktop-2-split");
   await page.getByRole("button", { name: "Close session" }).click();
@@ -164,6 +164,7 @@ test("a question from All is an item at once, and its answer a card; aoe's homep
   const { frame, errors } = await openDesk(page);
   const sessions = hostSessions().length;
   await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
+  await expect(frame.getByRole("main", { name: "All desks" })).toBeVisible();
   const box = frame.getByRole("region", { name: "Build desk" });
   await frame.owner().focus(); // the clicked tab, in aoe's header, has the keys
   await frame.locator("body").press("1");
