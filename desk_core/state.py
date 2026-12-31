@@ -397,7 +397,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
-               "items": [summary(it, desk=desk, sessions=data.get("sessions")) for it in order], "focus": None, "omitted": 0}
+               "items": [summary(it, desk=desk, sessions=data.get("sessions")) for it in order], "focus": None, "omitted": 0,
+               "omittedDone": 0}
     if ctx:
         payload["ctx"] = ctx
     payload.update(extra or {})
@@ -415,7 +416,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             s.pop("lastAnswer", None)
     if size(payload) > limit:
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
+        kept = {s["key"] for s in keep}
         payload["omitted"] += len(payload["items"]) - len(keep)
+        payload["omittedDone"] += sum(s.get("group") == "done" for s in payload["items"] if s["key"] not in kept)
         payload["items"] = keep
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
     f = payload["focus"]
@@ -428,8 +431,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             drop = next((i for i in range(len(payload["items"]) - 1, -1, -1) if payload["items"][i]["key"] not in stay), None)
         if drop is None:
             break
-        payload["items"].pop(drop)
+        row = payload["items"].pop(drop)
         payload["omitted"] += 1
+        payload["omittedDone"] += row.get("group") == "done"
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:

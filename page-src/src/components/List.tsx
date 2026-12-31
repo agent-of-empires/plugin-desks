@@ -1,9 +1,9 @@
 // The left pane: what needs the maintainer in its frame, then the other items by group, with the rows of All.
 import clsx from "clsx";
 import { ChevronRight, House, MessageCircle } from "lucide-react";
-import type { CSSProperties } from "react";
-import { arr, asksOf, factOf, GROUPS, HOME, lastAnswerNote, manyDesks, needText, noteOf, oneRepo, refOf, stageLabel, titleOf, type Entry } from "../model";
-import type { Item, Payload } from "../types";
+import { useState, type CSSProperties } from "react";
+import { arr, asksOf, factOf, GROUPS, HOME, lastAnswerNote, linkOf, manyDesks, needText, noteOf, oneRepo, refOf, stageLabel, titleOf, type Entry } from "../model";
+import type { Item, OmittedDone, Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
@@ -58,6 +58,61 @@ function Loose({ n, rows }: { n: number; rows: { repo: string; num: number; titl
   );
 }
 
+/** The done cards the worker had no room for: a click reads them from the worker and lists them; a click opens one. */
+function MoreDone({ d, count }: { d: Desk; count: number }) {
+  const [rows, setRows] = useState<OmittedDone[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState("");
+  const read = async () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (rows || busy) return;
+    setBusy(true);
+    setWhy("");
+    try {
+      setRows(await d.readOmittedDone(d.s.desk));
+    } catch {
+      setWhy("Could not read them.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const here = new Set(d.all.map((e) => e.key));
+  const more = (rows || []).filter((r) => !here.has(r.key));
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={read}
+        className="flex min-h-9 w-full cursor-pointer items-center gap-1 px-3 py-1 text-left text-xs text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11"
+      >
+        <ChevronRight size={13} aria-hidden className={clsx("transition-transform", open && "rotate-90")} />
+        {open ? `Hide ${count} more` : `Show ${count} more`}
+      </button>
+      {open && (
+        <ul aria-label="More done" className="m-0 list-none p-0">
+          {more.map((r) => (
+            <JobRow
+              key={r.key}
+              x={{ key: r.key, name: r.key, title: r.title || r.key, status: r.result, at: r.closedAt }}
+              line="border-t border-surface-700 px-3 py-2"
+              onClick={() => d.dispatch({ type: "link", link: `${d.s.desk}.${linkOf(r.key)}` })}
+            />
+          ))}
+          {busy && <li className="px-3 py-1 text-xs text-text-muted">Loading…</li>}
+          {!busy && !more.length && !why && <li className="px-3 py-1 text-xs text-text-muted">None left.</li>}
+          {why && <li className="px-3 py-1 text-xs text-status-error-text">{why}</li>}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function Items({ d }: { d: Desk }) {
   const { s, sel } = d;
   const phone = usePhone();
@@ -71,6 +126,7 @@ function Items({ d }: { d: Desk }) {
   const works = new Set(arr(p.sessions).filter((x) => x.live).map((x) => x.key));
   const bare = oneRepo(p);
   const today = s.progress[s.desk]?.done?.n;
+  const omittedDone = p.omittedDone || 0;
   const hasSel = d.list.some((e) => e.key === sel.key);
   const firstKey = d.list[0]?.key;
   const row = (e: Entry) => ({
@@ -133,8 +189,8 @@ function Items({ d }: { d: Desk }) {
       <div className={wide ? undefined : "mx-1 mb-3 divide-y divide-surface-700 overflow-hidden rounded-xl border border-surface-700 bg-surface-900 empty:hidden"}>
         {GROUPS.map(({ name, label }) => {
           const n = d.all.filter((e) => e.group === name).length;
-          // the worker may have no room for the ended ones, but still counts today's
-          if (name === "need" || (!n && !(name === "done" && today))) return null;
+          // the worker may have no room for the ended ones, but still counts today's and says how many it left out
+          if (name === "need" || (!n && !(name === "done" && (today || omittedDone)))) return null;
           const folded = !!s.folded[name];
           return (
             <section key={name} id={`s-${name}`} aria-label={label} className={wide ? "mb-2" : undefined}>
@@ -161,11 +217,7 @@ function Items({ d }: { d: Desk }) {
                   ))}
                 </ul>
               )}
-              {!folded && name === "done" && (p.omitted || 0) > 0 && (
-                <p data-omitted className="m-0 px-3 py-1 text-xs text-text-muted">
-                  {n ? `showing the latest ${n}` : "no room to list them here"}
-                </p>
-              )}
+              {!folded && name === "done" && omittedDone > 0 && <MoreDone key={`${s.desk}:${omittedDone}`} d={d} count={omittedDone} />}
             </section>
           );
         })}

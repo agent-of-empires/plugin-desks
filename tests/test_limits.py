@@ -71,6 +71,28 @@ class Bounds(Case):
         self.assertIn("w1", [x["key"] for x in p["items"]])
         self.assertGreater(p["omitted"], 0)
 
+    def test_omitted_done_counts_only_the_done_cards_left_out(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": "1"}
+        p = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
+        self.assertEqual(p["omittedDone"], 200)
+        self.assertEqual(p["omitted"], 200)
+        self.assertFalse([x for x in p["items"] if x.get("group") == "done"])
+
+    def test_the_page_can_read_the_done_cards_the_worker_left_out(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": "1"}
+        self.w.host.open_desk({"desk": "build", "by": "p1.1"})
+        page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1], "build")
+        self.assertGreater(page["omittedDone"], 0)
+        got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+        self.assertEqual([r["key"] for r in got["rows"]], [f"d{i}" for i in range(200)])
+        self.assertEqual(set(got["rows"][0]), {"key", "title", "result", "closedAt"})
+
     def test_a_full_desk_keeps_the_row_of_a_held_answer(self):
         rows = {f"w{i}": {"key": f"w{i}", "title": "t" * 80, "state": "active", "updatedAt": f"{i:03}"} for i in range(200)}
         rows["w199"].update(state="answered", answer={"n": 1, "holdUntil": iso(W.now() + timedelta(seconds=60))})

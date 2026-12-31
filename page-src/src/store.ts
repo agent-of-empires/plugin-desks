@@ -34,7 +34,7 @@ import { askBox, createDrafts, replyBox } from "./drafts";
 import { createFiles, type Draft, type Files, type Reply } from "./files";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Choices, Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
+import type { Choices, Context, Frame, Item, LabelCard, ManageBody, Media, OmittedDone, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -110,6 +110,8 @@ export interface DeskStore {
   ): Promise<{ agent?: string; model?: string } | undefined>;
   /** what the orchestrator can run on; what can't be read is "failed" */
   readChoices(q: { choices: string; agent: string; probe: boolean; again: boolean }): Promise<Choices>;
+  /** the done cards the desk's last payload left out */
+  readOmittedDone(desk: string): Promise<OmittedDone[]>;
   /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
   setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
@@ -823,6 +825,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       } catch {
         return none;
       }
+    },
+    async readOmittedDone(desk) {
+      const got = await bridge.call<{ rows?: OmittedDone[] }>("request", { name: "desks.media", params: { desk, done: true } });
+      return arr(got?.rows);
     },
     async setOrchSettings(changes, base) {
       const { desk } = state;

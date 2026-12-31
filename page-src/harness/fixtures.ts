@@ -461,6 +461,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
     items: keys.map((k) => summary(FULL[k])),
     focus: f ? structuredClone(f) : null,
     omitted: 0,
+    omittedDone: 0,
     ctx: {
       rev,
       paused: null,

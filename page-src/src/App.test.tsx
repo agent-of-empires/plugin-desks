@@ -237,6 +237,27 @@ describe("the desk", () => {
     expect(row("w1").textContent).toContain("widgets#");
   });
 
+  it("the Done section counts the cards the worker left out, lists them on a click, and opens one", async () => {
+    const p = deskPayload();
+    p.items = p.items!.filter((it) => it.group !== "done");
+    p.omitted = 1;
+    p.omittedDone = 1;
+    const t = await setup(p);
+    await t.user.click(screen.getByRole("button", { name: /^Done/ }));
+    const call = t.bridge.call;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const q = (params as { params?: { done?: boolean; link?: string } } | undefined)?.params;
+      if (method === "request" && q?.done) return { rows: [{ key: "w12", title: FULL.w12.title, result: "Dropped: out of scope.", closedAt: "2026-12-10T12:00:00Z" }] } as T;
+      if (method === "request" && q?.link) return { key: "w12" } as T;
+      return call<T>(method, params);
+    };
+    await t.user.click(screen.getByRole("button", { name: "Show 1 more" }));
+    const old = await screen.findByRole("button", { name: new RegExp(FULL.w12.title!.slice(0, 12)) });
+    expect(old.textContent).toContain("Dropped: out of scope.");
+    await t.user.click(old);
+    await waitFor(() => expect(sent(t.calls, "focus")).toContainEqual({ key: "w12" }));
+  });
+
   it("says when a card is outdated and still takes the answer", async () => {
     FULL.w31.card!.outdated = true;
     try {

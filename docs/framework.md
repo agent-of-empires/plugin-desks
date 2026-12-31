@@ -534,6 +534,8 @@ plays H.264. There `play` is never asked for; else the page shows it, with a not
 `desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
 `desks.media {choices: desk, agent, probe?, again?}` gives what the desk's orchestrator can run on (`desk_core/choices.py`).
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
+`desks.media {desk, done: true}` gives `{rows}`, the ended cards the desk's last payload left out
+(`omittedDone`), each `{key, title, result?, closedAt?}`, so that the page's Done section can list them.
 
 An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
 list. A page keeps up to 48 MB of pictures for its visit.
@@ -649,13 +651,13 @@ what there is when there is no desk. A desk that is off gets `{v, off: true, id,
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a title that
 links to the page without a desk, and a row per desk that needs the maintainer (`slots.py`), a link to the desk.
 
-The payload: `{v, status: {disk?, sandboxDisk?}, items, focus, details?, omitted, ctx: {paused,
+The payload: `{v, status: {disk?, sandboxDisk?}, items, focus, details?, omitted, omittedDone, ctx: {paused,
 noProjects, setup, step?, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. `step: {state, since?, session?, reason?, hint?, again?, paused?, project?, folders?, note?, took?, log?}` is how far the setup of a desk with no instructions is
 (`Orchestrator.setup_step`, worked out from what is stored): `starting` since then, `ready` once the brief was typed (`took` seconds after the start), `failed` or `paused`; the desk's row has its `state` as `step`, with what the desk does (`about`) and how many questions its interview numbers (`questions`).
 Of a failed `aoe add` only the desk's own words are kept, by aoe's known errors (`create_error`): its output can hold a secret of a hook. `log`, the last lines of the desk's own log, holds failed starts alone: no command, nothing aoe or an agent printed. With no project registered (`project`), `project.add {path}` has aoe register that folder; until then every tick looks for one. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
-`state.py`), for the page and the terminal alike. The full item adds `prUrl`
+`state.py`), for the page and the terminal alike. `omittedDone` counts the done cards among the `omitted` ones. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
 questions?, buttons?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the

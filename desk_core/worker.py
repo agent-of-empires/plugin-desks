@@ -1777,6 +1777,19 @@ class Worker:
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
 
+    def omitted_done(self):
+        """The done cards the desk's last page payload left out: key, title, result and closedAt."""
+        had = self.host.built.get(self.desk.id)
+        shown = {s["key"] for s in (had[1].get("items") or [])} if had and had[0] is self else set()
+        rows = []
+        for it in ordered(self.store.items, self.store.data["orch"].get("order")):
+            if group_of(it, self.desk) != "done" or it["key"] in shown:
+                continue
+            rows.append({"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
+                         **({"result": clip(it["result"], 400)} if it.get("result") else {}),
+                         **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
+        return rows
+
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())
 
