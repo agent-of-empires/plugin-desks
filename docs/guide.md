@@ -198,7 +198,8 @@ list is one line over the open card: the previous and the next card, and **All c
 it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
 turn that on first: with it off, the session opens in place of the desk. A card's *Work session* opens the session that did its work and its panes
 (diff, terminal, agent, GitHub, Linear) in the split pane, and says *Work session gone* once that was removed. Where split view is off or the
-window is narrow, it opens in a new browser tab instead, so the desk stays. If nothing opens, your browser blocked the tab: allow pop-ups for aoe.
+window is narrow, it opens in a new browser tab instead, so the desk stays. An older aoe that does not report split view also opens it in a
+new browser tab, even when its *Split view* button is on. If nothing opens, your browser blocked the tab: allow pop-ups for aoe.
 The page cannot tell that it was blocked. On a phone the button is in the bar under the card, and sessions open in place of the desk.
 
 **After an update** of the plugin, an open page loads its new version by itself, within seconds, once it holds nothing you wrote or picked, on
