@@ -191,7 +191,7 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
           {failed}
         </p>
       )}
-      {!data && !failed && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
+      {!data && !failed && !ro && connected && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
       {active && (
         <div role="tabpanel" id={`pane-${c.key}-${active}`} aria-labelledby={`pane-tab-${c.key}-${active}`} className="min-w-0 pt-2">
           {active === "diff" && <DiffPane d={panes.diff} />}
