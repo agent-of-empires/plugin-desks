@@ -196,9 +196,11 @@ on a desktop the one-line fields and a drafted reply's text do not. The micropho
 and the pane keeps it whichever card you pick; close it and the desk has the whole page again. Where the page is narrow beside it, the
 list is one line over the open card: the previous and the next card, and **All cards** for the list. On another desk
 it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
-turn that on first: with it off, the session opens in place of the desk. A card's *Work session* opens the session that did its work in a new
-browser tab, and says *Work session gone* once that was removed. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
-cannot tell that it was blocked. On a phone the button is in the bar under the card, and sessions open in place of the desk.
+turn that on first: with it off, the session opens in place of the desk. A card's *Work session* opens the session that did its work and its panes
+(diff, terminal, agent, GitHub, Linear) in the split pane, and says *Work session gone* once that was removed. Where split view is off or the
+window is narrow, it opens in a new browser tab instead, so the desk stays. An older aoe that does not report split view also opens it in a
+new browser tab, even when its *Split view* button is on. If nothing opens, your browser blocked the tab: allow pop-ups for aoe.
+The page cannot tell that it was blocked. On a phone the button is in the bar under the card, and sessions open in place of the desk.
 
 **After an update** of the plugin, an open page loads its new version by itself, within seconds, once it holds nothing you wrote or picked, on
 any desk. An answer you sent counts until the orchestrator read it, so an Undo still has your words. The new version opens where its

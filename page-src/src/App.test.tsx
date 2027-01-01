@@ -1425,16 +1425,26 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([]);
   });
 
-  it("a card's Work session asks for a browser tab; the phone bar opens it in place", async () => {
-    let t = await openCard("w1");
+  it.each([true, undefined, false])("a card's Work session opens in split view when the host has it (%s), else in a browser tab", async (splitView) => {
+    const t = await openCard("w1");
+    act(() => t.push("selection", splitView === undefined ? { sessionId: null } : { sessionId: null, splitView }));
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     await t.user.click(main().getByRole("button", { name: "Work session" }));
-    expect(open.mock.calls).toEqual([["/session/sess-w1", "_blank", "noopener"]]);
-    expect(openedBy(t.calls)).toEqual([]);
+    if (splitView === true) {
+      expect(openedBy(t.calls)).toEqual([{ id: "sess-w1" }]);
+      expect(open).not.toHaveBeenCalled();
+      act(() => t.push("selection", { sessionId: "sess-w1", splitView: true }));
+      expect(main().queryByRole("button", { name: "Work session" })).toBeNull();
+    } else {
+      expect(open.mock.calls).toEqual([["/session/sess-w1", "_blank", "noopener"]]);
+      expect(openedBy(t.calls)).toEqual([]);
+    }
     open.mockRestore();
-    cleanup();
+  });
+
+  it("the phone bar opens a card's Work session in place", async () => {
     onPhone();
-    t = await openCard("w1");
+    const t = await openCard("w1");
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
     await t.user.click(within(bar).getByRole("button", { name: "Work session" }));
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });

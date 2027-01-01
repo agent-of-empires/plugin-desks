@@ -519,8 +519,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
 
   const openSession = (id: string, newTab?: boolean) => {
-    if (newTab) {
-      // Safari blocks a tab that aoe opens for the page.
+    // Where aoe has split view, the bridge opens the session in the pane with its own side panels (diff,
+    // terminal, agent, GitHub, Linear). Where it would navigate instead (a narrow window), a desktop
+    // button keeps the desk with a browser tab; an older aoe omits splitView and keeps the old tab too.
+    // Safari blocks a tab that aoe opens for the page.
+    if (newTab && state.pane.splitView !== true) {
       window.open(`/session/${encodeURIComponent(id)}`, "_blank", "noopener");
       return;
     }
@@ -572,8 +575,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
           syncTabs();
         } else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
         else if (event === "selection") {
-          const { sessionId } = (data || {}) as { sessionId?: string | null };
-          dispatch({ type: "selection", pane: { session: sessionId ?? null } });
+          const { sessionId, splitView } = (data || {}) as { sessionId?: string | null; splitView?: boolean };
+          dispatch({
+            type: "selection",
+            pane: { session: sessionId ?? null, ...(typeof splitView === "boolean" ? { splitView } : {}) },
+          });
         }
       });
       const seen = () => {

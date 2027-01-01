@@ -569,13 +569,14 @@ address and when the text was on screen, also when a stranger's comment named it
 `http:` one, shows its text as a link. A link with an image always has its address, and before the image; only its first
 image shows. Any other aoe gets the image's text.
 
-**Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
-*Orchestrator* (`page-src/src/components/OrchButton.tsx`) is the one `openSession` call that fills it, and picking cards never changes it.
-From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
+**Split view.** The page entry declares `split_view`. `openSession` shows a session in the pane with its own side panels
+(diff, files, agents, GitHub, Linear, as the viewer's layout settings have them). *Orchestrator* (`page-src/src/components/OrchButton.tsx`)
+and a card's *Work session* (`OpenSession.tsx`) both use it; picking cards never changes the pane. Where the host says `splitView` is
+not available (a narrow window), a desktop card keeps the desk with a browser tab: the page opens `/session/<id>` itself. On a phone it
+opens in place. An older aoe omits `splitView` from the event, and the card keeps the same tab. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
-open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
-does a session that replaces it take the pane over. So it needs nothing from that event's `splitView`, which
-an aoe with a Split view button in its header leaves out.
+open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator does a session that replaces it take the pane over.
+The bridge cannot pick a session's panes: aoe draws the session's own side panels in the split pane, and the page only asks for the session.
 
 **Three layouts.** `page-src/src/index.css` defines them as the variants `phone` and `stack`, and
 `usePhone.ts` has the same queries for code (a test compares the two). Phone: one full-width view at
