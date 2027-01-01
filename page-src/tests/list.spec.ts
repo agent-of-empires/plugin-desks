@@ -2,7 +2,7 @@
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
+import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, deskPayload, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
 import { actions, card, deskPage, deskTabs, loaded, open, opened, toSession } from "./harness";
 
 const shot = (page: Page, name: string) =>
@@ -29,6 +29,27 @@ test("groups: Needs you, In progress with the stage on each row, Done folded", a
   await expect(done.locator("[data-key]")).toHaveCount(2);
   await expect(done.locator('[data-key="w12"]')).toContainText("Dropped: out of scope.");
   await expect.poll(() => actions(page, "folds.set")).toEqual([{ folded: { done: false } }]);
+});
+
+test("Done: the worker's omitted cards show by count, list on a click, and open one", async ({ page }) => {
+  const p = deskPayload();
+  p.items = p.items!.filter((it) => it.group !== "done");
+  p.omitted = 1;
+  p.omittedDone = 1;
+  const { frame } = await open(page, {
+    data: { payload: p, full: structuredClone(FULL) },
+    extra: { done: [{ key: "w12", title: FULL.w12.title, result: "Dropped: out of scope.", closedAt: "2026-12-10T08:00:00Z" }] },
+  });
+  const done = frame.getByRole("region", { name: "Done" });
+  await done.getByRole("button", { name: /Done/ }).click();
+  await expect(done.getByRole("button", { name: "Show 1 more" })).toBeVisible();
+  await done.getByRole("button", { name: "Show 1 more" }).click();
+  const more = done.getByRole("list", { name: "More done" });
+  await expect(more.locator('[data-way="w12"]')).toContainText(FULL.w12.title!);
+  await shot(page, "done-omitted");
+  await more.getByRole("button", { name: /Rewrite the TUI/ }).click();
+  // the worker then sends the item with the focus, as state.build keeps the focused item in the list
+  await expect.poll(() => actions(page, "focus")).toContainEqual({ key: "w12" });
 });
 
 for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }])

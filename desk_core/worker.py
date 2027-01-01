@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -55,6 +56,7 @@ WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
+OMITTED_DONE_BYTES = 2 * 1024 * 1024  # a page of omitted done cards stays under max_bytes of desks.media in aoe-plugin.toml
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
 # a question from the page: how long, and how the orchestrator answers it (the event carries it)
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
@@ -215,6 +217,7 @@ class Worker:
         self.claimed = []  # uploads that are an item's now, for Attachments.saved
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
+        self.omitted_done_snapshots = {}  # snapshot_id -> rows
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
         self.parked_known = False  # whether self.parked was built from a listing
@@ -1776,6 +1779,52 @@ class Worker:
         return build(data, focus, ctx=ctx, limit=limit, extra=extra, status=status,
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
+
+    def omitted_done(self, start=0, snapshot_id=None):
+        """A page of the done cards the desk's last page payload left out: key, title, result and closedAt,
+        from `start` on, as many as fit in one reply (OMITTED_DONE_BYTES); `more` says another page follows.
+        A continuation uses a server-side snapshot stored in worker state indexed by snapshot_id so
+        concurrent readers and mid-pagination mutations do not corrupt or reorder pages."""
+        had = self.host.built.get(self.desk.id)
+        shown = {s["key"] for s in (had[1].get("items") or [])} if had and had[0] is self else set()
+
+        rows = []
+        for it in ordered(self.store.items, self.store.data["orch"].get("order")):
+            if group_of(it, self.desk) != "done" or it["key"] in shown:
+                continue
+            rows.append({"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
+                         **({"result": clip(it["result"], 400)} if it.get("result") else {}),
+                         **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
+
+        start = start if isinstance(start, int) and not isinstance(start, bool) and start > 0 else 0
+        old_rows = self.omitted_done_snapshots.get(snapshot_id) if snapshot_id is not None else None
+        # a positive offset needs its snapshot: a missing (expired or replaced) one restarts at page zero
+        changed = old_rows is None or old_rows != rows
+        reset = bool(start) and changed
+        if reset:
+            start = 0
+
+        if snapshot_id is None or changed:
+            snapshot_id = f"snap_{uuid.uuid4().hex[:16]}"
+            self.omitted_done_snapshots[snapshot_id] = rows
+            if len(self.omitted_done_snapshots) > 50:
+                oldest_key = next(iter(self.omitted_done_snapshots))
+                del self.omitted_done_snapshots[oldest_key]
+        else:
+            rows = self.omitted_done_snapshots[snapshot_id]
+        rev = state.omitted_done_rev(rows)
+        out, used = [], 0
+        for row in rows[start:]:
+            n = state.size(row)
+            if out and used + n > OMITTED_DONE_BYTES:
+                break
+            out.append(row)
+            used += n
+        more = start + len(out) < len(rows)
+        res = {"rows": out, "more": more, "snapshotId": snapshot_id, "rev": rev, **({"reset": True} if reset else {})}
+        if not more and snapshot_id in self.omitted_done_snapshots:
+            del self.omitted_done_snapshots[snapshot_id]
+        return res
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())

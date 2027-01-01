@@ -569,6 +569,14 @@ export interface DoneRows {
   rows?: { key: string; title: string; result?: string }[];
 }
 
+/** A done card the page was not sent: `desks.media {desk, done: true}` lists them. */
+export interface OmittedDone {
+  key: string;
+  title: string;
+  result?: string;
+  closedAt?: string;
+}
+
 /** A tab, as aoe's header takes it (the `header.tabs` request). */
 export interface Tab {
   id: string;
@@ -614,6 +622,10 @@ export interface Payload {
   details?: Record<string, Item>;
   /** items left out to fit the page */
   omitted?: number;
+  /** done cards left out to fit the page, for the Done section's "show more" */
+  omittedDone?: number;
+  /** revision of the omitted done rows (key, title, result, closedAt), to refetch them when they change */
+  omittedDoneRev?: string;
   ctx?: PayloadCtx;
   orch?: Orch;
   sessions?: DeskSession[];

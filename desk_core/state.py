@@ -397,7 +397,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
-               "items": [summary(it, desk=desk, sessions=data.get("sessions")) for it in order], "focus": None, "omitted": 0}
+               "items": [summary(it, desk=desk, sessions=data.get("sessions")) for it in order], "focus": None, "omitted": 0,
+               "omittedDone": 0}
     if ctx:
         payload["ctx"] = ctx
     payload.update(extra or {})
@@ -415,8 +416,11 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             s.pop("lastAnswer", None)
     if size(payload) > limit:
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
+        kept = {s["key"] for s in keep}
         payload["omitted"] += len(payload["items"]) - len(keep)
+        payload["omittedDone"] += sum(s.get("group") == "done" for s in payload["items"] if s["key"] not in kept)
         payload["items"] = keep
+    reserve_omitted_done_rev(payload)
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
     f = payload["focus"]
     if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before dropping rows
@@ -428,8 +432,10 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             drop = next((i for i in range(len(payload["items"]) - 1, -1, -1) if payload["items"][i]["key"] not in stay), None)
         if drop is None:
             break
-        payload["items"].pop(drop)
+        row = payload["items"].pop(drop)
         payload["omitted"] += 1
+        payload["omittedDone"] += row.get("group") == "done"
+        reserve_omitted_done_rev(payload)
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
@@ -453,7 +459,27 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state", "group") if k in f}
         payload["focus"]["cut"] = True
     add_media(payload, media, limit)
+    if payload["omittedDone"]:
+        kept = {s["key"] for s in payload["items"]}
+        rows = [{"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
+                 "result": clip(it.get("result"), 400) if it.get("result") else None,
+                 "closedAt": it.get("closedAt") or None}
+                for it in order if group_of(it, desk) == "done" and it["key"] not in kept]
+        payload["omittedDoneRev"] = omitted_done_rev(rows)
     return payload
+
+
+def omitted_done_rev(rows):
+    """The revision of omitted Done rows (key, title, result, closedAt), for the payload and the read reply."""
+    left = [[r["key"], r.get("title") or r["key"], r.get("result") or None, r.get("closedAt") or None] for r in rows]
+    return hashlib.sha256(json.dumps(left, separators=(",", ":")).encode()).hexdigest()[:16]
+
+
+def reserve_omitted_done_rev(payload):
+    """Keep room for the omitted Done revision key in the payload's budget as soon as it is owed, so setting it
+    after the last fit check cannot take the payload over the limit. It is the same 16 hex characters as the revision."""
+    if payload["omittedDone"] and "omittedDoneRev" not in payload:
+        payload["omittedDoneRev"] = "0" * 16
 
 
 def latest(items, n=6, each=2):

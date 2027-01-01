@@ -958,6 +958,11 @@ class Host:
         if isinstance(q.get("link"), str):
             with self.lock:
                 return opened(w, q["link"]) if w else {}
+        if q.get("done"):
+            if not w:
+                return {"ok": False, "error": "The desk is not running; try again."}
+            with self.lock, as_desk(did):
+                return w.omitted_done(q.get("from"), q.get("snapshotId"))
         if w and isinstance(key, str):
             with self.lock, as_desk(did):
                 return w.media_of(key)

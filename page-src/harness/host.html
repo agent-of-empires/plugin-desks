@@ -633,6 +633,7 @@ function onRequest({ data: m }) {
         const key = Object.keys(H.full).find((k) => k.replace(/[/#]/g, "~") === q.link);
         return reply(m.id, H.found?.[q.link] ?? (key ? { key } : { gone: true }));
       }
+      if (q.done) return reply(m.id, { rows: H.done || [] });
       if (q.key) return reply(m.id, { n: null, items: [], ...(H.media || {})[q.key], key: q.key });
       if (!(H.files || {})[q.id] && q.pass && !passes.has(q.pass)) return reply(m.id, { locked: true });
       const f = (H.files || {})[q.id] || (q.pass && (keptIn("uploads")[q.id] || {}).b);
