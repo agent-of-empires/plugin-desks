@@ -87,6 +87,12 @@ name = "desks.attach"
 timeout_ms = 10000
 max_bytes = 3145728
 
+# the active card's session panes (desk_core/panes.py): the diff of the item branch, the session's last terminal
+# lines, its agent status and the item's links; a read, it changes nothing
+[[provider_calls]]
+name = "desks.panes"
+timeout_ms = 10000
+
 # what the terminal program shows (desk_core/view.py); it changes nothing
 [[provider_calls]]
 name = "desks.view"

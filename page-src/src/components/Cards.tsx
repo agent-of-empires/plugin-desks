@@ -62,6 +62,7 @@ import { useBeside, useHover, usePhone, useRoom } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
+import { Panes } from "./Panes";
 import { Pictures } from "./Pictures";
 import { FIELD, Button, Chip, CutText, Fold, Msg, Note, ShortLink, ShowAll, Switch, TooLong } from "./ui";
 import { Diff } from "./RulesHistory";
@@ -321,7 +322,7 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
 
 /** The issue of an item with a PR, whose link the line under the title has, unless where it came from links it already. */
 const issueOf = ({ context: x, prUrl, url }: Item) => (prUrl && !(x?.origin && x.originUrl === url) ? url : undefined);
-const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || arr(c.context?.sessions).length || c.due || c.waits || issueOf(c));
+const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || arr(c.context?.sessions).length || c.due || c.waits || issueOf(c) || c.panes?.length);
 
 /** The context where no column beside the card has it: once it is opened, or with nothing else there to read. */
 const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
@@ -376,6 +377,7 @@ function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) 
           </Labeled>
         )}
       </dl>
+      <Panes d={d} c={c} className="mt-3 border-t border-surface-700/70 pt-3" />
     </section>
   );
 }

@@ -34,7 +34,7 @@ import { askBox, createDrafts, replyBox } from "./drafts";
 import { createFiles, type Draft, type Files, type Reply } from "./files";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Choices, Context, Frame, Item, LabelCard, ManageBody, Media, OmittedDone, Payload, Piece } from "./types";
+import type { Choices, Context, Frame, Item, LabelCard, ManageBody, Media, OmittedDone, Payload, Piece, SessionPanes } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -87,6 +87,8 @@ export interface DeskStore {
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
+  /** the active card's session panes: diff, terminal, agent, links (desk_core/panes.py) */
+  panes(desk: string, key: string): Promise<SessionPanes>;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
@@ -960,5 +962,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       else save();
     },
     openSession,
+    panes: (desk, key) => bridge.call<SessionPanes>("request", { name: "desks.panes", params: { desk, key } }),
   };
 }

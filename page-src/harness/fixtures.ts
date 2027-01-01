@@ -1,7 +1,7 @@
 // Page payloads as desk_core builds them for the redesigned desks, with Build desk data:
 // summaries for every item, and the full item for whichever one the page focuses. Shared by
 // the Playwright harness and Vitest.
-import type { DeskSchema, Item, Media, Orch, Payload } from "../src/types";
+import type { DeskSchema, Item, Media, Orch, Payload, SessionPanes } from "../src/types";
 
 export const PLUGIN = "agent-of-empires.desks";
 export const R = "acme/widgets";
@@ -363,6 +363,31 @@ export const FULL: Record<string, Item> = {
         answer: { at: "2026-12-10T11:05:00Z", button: "Comment", review: "review text edited; comment 1 as drafted; comment 2 skipped", summary: "Comment; review text edited; comment 1 as drafted; comment 2 skipped" },
         closed: "answered", closedAt: "2026-12-10T11:06:00Z", reports: [{ at: "2026-12-10T11:10:00Z", text: "Posted the review on #151." }] },
     ],
+  },
+};
+
+/** The session panes of item w1, as desk_core/panes.py makes them. */
+export const PANES: Record<string, SessionPanes> = {
+  w1: {
+    ok: true, key: "w1", session: "sess-w1-abcdef",
+    panes: {
+      diff: {
+        branch: "build/w1-theme", base: "main",
+        text: "diff --git a/src/theme.css b/src/theme.css\n@@ -12,4 +12,4 @@\n-.card { border-color: #333; }\n+.card { border-color: var(--border); }\n+.sidebar { border-color: var(--border); }",
+      },
+      terminal: {
+        session: "sess-w1-abcdef", status: "Running",
+        text: "$ claude\n> Fix the borders in the light theme.\nUpdated src/theme.css and src/sidebar.css.\nTests: 3 passed.\n",
+      },
+      agent: {
+        session: "sess-w1-abcdef",
+        sessions: [{ id: "sess-w1-abcdef", role: "work", status: "Running", state: "running", live: true, current: true, title: "w1: Ship the theme fix" }],
+      },
+      links: {
+        items: [{ label: "#74", url: "https://github.com/acme/widgets/issues/74" }, { label: "Pull request", url: "https://github.com/acme/widgets/pull/75" }],
+        todo: "Checks pass; waiting for your answer.",
+      },
+    },
   },
 };
 

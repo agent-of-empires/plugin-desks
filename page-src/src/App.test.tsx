@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, groupedPayload, MEDIA, PANES, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
-import { age, draftKey, repliesLine, unsent } from "./model";
+import { age, draftKey, fullOf, repliesLine, unsent } from "./model";
 import { DoneToday } from "./components/ui";
 import { ASK_MS, createDeskStore, RELOAD_RETRY_MS } from "./store";
 import { PHONE, STACK } from "./usePhone";
@@ -30,6 +30,10 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
       if (method === "plugins.uiState") return uiBody({ build: payload }) as T;
+      if (method === "request" && p?.name === "desks.panes") {
+        const key = (p.params as { key: string }).key;
+        return (PANES[key] || { ok: false, key, error: "No panes for this item." }) as T;
+      }
       if (method === "action" && p?.method === "focus") {
         const key = (p.params as { key: string }).key;
         payload.focus = FULL[key] ? structuredClone(FULL[key]) : null;
@@ -2338,5 +2342,46 @@ describe("one page for every desk", () => {
     const off = within(await screen.findByRole("main", { name: "Desk off" }));
     expect(off.getByText("Refused: the dashboard is read-only.")).toBeTruthy();
     expect(off.getByRole("button", { name: "Turn on" })).toBeTruthy();
+  });
+});
+
+describe("the active card's session panes", () => {
+  it("keeps A's panes when a later poll has B in focus and A in details, and keeps asking on the timer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // page 1 opens A (w1) from its link and focuses it once
+      const p = deskPayload(null, 1, "idle", ["w1", "w2"]);
+      const t = await setup(p, { link: "w1" });
+      await act(() => t.store.poll());
+      await waitFor(() => expect(t.store.get().payload?.focus?.key).toBe("w1"));
+      // the worker's answer to that focus: A in full, with its pane names
+      p.focus = { ...structuredClone(FULL.w1), panes: ["diff", "terminal"] };
+      await act(() => t.store.poll());
+      const region = () => within(main().getByRole("region", { name: "Session panes" }));
+      await waitFor(() => expect(region().getByRole("tab", { name: "Diff" })).toBeTruthy());
+      const asks = () =>
+        t.calls
+          .filter((c) => c.method === "request" && (c.params as { name?: string })?.name === "desks.panes")
+          .map((c) => (c.params as { params: { key: string } }).params.key);
+      expect(asks()).toEqual(["w1"]);
+
+      // page 2 focuses B (w2): a later poll on page 1 has B in focus and A in details, with its pane names
+      const next = deskPayload("w2", 2, "idle", ["w1", "w2"]);
+      next.focus = structuredClone(FULL.w2);
+      next.details = { w1: { ...structuredClone(FULL.w1), panes: ["diff", "terminal"] } };
+      Object.assign(p, next);
+      await act(() => t.store.poll());
+      expect(t.store.get().payload?.focus?.key).toBe("w2");
+      expect(fullOf(t.store.get(), "w1")?.panes).toEqual(["diff", "terminal"]);
+      expect(main().getByText(FULL.w1.title!)).toBeTruthy(); // A is still the open card
+      expect(region().getByRole("tab", { name: "Diff" })).toBeTruthy();
+      expect(region().getByRole("tab", { name: "Terminal" })).toBeTruthy();
+
+      // the panes request keeps running on its timer while A stays selected
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(asks()).toEqual(["w1", "w1"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
