@@ -412,6 +412,10 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         if latest and size({**payload, "latest": latest}) <= limit:
             payload["latest"] = latest
         return payload
+    if payload.get("focus"):  # pane names are optional: drop them before trimming rows or card text
+        payload["focus"].pop("panes", None)
+    for d in (payload.get("details") or {}).values():
+        d.pop("panes", None)
     payload["items"] = short(payload["items"])
     if size(payload) > limit:  # the last-answer marker is optional: drop it before dropping rows
         for s in payload["items"]:

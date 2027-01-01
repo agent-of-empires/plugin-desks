@@ -310,6 +310,24 @@ class Details(unittest.TestCase):
         self.assertEqual(out["details"]["w2"]["panes"], ["diff", "terminal"])
         self.assertNotIn("panes", out["details"]["w3"])  # no panes, no list: the same rule as focus
 
+    def test_pane_names_are_dropped_before_a_draft_is_clipped(self):
+        from desk_core import state
+        item = {"key": "w1", "title": "w1", "state": "open", "feed": [], "history": [],
+                "url": "https://github.com/org/repo/pull/12", "repo": "org/repo",
+                "card": {"n": 1, "body": "Review this?", "review": True,
+                         "replies": [{"i": 0, "path": "a.py", "line": 10, "body": "d" * 1000}]}}
+        data = {"items": {"w1": item}, "orch": {"order": ["w1"]}, "sessions": {}}
+        plain = state.build(data, focus_key="w1", limit=10_000_000)
+        self.assertNotIn("panes", plain["focus"])
+        limit = state.size(plain) + 1
+        loose = state.build(data, focus_key="w1", limit=10_000_000, panes=["links"])
+        self.assertEqual(len(loose["focus"]["card"]["replies"][0]["body"]), 1000)
+        tight = state.build(data, focus_key="w1", limit=limit, panes=["links"])
+        self.assertNotIn("panes", tight["focus"])
+        self.assertEqual(len(tight["focus"]["card"]["replies"][0]["body"]), 1000)
+        self.assertNotIn("cut", tight["focus"]["card"])
+        self.assertLessEqual(state.size(tight), limit)
+
 
 class Request(unittest.TestCase):
     """desks.panes through the host, as the page asks it."""
