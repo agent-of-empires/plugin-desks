@@ -106,7 +106,8 @@ class Bounds(Case):
             pages.append(got)
             while got["more"]:
                 got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
-                                                                     "from": sum(len(p["rows"]) for p in pages)})
+                                                                     "from": sum(len(p["rows"]) for p in pages),
+                                                                     "snapshotId": got.get("snapshotId")})
                 pages.append(got)
         self.assertGreater(len(pages), 1)
         self.assertLess(len(pages[0]["rows"]), 200)
@@ -134,6 +135,50 @@ class Bounds(Case):
                     rows = []
                 rows += got["rows"]
         self.assertEqual([r["key"] for r in rows], [f"d{i}" for i in range(1, 200)] + ["d0"])
+
+    def test_a_continuation_restarts_when_its_snapshot_is_missing(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": f"{i:03}"}
+        self.w.host.open_desk({"desk": "build", "by": "p1.1"})
+        with mock.patch.object(W, "OMITTED_DONE_BYTES", 2_000):
+            got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+            self.assertTrue(got["more"])
+            first_len, old_id = len(got["rows"]), got["snapshotId"]
+            # newer reads push the reader's snapshot out (a worker restart clears them all)
+            for _ in range(51):
+                self.w.omitted_done(0)
+            # archiving d0 moves it last in the fresh order
+            self.w.store.items["d0"]["updatedAt"] = "999"
+            got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
+                                                                     "from": first_len, "snapshotId": old_id})
+            self.assertTrue(got.get("reset"))
+            rows = list(got["rows"])
+            while got["more"]:
+                got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
+                                                                         "from": len(rows), "snapshotId": got["snapshotId"]})
+                self.assertFalse(got.get("reset"))
+                rows += got["rows"]
+        self.assertEqual([r["key"] for r in rows], [f"d{i}" for i in range(1, 200)] + ["d0"])
+
+    def test_a_continuation_restarts_when_an_omitted_card_reopens_into_queued(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": f"{i:03}"}
+        self.w.host.open_desk({"desk": "build", "by": "p1.1"})
+        with mock.patch.object(W, "OMITTED_DONE_BYTES", 2_000):
+            got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+            self.assertTrue(got["more"])
+            first_len, old_id = len(got["rows"]), got["snapshotId"]
+            self.assertTrue(self.run_("item.put", key="d0", stage="queued").get("ok"))
+            self.assertEqual(S.group_of(self.w.store.items["d0"], self.w.desk), "queued")
+            got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
+                                                                     "from": first_len, "snapshotId": old_id})
+            self.assertTrue(got.get("reset"))
+            self.assertEqual(got["rows"][0]["key"], "d1")
+            self.assertNotIn("d0", [r["key"] for r in got["rows"]])
 
     def test_a_full_desk_keeps_the_row_of_a_held_answer(self):
         rows = {f"w{i}": {"key": f"w{i}", "title": "t" * 80, "state": "active", "updatedAt": f"{i:03}"} for i in range(200)}

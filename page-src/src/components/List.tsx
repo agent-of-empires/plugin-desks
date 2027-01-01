@@ -64,10 +64,8 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
-  const omittedKeys = d.all
-    .filter((e) => e.group === "done" || e.group === "need" || e.group === "late" || e.group === "wait" || e.group === "park")
-    .map((e) => e.key)
-    .join("\n");
+  // every listed item and its group: a move between any groups can change which Done cards are omitted
+  const omittedKeys = d.all.map((e) => `${e.group}:${e.key}`).join("\n");
   const { readOmittedDone, s } = d;
   const desk = s.desk;
   useEffect(() => {

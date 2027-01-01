@@ -1796,12 +1796,15 @@ class Worker:
                          **({"result": clip(it["result"], 400)} if it.get("result") else {}),
                          **({"closedAt": it["closedAt"]} if it.get("closedAt") else {})})
 
+        start = start if isinstance(start, int) and not isinstance(start, bool) and start > 0 else 0
         old_rows = self.omitted_done_snapshots.get(snapshot_id) if snapshot_id is not None else None
-        reset = bool(start) and old_rows is not None and old_rows != rows
+        # a positive offset needs its snapshot: a missing (expired or replaced) one restarts at page zero
+        changed = old_rows is None or old_rows != rows
+        reset = bool(start) and changed
         if reset:
             start = 0
 
-        if snapshot_id is None or snapshot_id not in self.omitted_done_snapshots or reset:
+        if snapshot_id is None or changed:
             self.omitted_done_counter += 1
             snapshot_id = f"snap_{self.omitted_done_counter}"
             self.omitted_done_snapshots[snapshot_id] = rows
@@ -1810,8 +1813,6 @@ class Worker:
                 del self.omitted_done_snapshots[oldest_key]
         else:
             rows = self.omitted_done_snapshots[snapshot_id]
-
-        start = start if isinstance(start, int) and not isinstance(start, bool) and start > 0 else 0
         out, used = [], 0
         for row in rows[start:]:
             n = state.size(row)

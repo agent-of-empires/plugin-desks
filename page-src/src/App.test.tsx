@@ -278,6 +278,47 @@ describe("the desk", () => {
     expect(screen.queryByText("None left.")).toBeNull();
   });
 
+  it("refreshes the omitted Done list when a card moves between Queued and Done", async () => {
+    const p = groupedPayload();
+    const all = p.items!;
+    const w42Row = structuredClone(all.find((it) => it.key === "w42")!);
+    p.items = all.filter((it) => it.key !== "w11"); // Done w11 is omitted, queued w42 is visible
+    p.omitted = 1;
+    p.omittedDone = 1;
+    const t = await setup(p);
+    await t.user.click(screen.getByRole("button", { name: /^Done/ }));
+    const call = t.bridge.call;
+    const omitted = (key: string) => ({ key, title: FULL[key].title, result: FULL[key].result, closedAt: FULL[key].closedAt });
+    let phase = 1;
+    let reads = 0;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const q = (params as { params?: { done?: boolean } } | undefined)?.params;
+      if (method === "request" && q?.done) {
+        reads++;
+        return { rows: [omitted(phase === 1 ? "w11" : "w42")], more: false } as T;
+      }
+      const body = await call<T>(method, params);
+      if (method === "plugins.uiState" && phase === 2) {
+        const frame = (body as { entries: { payload: { bodies: Record<string, Payload> } }[] }).entries[1].payload;
+        frame.bodies.build = { ...p };
+      }
+      return body;
+    };
+    await t.user.click(screen.getByRole("button", { name: "Show 1 more" }));
+    const more = () => within(screen.getByRole("list", { name: "More done" }));
+    await more().findByRole("button", { name: new RegExp(FULL.w11.title!.slice(0, 12)) });
+    // between polls, w11 is reopened into Queued and the visible queued w42 finishes
+    const reopened = structuredClone(w42Row);
+    Object.assign(reopened, { key: "w11", title: FULL.w11.title, stage: "queued", state: "active", group: "queued" });
+    p.items = [...p.items.filter((it) => it.key !== "w42"), reopened];
+    p.ctx = { ...p.ctx, rev: 90 };
+    phase = 2;
+    await act(() => t.store.poll());
+    await waitFor(() => expect(more().getByRole("button", { name: new RegExp(FULL.w42.title!.slice(0, 12)) })).toBeTruthy());
+    expect(reads).toBeGreaterThan(1);
+    expect(more().queryByText("None left.")).toBeNull();
+  });
+
   it("shows loading, not None left, while a focus-change refresh is pending", async () => {
     const p = deskPayload();
     const all = p.items!;
