@@ -27,7 +27,7 @@ marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a c
 import re
 from collections import Counter
 
-from . import places, slots, state
+from . import panes, places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
 from .labels import cards as count
 from .state import asks_note, is_question, message, waits_note
@@ -396,6 +396,28 @@ def card(w, it, href, n=None):
         {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
          + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
         for s in sessions] + ([{"text": "Work session gone", "style": "dim"}] if it.get("sessionGone") else [])})
+    snap = (panes.snapshot(w, it).get("panes") or {}) if isinstance(it, dict) else {}
+    if d := snap.get("diff"):
+        lines = d["text"].split("\n") if d.get("text") else []
+        rows = [{"text": f"{d['branch']} against {d['base']}", "style": "dim"}]
+        if not lines:
+            rows.append({"text": f"No changes on {d['branch']} yet.", "style": "dim"})
+        rows += [{"text": x, **({"style": {"+": "add", "-": "del"}[x[:1]]} if x[:1] in ("+", "-") else {})} for x in lines[:panes.VIEW_DIFF_LINES]]
+        more = len(lines) - panes.VIEW_DIFF_LINES
+        if more > 0:
+            rows.append({"text": f"{more} more lines; the whole diff is on the page.", "style": "dim"})
+        elif d.get("note"):
+            rows.append({"text": d["note"], "style": "dim"})
+        out.append({"title": "Diff", "rows": rows})
+    if t := snap.get("terminal"):
+        lines = t["text"].split("\n") if t.get("text") else []
+        if not lines:
+            rows = [{"text": t.get("note") or "The terminal shows nothing yet.", "style": "dim"}]
+        else:
+            rows = [{"text": x} for x in lines[-panes.VIEW_TERM_LINES:]]
+            if len(lines) > panes.VIEW_TERM_LINES:
+                rows.append({"text": f"Showing the last {panes.VIEW_TERM_LINES} of {len(lines)} lines; all of it is on the page.", "style": "dim"})
+        out.append({"title": "Terminal", "rows": rows})
     every = it.get("history") or []  # not f's, which cuts the answers to a line
     history = [h for i, h in enumerate(every) if i >= len(every) - state.HISTORY_SHOWN or n and h.get("n") == n]
     old = {h["n"]: h for h in history if h.get("n") is not None}

@@ -615,6 +615,7 @@ function onRequest({ data: m }) {
       const { name, params: q } = m.params;
       window.__requests.push({ name, ...q });
       if (name === "desks.attach") return void attach(m.id, q);
+      if (name === "desks.panes") return reply(m.id, (H.panes || {})[q.key] || { ok: true, key: q.key, panes: {} });
       if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
       // as desk_core/choices.py answers for `agent`; a page's own answers, one a request, are in H.choices
       if (q.choices) {

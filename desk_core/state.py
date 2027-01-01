@@ -390,7 +390,7 @@ def shrink(f):
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
 
 
-def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None):
+def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None, panes=None):
     """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
     focused item's feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media then take what room is left, or can be made without a row or a word of the card going (add_media)."""
@@ -404,6 +404,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     payload.update(extra or {})
     if focus_key in items:
         payload["focus"] = for_page(full(items[focus_key], data.get("sessions"), desk))
+        if panes:
+            payload["focus"]["panes"] = list(panes)
     if size(payload) <= limit:
         add_media(payload, media, limit)
         add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)

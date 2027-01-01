@@ -96,7 +96,8 @@ class Manifest(unittest.TestCase):
         prefixes = "|".join(d.prefix for d in registry().values())
         # the page's own, for the pictures: one slice in base64 fits, and a worker that hangs is given up soon
         from desk_core.host import SLICE
-        (page, files, look, act, find, *commands) = M["provider_calls"]
+        (page, files, panes, look, act, find, *commands) = M["provider_calls"]
+        self.assertEqual(panes, {"name": "desks.panes", "timeout_ms": 10000})
         self.assertEqual(look, {"name": "desks.view", "timeout_ms": 10000})
         self.assertEqual(act, {"name": "desks.act", "timeout_ms": 15000})
         self.assertEqual(find, {"name": "desks.find", "timeout_ms": 2000, "max_bytes": 128 * 1024})

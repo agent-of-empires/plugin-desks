@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import alone, definition, roster, slots, space, state, view, watch
+from . import alone, definition, panes, roster, slots, space, state, view, watch
 from .choices import Choices
 from .commands import CORE
 from .config import AGENT, ORCH_SETTINGS, PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile, orch_chosen, orch_settings
@@ -731,6 +731,8 @@ class Host:
             return self.media_part(params)
         if name == "desks.attach":
             return self.attachments.request(params)
+        if name == "desks.panes":
+            return self.panes_part(params)
         if name == "desks.find":
             if self.threaded and not self.started.wait(START_WAIT):
                 return {"ok": False, "error": "the desks are still starting"}
@@ -975,6 +977,22 @@ class Host:
         if not got or not got[1]:
             return {"gone": True}
         return {"at": at, "size": got[0], "b": base64.b64encode(got[1]).decode()}
+
+    def panes_part(self, params):
+        """The active card's session panes {desk, key}: the diff of the item branch, the session's last terminal lines,
+        its agent status and the item's links (desk_core/panes.py)."""
+        q = params if isinstance(params, dict) else {}
+        did, key = q.get("desk"), q.get("key")
+        w = self.workers.get(did) if isinstance(did, str) else None
+        if not w:
+            return {"ok": False, "error": "That desk is off: no session panes."}
+        if not isinstance(key, str):
+            return {"ok": False, "error": "key: the item's key."}
+        with self.lock, as_desk(did):
+            it = w.store.items.get(key)
+            if not it:
+                return {"ok": False, "error": "That item is not there any more."}
+            return panes.snapshot(w, it)
 
     def make(self, did, key):
         if self.threaded:

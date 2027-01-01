@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import attachments, card as cards
-from . import commands, dream, due, folder as folders, look, media, requests, roster, rules, space, stall, state, watch
+from . import commands, dream, due, folder as folders, look, media, panes, requests, roster, rules, space, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, is_repo, orch_effective, orch_overrides, orch_settings,
@@ -1776,9 +1776,10 @@ class Worker:
             status["sandboxDisk"] = disk
         focus = data.get("focus")
         m = self.media.get(focus)
+        avail = panes.available(self, data["items"][focus]) if focus in data["items"] else None
         return build(data, focus, ctx=ctx, limit=limit, extra=extra, status=status,
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
-                     latest=latest(data["items"]))
+                     latest=latest(data["items"]), panes=avail)
 
     def omitted_done(self, start=0, snapshot_id=None):
         """A page of the done cards the desk's last page payload left out: key, title, result and closedAt,

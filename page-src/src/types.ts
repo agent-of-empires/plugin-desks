@@ -184,6 +184,22 @@ export interface PrWatch {
   error?: string;
 }
 
+/** One pane of the active card's session panes (desk_core/panes.py). */
+export type PaneId = "diff" | "terminal" | "agent" | "links";
+
+export interface SessionPanes {
+  ok?: boolean;
+  key?: string;
+  session?: string | null;
+  error?: string;
+  panes?: {
+    diff?: { branch: string; base: string; text?: string; note?: string };
+    terminal?: { session: string; status?: string; text?: string; note?: string };
+    agent?: { session?: string; sessions?: { id: string; role?: string; title?: string; status?: string; state?: string; live?: boolean; current?: boolean }[] };
+    links?: { items?: { label: string; url: string }[]; todo?: string };
+  };
+}
+
 /** An item: the summary fields, and in a full item its context, card, answer, feed and history. */
 export interface Item {
   key: string;
@@ -226,6 +242,8 @@ export interface Item {
   context?: ItemContext;
   /** its PR, when `url` is another link, such as the issue it began as (full item only) */
   prUrl?: string;
+  /** the session panes this item has, in the order the page shows them (full item only) */
+  panes?: PaneId[];
   /** the PR's state from the desk's last read (full item only) */
   watch?: PrWatch;
   answer?: Answer;
