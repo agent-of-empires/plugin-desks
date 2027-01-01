@@ -242,6 +242,46 @@ class TerminalView(PaneCase):
         self.assertNotIn("OLD-BODY", body)
         self.assertEqual(out["form"]["card"], 2)
 
+    def test_a_slow_replacement_returns_the_latest_card_without_waiting_past_the_deadline(self):
+        from desk_core import view
+        it = self.item()
+        self.started(key=it["key"])
+        it.update({"state": "open", "card": {"n": 1, "body": "OLD-BODY", "buttons": [{"label": "Yes"}]}})
+        self.w.store.items[it["key"]] = it
+        self.panes["S1"] = "hello\n"
+        calls = []
+        orig = self.w.run_aoe
+
+        def slow_capture(args, timeout=60):
+            if "capture" in args:
+                calls.append(1)
+                if len(calls) == 1:
+                    # the card is replaced while the lock is given up, then the capture runs past the deadline
+                    with self.w.lock.released():
+                        it["history"] = [*(it.get("history") or []), {"n": 1, "body": "OLD-BODY", "closed": "replaced"}]
+                        it.update({"card": {"n": 2, "body": "NEW-BODY", "buttons": [{"label": "No"}]},
+                                   "updatedAt": "2030-01-01T00:00:00.000Z"})
+                        self.w.store.items[it["key"]] = it
+                    time.sleep(0.4)
+            return orig(args, timeout)
+
+        self.w.run_aoe = slow_capture
+        with mock.patch.object(panes, "DEADLINE", 0.2):
+            start = time.monotonic()
+            with self.w.lock:
+                out = view.view(self.w.host, {"desk": "build", "key": it["key"]})
+            took = time.monotonic() - start
+        body = [r["text"] for s in out["sections"] if s.get("title") != "Earlier cards" for r in s.get("rows") or []
+                if not (s.get("title") in ("Sessions", "Diff", "Terminal", "About", "Now"))]
+        self.assertIn("NEW-BODY", body)
+        self.assertNotIn("OLD-BODY", body)
+        self.assertEqual(out["form"]["card"], 2)
+        self.assertEqual(len(calls), 1, "the retry ran a second capture after the shared deadline")
+        titles = [s.get("title") for s in out["sections"]]
+        self.assertNotIn("Diff", titles)
+        self.assertNotIn("Terminal", titles)
+        self.assertLess(took, 0.2 + 0.4 + 0.3, "the view waited past the shared deadline")
+
 
 class Request(unittest.TestCase):
     """desks.panes through the host, as the page asks it."""

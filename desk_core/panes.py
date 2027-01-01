@@ -22,6 +22,7 @@ DIFF_MAX = 8000  # characters of a diff sent to the page
 TERM_LINES = 40  # lines read from the session pane
 TERM_MAX = 4000  # characters of them sent to the page
 DEADLINE = 7.0  # seconds for the whole collection, below the 10 s provider limit (aoe-plugin.toml)
+MIN_LEFT = 0.5  # seconds left needed to try a capture again
 TTL = 10  # seconds a snapshot is kept while the item does not change
 KEEP = 30  # snapshots kept, the oldest dropped
 VIEW_DIFF_LINES = 12  # lines of the diff in the terminal view's card
@@ -155,8 +156,9 @@ def revision(it):
     return (it.get("updatedAt"), id(c), c.get("n"), c.get("at"), bool(a), a.get("at"))
 
 
-def snapshot(w, it):
-    """The item's panes now, from a short-lived cache; {ok, key, session, panes}."""
+def snapshot(w, it, until=None):
+    """The item's panes now, from a short-lived cache; {ok, key, session, panes}. `until` is the monotonic deadline
+    for the whole collection; without one, the collection gets DEADLINE seconds from now."""
     key = str(it.get("key") or "")
     sig = (it.get("session"), it.get("branch"), it.get("base"), it.get("updatedAt"),
            (it.get("card") or {}).get("n"), (it.get("watch") or {}).get("todo"))
@@ -171,7 +173,8 @@ def snapshot(w, it):
     hit = cache.get(key)
     if hit and hit[0] + TTL > at and hit[1] == sig:
         return hit[2]
-    until = time.monotonic() + DEADLINE
+    if until is None:
+        until = time.monotonic() + DEADLINE
     made = {}
     if it.get("branch") and it.get("repo"):
         got = diff_of(w, it, until)

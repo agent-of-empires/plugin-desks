@@ -25,6 +25,7 @@ marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a c
 
 `cards` has the ids of a label's cards. `form` is what the open card takes: {card: its number, questions: [{id, header, labels}], drafts: [{i, name, body}]}."""
 import re
+import time
 from collections import Counter
 
 from . import panes, places, slots, state
@@ -358,17 +359,25 @@ def asking(host, w):
 def card_with_panes(w, it, href, n=None, key=None, tries=3):
     """The card and the item it was built from. The panes are read with the state lock given up, so the whole
     card (body, rows and form) must come from one revision: when the item or its card changes meanwhile, read
-    again from the new revision, up to `tries` times; then show the card without panes instead of mixing two."""
-    for _ in range(tries):
+    again from the new revision, up to `tries` times; then show the card without panes instead of mixing two.
+    All the attempts share one deadline (panes.DEADLINE): a retry does not get a new budget, and when the
+    deadline has passed or too little time is left, the card is built from the latest stored item without panes."""
+    until = time.monotonic() + panes.DEADLINE
+    for attempt in range(tries):
+        if attempt and until - time.monotonic() < panes.MIN_LEFT:
+            break
         before = panes.revision(it)
-        snap = panes.snapshot(w, it).get("panes") or {}
+        snap = panes.snapshot(w, it, until).get("panes") or {}
         cur = w.store.items.get(key) if key is not None and hasattr(w, "store") else it
         if cur is None:
             return None, None
         if cur is it and panes.revision(it) == before:
             return card(w, it, href, n, snap), it
         it = cur
-    return card(w, it, href, n, {}), it
+    latest = w.store.items.get(key) if key is not None and hasattr(w, "store") else it
+    if latest is None:
+        return None, None
+    return card(w, latest, href, n, {}), latest
 
 
 def card(w, it, href, n=None, snap=None):
