@@ -1,6 +1,7 @@
 """What the desk still bounds in code: the disk floor, the sessions counted until purged,
 an ended item kept 14 days, the page payload under the host's cap, a card's
 media read from its session's folder, and a session gone from aoe leaving its item and card."""
+import io
 import shutil
 from datetime import timedelta
 from unittest import mock
@@ -8,6 +9,7 @@ from unittest import mock
 import desk_core.worker as W
 from desk_core import media, state as S
 from desk_core.times import iso
+from desks.build import DESK
 from tests.base import CONTEXT, REPO, Case
 from tests.helpers import page_of, png
 
@@ -135,6 +137,66 @@ class Bounds(Case):
                     rows = []
                 rows += got["rows"]
         self.assertEqual([r["key"] for r in rows], [f"d{i}" for i in range(1, 200)] + ["d0"])
+
+    def test_the_omitted_done_revision_changes_with_result_and_close_time(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": f"{i:03}"}
+        p1 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
+        rev = p1["omittedDoneRev"]
+        self.assertTrue(p1["omittedDone"] and rev)
+        self.w.store.items["d0"]["result"] = "A different result."
+        p2 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
+        self.assertEqual(p2["omittedDone"], p1["omittedDone"])
+        self.assertEqual([x["key"] for x in p2["items"]], [x["key"] for x in p1["items"]])
+        self.assertNotEqual(p2["omittedDoneRev"], rev)
+        self.w.store.items["d0"]["closedAt"] = "2026-12-02T00:00:00.000Z"
+        p3 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
+        self.assertNotEqual(p3["omittedDoneRev"], p2["omittedDoneRev"])
+
+    def test_snapshot_ids_are_unique_across_worker_lifetimes(self):
+        for key, at, result in (("a", "000", "A"), ("b", "001", "B"), ("c", "002", "C"), ("d", "003", "D")):
+            self.w.store.items[key] = {"key": key, "title": key + " " + "t" * 150, "state": "done", "stage": "done",
+                                       "result": result + " " + "r" * 350,
+                                       "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": at}
+        with mock.patch.object(W, "OMITTED_DONE_BYTES", 1_400):
+            first = self.w.omitted_done(0)
+            self.assertEqual([r["key"] for r in first["rows"]], ["a", "b"])
+            self.assertTrue(first["more"])
+            old_id = first["snapshotId"]
+            self.w.store.items["a"]["updatedAt"] = "999"
+            w2 = W.Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=self.w.store)
+            second = w2.omitted_done(0)
+            self.assertEqual([r["key"] for r in second["rows"]], ["b", "c"])
+            self.assertNotEqual(second["snapshotId"], old_id)
+            cont = w2.omitted_done(2, old_id)
+            self.assertTrue(cont.get("reset"))
+            rows = list(cont["rows"])
+            while cont["more"]:
+                cont = w2.omitted_done(len(rows), cont["snapshotId"])
+                self.assertFalse(cont.get("reset"))
+                rows += cont["rows"]
+        self.assertEqual([r["key"] for r in rows], ["b", "c", "d", "a"])
+
+    def test_a_missing_worker_fails_the_read_after_a_successful_first_page(self):
+        for i in range(200):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                                           "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": f"{i:03}"}
+        self.w.host.open_desk({"desk": "build", "by": "p1.1"})
+        with mock.patch.object(W, "OMITTED_DONE_BYTES", 2_000):
+            got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+            self.assertTrue(got["more"])
+            self.w.host.workers.pop("build")
+            out = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True,
+                                                                     "from": len(got["rows"]), "snapshotId": got["snapshotId"]})
+            first = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+        self.assertEqual(out.get("ok"), False)
+        self.assertTrue(out.get("error"))
+        self.assertNotIn("rows", out)
+        self.assertEqual(first.get("ok"), False)
+        self.assertTrue(first.get("error"))
 
     def test_a_continuation_restarts_when_its_snapshot_is_missing(self):
         for i in range(200):

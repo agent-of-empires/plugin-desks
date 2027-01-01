@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -217,7 +218,6 @@ class Worker:
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
         self.omitted_done_snapshots = {}  # snapshot_id -> rows
-        self.omitted_done_counter = 0
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
         self.parked_known = False  # whether self.parked was built from a listing
@@ -1805,8 +1805,7 @@ class Worker:
             start = 0
 
         if snapshot_id is None or changed:
-            self.omitted_done_counter += 1
-            snapshot_id = f"snap_{self.omitted_done_counter}"
+            snapshot_id = f"snap_{uuid.uuid4().hex[:16]}"
             self.omitted_done_snapshots[snapshot_id] = rows
             if len(self.omitted_done_snapshots) > 50:
                 oldest_key = next(iter(self.omitted_done_snapshots))

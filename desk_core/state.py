@@ -457,6 +457,12 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state", "group") if k in f}
         payload["focus"]["cut"] = True
     add_media(payload, media, limit)
+    if payload["omittedDone"]:
+        kept = {s["key"] for s in payload["items"]}
+        left = [[it["key"], clip(it.get("title") or it["key"], 200),
+                 clip(it.get("result"), 400) if it.get("result") else None, it.get("closedAt") or None]
+                for it in order if group_of(it, desk) == "done" and it["key"] not in kept]
+        payload["omittedDoneRev"] = hashlib.sha256(json.dumps(left, separators=(",", ":")).encode()).hexdigest()[:16]
     return payload
 
 

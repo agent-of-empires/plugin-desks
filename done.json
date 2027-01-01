@@ -1,3 +1,0 @@
-{
-  "summary": "Fixed PR plugin-desks#342 P2 review findings for worker.py:1797 (snapshot-bound continuation reading for omitted done cards) and List.tsx:96 (omitted membership invalidation, loading state, and deferred-reply test). Targeted pytest suite passed successfully."
-}

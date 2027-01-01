@@ -221,6 +221,15 @@ describe("the omitted done cards", () => {
     expect(seen).toEqual([{ desk: "build", done: true }, { desk: "build", done: true, from: 1, snapshotId: "snap_1" }]);
   });
 
+  it("rejects a failed continuation instead of returning partial rows", async () => {
+    const pages = [
+      { rows: [{ key: "a", title: "A" }], more: true, snapshotId: "snap_1" },
+      { ok: false, error: "The desk is not running; try again." },
+    ];
+    const store = bridgeOf(() => pages.shift());
+    await expect(store.readOmittedDone("build")).rejects.toThrow("The desk is not running; try again.");
+  });
+
   it("starts the read again when the worker resets the continuation", async () => {
     const pages = [
       { rows: [{ key: "a", title: "A" }], more: true },

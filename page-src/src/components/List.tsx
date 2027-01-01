@@ -68,6 +68,8 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
   const omittedKeys = d.all.map((e) => `${e.group}:${e.key}`).join("\n");
   const { readOmittedDone, s } = d;
   const desk = s.desk;
+  // the omitted rows' own revision covers result and close time changes while every listed key stays the same
+  const omittedRev = s.payload?.omittedDoneRev || "";
   useEffect(() => {
     if (!open) return;
     let live = true;
@@ -90,7 +92,7 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
     return () => {
       live = false;
     };
-  }, [open, count, omittedKeys, desk, readOmittedDone]);
+  }, [open, count, omittedKeys, omittedRev, desk, readOmittedDone]);
   const toggle = () => {
     if (open) {
       setOpen(false);

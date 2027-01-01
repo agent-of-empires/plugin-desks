@@ -624,6 +624,8 @@ export interface Payload {
   omitted?: number;
   /** done cards left out to fit the page, for the Done section's "show more" */
   omittedDone?: number;
+  /** revision of the omitted done rows (key, title, result, closedAt), to refetch them when they change */
+  omittedDoneRev?: string;
   ctx?: PayloadCtx;
   orch?: Orch;
   sessions?: DeskSession[];

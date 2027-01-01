@@ -319,6 +319,45 @@ describe("the desk", () => {
     expect(more().queryByText("None left.")).toBeNull();
   });
 
+  it("refreshes an omitted Done card's new result without collapsing the list", async () => {
+    const p = deskPayload();
+    const all = p.items!;
+    const done = (key: string) => structuredClone(all.find((it) => it.key === key)!);
+    p.items = [...all.filter((it) => it.group !== "done"), done("w12")];
+    p.omitted = 1;
+    p.omittedDone = 1;
+    p.omittedDoneRev = "rev-1";
+    const t = await setup(p);
+    await t.user.click(screen.getByRole("button", { name: /^Done/ }));
+    const call = t.bridge.call;
+    let result = "First result";
+    let reads = 0;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const q = (params as { params?: { done?: boolean } } | undefined)?.params;
+      if (method === "request" && q?.done) {
+        reads++;
+        return { rows: [{ key: "w11", title: FULL.w11.title, result }], more: false } as T;
+      }
+      const body = await call<T>(method, params);
+      if (method === "plugins.uiState") {
+        const frame = (body as { entries: { payload: { bodies: Record<string, Payload> } }[] }).entries[1].payload;
+        frame.bodies.build = { ...p };
+      }
+      return body;
+    };
+    await t.user.click(screen.getByRole("button", { name: "Show 1 more" }));
+    const more = () => within(screen.getByRole("list", { name: "More done" }));
+    expect(await more().findByText("First result")).toBeTruthy();
+    const before = reads;
+    result = "Second result";
+    p.omittedDoneRev = "rev-2";
+    p.ctx = { ...p.ctx, rev: 90 };
+    await act(() => t.store.poll());
+    await waitFor(() => expect(more().getByText("Second result")).toBeTruthy());
+    expect(reads).toBeGreaterThan(before);
+    expect(screen.getByRole("button", { name: "Hide 1 more" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("shows loading, not None left, while a focus-change refresh is pending", async () => {
     const p = deskPayload();
     const all = p.items!;

@@ -960,7 +960,7 @@ class Host:
                 return opened(w, q["link"]) if w else {}
         if q.get("done"):
             if not w:
-                return {"rows": [], "more": False}
+                return {"ok": False, "error": "The desk is not running; try again."}
             with self.lock, as_desk(did):
                 return w.omitted_done(q.get("from"), q.get("snapshotId"))
         if w and isinstance(key, str):
