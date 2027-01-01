@@ -151,9 +151,10 @@ def available(w, it):
 
 def revision(it):
     """A value that changes when the item, its open card or its answer is replaced."""
-    c = it.get("card") if isinstance(it.get("card"), dict) else {}
+    c = it.get("card") if isinstance(it.get("card"), dict) else None
     a = it.get("answer") if isinstance(it.get("answer"), dict) else {}
-    return (it.get("updatedAt"), id(c), c.get("n"), c.get("at"), bool(a), a.get("at"))
+    return (it.get("updatedAt"), id(c) if c is not None else None,
+            (c or {}).get("n"), (c or {}).get("at"), bool(a), a.get("at"))
 
 
 def snapshot(w, it, until=None):

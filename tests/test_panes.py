@@ -282,6 +282,19 @@ class TerminalView(PaneCase):
         self.assertNotIn("Terminal", titles)
         self.assertLess(took, 0.2 + 0.4 + 0.3, "the view waited past the shared deadline")
 
+    def test_the_view_shows_panes_for_an_item_without_an_open_card(self):
+        from desk_core import view
+        it = self.item()
+        self.started(key=it["key"])
+        self.panes["S1"] = "hello\n"
+        self.assertFalse(it.get("card"))
+        self.assertIsNone(panes.revision(it)[1])
+        with self.w.lock:
+            out = view.view(self.w.host, {"desk": "build", "key": it["key"]})
+        titles = [s.get("title") for s in out["sections"]]
+        self.assertIn("Diff", titles)
+        self.assertIn("Terminal", titles)
+
 
 class Details(unittest.TestCase):
     """Pane availability on the full items the page gets along with the focused one."""
