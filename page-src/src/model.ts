@@ -486,6 +486,8 @@ export const clampWidth = (w: number, frame: number) => Math.round(Math.min(Math
 
 export interface Pane {
   session: string | null;
+  /** whether openSession shows a session in the split pane (false: it navigates instead); absent on an older aoe */
+  splitView?: boolean;
 }
 
 /** Where a desk is asked: its box or row on All, or above the open card. */
