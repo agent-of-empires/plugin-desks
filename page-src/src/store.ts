@@ -110,8 +110,8 @@ export interface DeskStore {
   ): Promise<{ agent?: string; model?: string } | undefined>;
   /** what the orchestrator can run on; what can't be read is "failed" */
   readChoices(q: { choices: string; agent: string; probe: boolean; again: boolean }): Promise<Choices>;
-  /** the done cards the desk's last payload left out */
-  readOmittedDone(desk: string): Promise<OmittedDone[]>;
+  /** the done cards the desk's last payload left out; with `rev`, only when they match the shown payload's revision */
+  readOmittedDone(desk: string, rev?: string): Promise<OmittedDone[]>;
   /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
   setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
@@ -128,6 +128,14 @@ export interface DeskStore {
   startNew(): Promise<void>;
   /** have aoe register this folder as a project, which a desk with none waits for */
   addProject(path: string): Promise<void>;
+}
+
+/** The worker's omitted Done rows are for another payload revision than the one this page shows. */
+export class OmittedDoneMismatch extends Error {
+  constructor() {
+    super("The omitted Done rows do not match this page's payload.");
+    this.name = "OmittedDoneMismatch";
+  }
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -826,16 +834,18 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return none;
       }
     },
-    async readOmittedDone(desk) {
+    async readOmittedDone(desk, rev) {
       const rows: OmittedDone[] = [];
       let snapshotId: string | undefined;
       for (;;) {
-        const got = await bridge.call<{ ok?: boolean; error?: string; rows?: OmittedDone[]; more?: boolean; reset?: boolean; snapshotId?: string }>("request", {
+        const got = await bridge.call<{ ok?: boolean; error?: string; rows?: OmittedDone[]; more?: boolean; reset?: boolean; snapshotId?: string; rev?: string }>("request", {
           name: "desks.media",
           params: { desk, done: true, ...(rows.length ? { from: rows.length } : {}), ...(snapshotId ? { snapshotId } : {}) },
         });
         if (got?.ok === false) throw new Error(got.error || "Could not read them.");
         if (!Array.isArray(got?.rows)) throw new Error("Could not read them.");
+        // another page may have focused a different card since this page's payload: do not cache those rows
+        if (rev && got.rev !== rev) throw new OmittedDoneMismatch();
         if (got.snapshotId) snapshotId = got.snapshotId;
         if (got.reset) {
           rows.length = 0;

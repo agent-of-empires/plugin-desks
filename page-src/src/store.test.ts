@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deskPayload, PLUGIN, reviewPayload, uiBody } from "../harness/fixtures";
 import type { Bridge } from "./bridge";
 import { INSTRUCTIONS } from "./model";
-import { createDeskStore } from "./store";
+import { createDeskStore, OmittedDoneMismatch } from "./store";
 
 const PRESSED = ["notify.set", "orch.set", "desk.set", "instructions.restore"];
 
@@ -228,6 +228,12 @@ describe("the omitted done cards", () => {
     ];
     const store = bridgeOf(() => pages.shift());
     await expect(store.readOmittedDone("build")).rejects.toThrow("The desk is not running; try again.");
+  });
+
+  it("rejects rows for another payload revision and accepts matching ones", async () => {
+    const store = bridgeOf(() => ({ rows: [{ key: "w12", title: "Done" }], more: false, rev: "rev-b" }));
+    await expect(store.readOmittedDone("build", "rev-a")).rejects.toThrow(OmittedDoneMismatch);
+    await expect(store.readOmittedDone("build", "rev-b")).resolves.toEqual([{ key: "w12", title: "Done" }]);
   });
 
   it("starts the read again when the worker resets the continuation", async () => {

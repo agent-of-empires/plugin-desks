@@ -1812,6 +1812,7 @@ class Worker:
                 del self.omitted_done_snapshots[oldest_key]
         else:
             rows = self.omitted_done_snapshots[snapshot_id]
+        rev = state.omitted_done_rev(rows)
         out, used = [], 0
         for row in rows[start:]:
             n = state.size(row)
@@ -1820,7 +1821,7 @@ class Worker:
             out.append(row)
             used += n
         more = start + len(out) < len(rows)
-        res = {"rows": out, "more": more, "snapshotId": snapshot_id, **({"reset": True} if reset else {})}
+        res = {"rows": out, "more": more, "snapshotId": snapshot_id, "rev": rev, **({"reset": True} if reset else {})}
         if not more and snapshot_id in self.omitted_done_snapshots:
             del self.omitted_done_snapshots[snapshot_id]
         return res

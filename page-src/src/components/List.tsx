@@ -2,6 +2,7 @@
 import clsx from "clsx";
 import { ChevronRight, House, MessageCircle } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
+import { OmittedDoneMismatch } from "../store";
 import { arr, asksOf, factOf, GROUPS, HOME, lastAnswerNote, linkOf, manyDesks, needText, noteOf, oneRepo, refOf, stageLabel, titleOf, type Entry } from "../model";
 import type { Item, OmittedDone, Payload } from "../types";
 import type { Desk } from "../useDesk";
@@ -58,6 +59,9 @@ function Loose({ n, rows }: { n: number; rows: { repo: string; num: number; titl
   );
 }
 
+/** How long an omitted Done read waits before it asks again when the worker serves another payload's rows. */
+const OMITTED_RETRY_MS = 250;
+
 /** The done cards the worker had no room for: a click reads them from the worker and lists them; a click opens one. */
 function MoreDone({ d, count }: { d: Desk; count: number }) {
   const [rows, setRows] = useState<OmittedDone[] | null>(null);
@@ -76,10 +80,20 @@ function MoreDone({ d, count }: { d: Desk; count: number }) {
     const go = async () => {
       setBusy(true);
       try {
-        const got = await readOmittedDone(desk);
-        if (!live) return;
-        setRows(got);
-        setWhy("");
+        for (;;) {
+          try {
+            const got = await readOmittedDone(desk, omittedRev);
+            if (!live) return;
+            setRows(got);
+            setWhy("");
+            return;
+          } catch (e) {
+            if (!live) return;
+            if (!(e instanceof OmittedDoneMismatch)) throw e;
+            // the worker still serves another page's payload: keep loading and read again
+            await new Promise((r) => setTimeout(r, OMITTED_RETRY_MS));
+          }
+        }
       } catch {
         if (!live) return;
         setRows(null);

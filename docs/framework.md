@@ -534,8 +534,10 @@ plays H.264. There `play` is never asked for; else the page shows it, with a not
 `desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
 `desks.media {choices: desk, agent, probe?, again?}` gives what the desk's orchestrator can run on (`desk_core/choices.py`).
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
-`desks.media {desk, done: true}` gives `{rows, more, snapshotId}`, the ended cards the desk's last payload left out
-(`omittedDone`), each `{key, title, result?, closedAt?}`, so that the page's Done section can list them. `more`
+`desks.media {desk, done: true}` gives `{rows, more, snapshotId, rev}`, the ended cards the desk's last payload left out
+(`omittedDone`), each `{key, title, result?, closedAt?}`, so that the page's Done section can list them. `rev` is the
+revision of those rows, the same as the payload's `omittedDoneRev`; the page does not cache rows whose `rev` differs from
+the `omittedDoneRev` it shows (another page may have focused a different card) and reads again. `more`
 says another page follows. `from` and the reply's `snapshotId` continue that snapshot's pages: send the `from` offset
 and the `snapshotId` the first page returned together on every continuation. When those rows changed meanwhile, or
 the snapshot is gone, the reply starts at the first page again and says `reset`: the page discards the rows it already

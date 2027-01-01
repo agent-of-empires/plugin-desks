@@ -146,11 +146,15 @@ class Bounds(Case):
         p1 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
         rev = p1["omittedDoneRev"]
         self.assertTrue(p1["omittedDone"] and rev)
+        got = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+        self.assertEqual(got["rev"], rev)
         self.w.store.items["d0"]["result"] = "A different result."
         p2 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
         self.assertEqual(p2["omittedDone"], p1["omittedDone"])
         self.assertEqual([x["key"] for x in p2["items"]], [x["key"] for x in p1["items"]])
         self.assertNotEqual(p2["omittedDoneRev"], rev)
+        got2 = self.w.host.provider_call("provider.desks.media", {"desk": "build", "done": True})
+        self.assertEqual(got2["rev"], p2["omittedDoneRev"])
         self.w.store.items["d0"]["closedAt"] = "2026-12-02T00:00:00.000Z"
         p3 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
         self.assertNotEqual(p3["omittedDoneRev"], p2["omittedDoneRev"])

@@ -278,6 +278,48 @@ describe("the desk", () => {
     expect(screen.queryByText("None left.")).toBeNull();
   });
 
+  it("does not cache omitted Done rows from another page's payload and retries until they match its revision", async () => {
+    const p = deskPayload();
+    const all = p.items!;
+    const done = (key: string) => structuredClone(all.find((it) => it.key === key)!);
+    // page 1 shows focused A (w12) with B (w11) as the one omitted Done card
+    p.items = [...all.filter((it) => it.group !== "done"), done("w12")];
+    p.omitted = 1;
+    p.omittedDone = 1;
+    p.omittedDoneRev = "rev-a";
+    const t = await setup(p);
+    await t.user.click(screen.getByRole("button", { name: /^Done/ }));
+    const call = t.bridge.call;
+    const omitted = (key: string) => ({ key, title: FULL[key].title, result: FULL[key].result, closedAt: FULL[key].closedAt });
+    const more = () => within(screen.getByRole("list", { name: "More done" }));
+    // the worker's shared payload starts where page 1 is: A focused, B omitted
+    let workerRows = [omitted("w11")];
+    let workerRev = "rev-a";
+    let reads = 0;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const q = (params as { params?: { done?: boolean; link?: string } } | undefined)?.params;
+      if (method === "request" && q?.done) {
+        reads++;
+        return { rows: workerRows, more: false, rev: workerRev } as T;
+      }
+      if (method === "request" && q?.link) return { key: q.link.split(".").pop() } as T;
+      return call<T>(method, params);
+    };
+    // page 2 focuses B (w11): the worker's latest payload now omits A instead
+    workerRows = [omitted("w12")];
+    workerRev = "rev-b";
+    await t.user.click(screen.getByRole("button", { name: "Show 1 more" }));
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    // page 2 focuses A again before page 1 polls: the stale poll has the same keys, count and revision
+    workerRows = [omitted("w11")];
+    workerRev = "rev-a";
+    await act(() => t.store.poll());
+    await waitFor(() => expect(more().getByRole("button", { name: new RegExp(FULL.w11.title!.slice(0, 12)) })).toBeTruthy());
+    expect(reads).toBeGreaterThan(1);
+    expect(more().queryByText("None left.")).toBeNull();
+    expect(more().queryByRole("button", { name: new RegExp(FULL.w12.title!.slice(0, 12)) })).toBeNull();
+  });
+
   it("refreshes the omitted Done list when a card moves between Queued and Done", async () => {
     const p = groupedPayload();
     const all = p.items!;
@@ -336,7 +378,7 @@ describe("the desk", () => {
       const q = (params as { params?: { done?: boolean } } | undefined)?.params;
       if (method === "request" && q?.done) {
         reads++;
-        return { rows: [{ key: "w11", title: FULL.w11.title, result }], more: false } as T;
+        return { rows: [{ key: "w11", title: FULL.w11.title, result }], more: false, rev: p.omittedDoneRev } as T;
       }
       const body = await call<T>(method, params);
       if (method === "plugins.uiState") {

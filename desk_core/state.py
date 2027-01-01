@@ -459,11 +459,18 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     add_media(payload, media, limit)
     if payload["omittedDone"]:
         kept = {s["key"] for s in payload["items"]}
-        left = [[it["key"], clip(it.get("title") or it["key"], 200),
-                 clip(it.get("result"), 400) if it.get("result") else None, it.get("closedAt") or None]
+        rows = [{"key": it["key"], "title": clip(it.get("title") or it["key"], 200),
+                 "result": clip(it.get("result"), 400) if it.get("result") else None,
+                 "closedAt": it.get("closedAt") or None}
                 for it in order if group_of(it, desk) == "done" and it["key"] not in kept]
-        payload["omittedDoneRev"] = hashlib.sha256(json.dumps(left, separators=(",", ":")).encode()).hexdigest()[:16]
+        payload["omittedDoneRev"] = omitted_done_rev(rows)
     return payload
+
+
+def omitted_done_rev(rows):
+    """The revision of omitted Done rows (key, title, result, closedAt), for the payload and the read reply."""
+    left = [[r["key"], r.get("title") or r["key"], r.get("result") or None, r.get("closedAt") or None] for r in rows]
+    return hashlib.sha256(json.dumps(left, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
 def latest(items, n=6, each=2):
