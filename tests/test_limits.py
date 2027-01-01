@@ -159,6 +159,25 @@ class Bounds(Case):
         p3 = S.build(self.w.store.data, None, {}, limit=8_000, desk=self.w.desk)
         self.assertNotEqual(p3["omittedDoneRev"], p2["omittedDoneRev"])
 
+    def test_the_omitted_done_revision_key_stays_within_the_payload_budget(self):
+        # 50 active and 20 Done cards: once a Done row is left out the revision key is owed, so its bytes must count
+        # in the fit checks, not be added after the last one
+        for i in range(50):
+            self.w.store.items[f"a{i}"] = {"key": f"a{i}", "title": f"Active {i}", "state": "in_progress",
+                                           "stage": "work", "updatedAt": f"{i:03}"}
+        for i in range(20):
+            self.w.store.items[f"d{i}"] = {"key": f"d{i}", "title": f"Done {i} " + "t" * 150, "state": "done",
+                                           "stage": "done", "note": "n" * 250, "result": f"r{i} " + "r" * 350,
+                                           "closedAt": "2026-12-01T00:00:00.000Z", "updatedAt": f"{i:03}"}
+        for limit in range(1_500, 10_000, 17):
+            p = S.build(self.w.store.data, None, {}, limit=limit, desk=self.w.desk)
+            self.assertLessEqual(S.size(p), limit, limit)
+            if p.get("omittedDone"):
+                self.assertEqual(len(p.get("omittedDoneRev") or ""), 16, limit)
+        p = S.build(self.w.store.data, None, {}, limit=8_010, desk=self.w.desk)
+        self.assertTrue(p["omittedDone"])
+        self.assertLessEqual(S.size(p), 8_010)
+
     def test_snapshot_ids_are_unique_across_worker_lifetimes(self):
         for key, at, result in (("a", "000", "A"), ("b", "001", "B"), ("c", "002", "C"), ("d", "003", "D")):
             self.w.store.items[key] = {"key": key, "title": key + " " + "t" * 150, "state": "done", "stage": "done",
