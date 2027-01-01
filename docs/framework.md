@@ -584,8 +584,8 @@ branch against its base, *Terminal* from the last lines of the session's pane (`
 desk's session records, and *Links* (GitHub issue and PR, any origin link, the PR status line). `desk_core/panes.py`
 builds them with a short cache. The focused item's payload names the panes it has in `panes`; the page asks for them
 with the worker request `desks.panes {desk, key}` only when that list is not empty. The terminal view's card
-(`desk_core/view.py`) shows the same diff and terminal lines as sections, cut to the first lines with a note that the
-rest is on the page; its Sessions rows and links already show the agent status and links.
+(`desk_core/view.py`) shows the first lines of the diff and the last eight terminal lines as sections, with a note that
+the page has a larger excerpt; its Sessions rows and links already show the agent status and links.
 
 **Three layouts.** `page-src/src/index.css` defines them as the variants `phone` and `stack`, and
 `usePhone.ts` has the same queries for code (a test compares the two). Phone: one full-width view at

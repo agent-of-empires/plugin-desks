@@ -113,10 +113,14 @@ def view(host, params):
         page = slots.link(w.desk, p["key"])
         it = w.store.items[p["key"]]
         n = p.get("round") if isinstance(p.get("round"), int) else None
-        sections = card(w, it, page, n)
-        # hold: which answer the orchestrator does not hear of for how many ms, while u takes it back with no confirm
-        more = {**form(it), **({"hold": {"at": it["answer"]["at"], "ms": hold}} if (hold := state.hold_ms(it)) else {}),
-                **({"round": {"n": n, "kept": any(h.get("n") == n for h in it.get("history") or [])}} if n else {})}
+        sections, it = card_with_panes(w, it, page, n, p["key"])
+        if it is None:
+            sections = [{"rows": [{"text": "This item is not there any more."}]}]
+            more = {}
+        else:
+            # hold: which answer the orchestrator does not hear of for how many ms, while u takes it back with no confirm
+            more = {**form(it), **({"hold": {"at": it["answer"]["at"], "ms": hold}} if (hold := state.hold_ms(it)) else {}),
+                    **({"round": {"n": n, "kept": any(h.get("n") == n for h in it.get("history") or [])}} if n else {})}
     else:
         sections = [{"rows": [{"text": "This item is not there any more."}]}]
     return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]],
@@ -351,8 +355,24 @@ def asking(host, w):
 
 
 # one card ------------------------------------------------------------------------------------
-def card(w, it, href, n=None):
-    """n: the closed card to go to, which may be older than those listed."""
+def card_with_panes(w, it, href, n=None, key=None, tries=3):
+    """The card and the item it was built from. The panes are read with the state lock given up, so the whole
+    card (body, rows and form) must come from one revision: when the item or its card changes meanwhile, read
+    again from the new revision, up to `tries` times; then show the card without panes instead of mixing two."""
+    for _ in range(tries):
+        before = panes.revision(it)
+        snap = panes.snapshot(w, it).get("panes") or {}
+        cur = w.store.items.get(key) if key is not None and hasattr(w, "store") else it
+        if cur is None:
+            return None, None
+        if cur is it and panes.revision(it) == before:
+            return card(w, it, href, n, snap), it
+        it = cur
+    return card(w, it, href, n, {}), it
+
+
+def card(w, it, href, n=None, snap=None):
+    """n: the closed card to go to, which may be older than those listed. snap: the panes already read."""
     f = state.full(it, w.store.data["sessions"], w.desk)
     c, page = f.get("card") or {}, {"page": href}
     stage = next((s[1] for s in w.desk.stages if s[0] == str(it.get("stage") or "").lower()), it.get("stage"))
@@ -396,7 +416,8 @@ def card(w, it, href, n=None):
         {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
          + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
         for s in sessions] + ([{"text": "Work session gone", "style": "dim"}] if it.get("sessionGone") else [])})
-    snap = (panes.snapshot(w, it).get("panes") or {}) if isinstance(it, dict) else {}
+    if snap is None:
+        snap = (panes.snapshot(w, it).get("panes") or {}) if isinstance(it, dict) else {}
     if d := snap.get("diff"):
         lines = d["text"].split("\n") if d.get("text") else []
         rows = [{"text": f"{d['branch']} against {d['base']}", "style": "dim"}]
@@ -405,8 +426,8 @@ def card(w, it, href, n=None):
         rows += [{"text": x, **({"style": {"+": "add", "-": "del"}[x[:1]]} if x[:1] in ("+", "-") else {})} for x in lines[:panes.VIEW_DIFF_LINES]]
         more = len(lines) - panes.VIEW_DIFF_LINES
         if more > 0:
-            rows.append({"text": f"{more} more lines; the whole diff is on the page.", "style": "dim"})
-        elif d.get("note"):
+            rows.append({"text": f"{more} more lines; the page shows a larger excerpt.", "style": "dim"})
+        if d.get("note"):  # the backend cut the diff itself: keep its note beside the page's larger excerpt
             rows.append({"text": d["note"], "style": "dim"})
         out.append({"title": "Diff", "rows": rows})
     if t := snap.get("terminal"):

@@ -203,7 +203,7 @@ new browser tab, even when its *Split view* button is on. If nothing opens, your
 The page cannot tell that it was blocked. On a phone the button is in the bar under the card, and sessions open in place of the desk.
 
 **Session panes.** The open card's context shows the panes of the item's attached session, as tabs: *Diff* (the
-commits on the item's branch against its base), *Terminal* (the last lines of the session's pane), *Agent* (the item's
+changes on the item's branch against its base), *Terminal* (the last lines of the session's pane), *Agent* (the item's
 sessions and their status) and *Links* (the GitHub issue and pull request, any origin link such as Linear, and what
 the PR needs). Only the panes the item has show, and the first with content opens; the arrow keys move between the
 tabs. On a narrow page they open with *Context*. The terminal view shows the diff and the last terminal lines as

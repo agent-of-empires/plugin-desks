@@ -2,8 +2,11 @@
 the agent status and the item's links, and the desks.panes page request."""
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from desk_core import panes
 from desk_core.store import Store
@@ -65,6 +68,52 @@ class Diff(PaneCase):
         out = panes.snapshot(self.w, it)["panes"]["diff"]
         self.assertEqual(len(out["text"]), panes.DIFF_MAX)
         self.assertIn("Run git diff", out["note"])
+
+    def test_a_non_utf8_diff_is_shown_with_replacement_characters(self):
+        it = self.item()
+        self.started(key=it["key"])
+        git(self.repo, "checkout", "build/w1-add-a-thing")
+        (self.repo / "a.py").write_bytes(b"caf\xe9\n")
+        git(self.repo, "commit", "-am", "latin-1 text")
+        git(self.repo, "checkout", "main")
+        out = panes.snapshot(self.w, it)["panes"]["diff"]
+        self.assertIn("caf\ufffd", out["text"])
+
+
+class Deadline(PaneCase):
+    def test_collection_uses_one_deadline_below_the_provider_limit(self):
+        it = self.item()
+        self.started(key=it["key"])
+        self.panes["S1"] = "hello\n"
+        seen = []
+        orig = self.w.run_aoe
+        self.w.run_aoe = lambda args, timeout=60: seen.append(timeout) or orig(args, timeout)
+        with mock.patch.object(panes, "DEADLINE", 0.6):
+            out = panes.snapshot(self.w, it)["panes"]
+        self.assertIn("diff", out)
+        self.assertIn("terminal", out)
+        self.assertIn("links", out)
+        self.assertTrue(seen and 0 < seen[0] <= 0.6, seen)
+
+    def test_what_was_collected_is_returned_when_the_deadline_runs_out(self):
+        it = self.item()
+        self.started(key=it["key"])
+        self.panes["S1"] = "hello\n"
+        called = []
+        orig = self.w.run_aoe
+        self.w.run_aoe = lambda args, timeout=60: called.append(args) or orig(args, timeout)
+
+        def slow_diff(w, item, until=None):
+            time.sleep(0.25)
+            return {"branch": item["branch"], "base": item["base"], "text": "+late"}
+
+        with mock.patch.object(panes, "DEADLINE", 0.1), mock.patch.object(panes, "diff_of", slow_diff):
+            out = panes.snapshot(self.w, it)["panes"]
+        self.assertIn("diff", out)
+        self.assertNotIn("terminal", out)
+        self.assertIn("agent", out)
+        self.assertIn("links", out)
+        self.assertEqual(called, [])
 
 
 class Terminal(PaneCase):
@@ -145,6 +194,53 @@ class TerminalView(PaneCase):
         got = self.sections(it)
         self.assertNotIn("Diff", got)
         self.assertNotIn("Terminal", got)
+
+    def test_the_terminal_view_keeps_the_backend_note_when_it_cuts_the_diff(self):
+        it = self.item()
+        self.started(key=it["key"])
+        git(self.repo, "checkout", "build/w1-add-a-thing")
+        (self.repo / "a.py").write_text("x\n" * 5000)
+        git(self.repo, "commit", "-am", "a big change")
+        git(self.repo, "checkout", "main")
+        rows = [r["text"] for r in self.sections(it)["Diff"]]
+        self.assertTrue(any("larger excerpt" in x for x in rows), rows)
+        self.assertTrue(any("Run git diff" in x for x in rows), rows)
+
+    def test_a_card_replaced_during_pane_capture_is_shown_whole(self):
+        from desk_core import view
+        it = self.item()
+        self.started(key=it["key"])
+        it.update({"state": "open", "card": {"n": 1, "body": "OLD-BODY", "buttons": [{"label": "Yes"}]}})
+        self.w.store.items[it["key"]] = it
+        self.panes["S1"] = "hello\n"
+        replaced = []
+        orig = self.w.run_aoe
+
+        def capture(args, timeout=60):
+            if "capture" in args and not replaced:
+                replaced.append(1)
+                # a page action replaces the open card while the lock is given up
+                def replace():
+                    with self.w.host.lock:
+                        it["history"] = [*(it.get("history") or []), {"n": 1, "body": "OLD-BODY", "closed": "replaced"}]
+                        it.update({"card": {"n": 2, "body": "NEW-BODY", "buttons": [{"label": "No"}]},
+                                   "updatedAt": "2030-01-01T00:00:00.000Z"})
+                        self.w.store.items[it["key"]] = it
+                with self.w.lock.released():
+                    t = threading.Thread(target=replace)
+                    t.start()
+                    t.join(2)
+                self.assertFalse(t.is_alive(), "the state lock was not released during pane capture")
+            return orig(args, timeout)
+
+        self.w.run_aoe = capture
+        with self.w.lock:
+            out = view.view(self.w.host, {"desk": "build", "key": it["key"]})
+        body = [r["text"] for s in out["sections"] if s.get("title") != "Earlier cards" for r in s.get("rows") or []
+                if not (s.get("title") in ("Sessions", "Diff", "Terminal", "About", "Now"))]
+        self.assertIn("NEW-BODY", body)
+        self.assertNotIn("OLD-BODY", body)
+        self.assertEqual(out["form"]["card"], 2)
 
 
 class Request(unittest.TestCase):

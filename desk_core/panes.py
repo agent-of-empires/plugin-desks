@@ -21,6 +21,7 @@ from . import plain, state
 DIFF_MAX = 8000  # characters of a diff sent to the page
 TERM_LINES = 40  # lines read from the session pane
 TERM_MAX = 4000  # characters of them sent to the page
+DEADLINE = 7.0  # seconds for the whole collection, below the 10 s provider limit (aoe-plugin.toml)
 TTL = 10  # seconds a snapshot is kept while the item does not change
 KEEP = 30  # snapshots kept, the oldest dropped
 VIEW_DIFF_LINES = 12  # lines of the diff in the terminal view's card
@@ -33,17 +34,25 @@ def _lock(w):
     return lock.released() if lock is not None and hasattr(lock, "released") else contextlib.nullcontext()
 
 
-def _git(w, project, args):
-    """(code, stdout, stderr) of one git command in the project, or None when git can't run."""
+def _text(raw):
+    """Bytes of a command's output as text: undecodable bytes become U+FFFD, never an error."""
+    return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+
+
+def _git(w, project, args, until=None):
+    """(code, stdout, stderr) of one git command in the project, or None when git can't run or time runs out."""
+    timeout = 10 if until is None else min(10, until - time.monotonic())
+    if timeout <= 0:
+        return None
     try:
         with _lock(w):
-            r = subprocess.run(["git", "-C", project, *args], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+            r = subprocess.run(["git", "-C", project, *args], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return r.returncode, r.stdout, r.stderr
+    return r.returncode, _text(r.stdout), _text(r.stderr)
 
 
-def diff_of(w, it):
+def diff_of(w, it, until=None):
     """The diff of the item's branch against its base, or None when there is no branch, no project or git fails."""
     branch = it.get("branch")
     repo = it.get("repo") or ""
@@ -52,7 +61,7 @@ def diff_of(w, it):
         return None
     base = str(it.get("base") or "HEAD")
     for spec in (f"{base}...{branch}", f"{base}..{branch}"):
-        got = _git(w, project, ["diff", "--no-color", "--no-ext-diff", spec, "--"])
+        got = _git(w, project, ["diff", "--no-color", "--no-ext-diff", spec, "--"], until)
         if got is None or got[0] != 0:
             continue
         text = got[1].strip("\n")
@@ -64,14 +73,17 @@ def diff_of(w, it):
     return None
 
 
-def terminal_of(w, it):
+def terminal_of(w, it, until=None):
     """The last lines of the item's session pane, or None when the item has no session or its pane can't be read."""
     sid = it.get("session")
     if not isinstance(sid, str) or not sid:
         return None
+    timeout = 20 if until is None else min(20, until - time.monotonic())
+    if timeout <= 0:
+        return None
     prof = w.profile_of(sid) if hasattr(w, "profile_of") else None
     try:
-        code, out, _err = w.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid, "-n", str(TERM_LINES), "--strip-ansi"], timeout=20)
+        code, out, _err = w.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid, "-n", str(TERM_LINES), "--strip-ansi"], timeout=timeout)
     except Exception:
         return None
     if code != 0:
@@ -136,6 +148,13 @@ def available(w, it):
     return out
 
 
+def revision(it):
+    """A value that changes when the item, its open card or its answer is replaced."""
+    c = it.get("card") if isinstance(it.get("card"), dict) else {}
+    a = it.get("answer") if isinstance(it.get("answer"), dict) else {}
+    return (it.get("updatedAt"), id(c), c.get("n"), c.get("at"), bool(a), a.get("at"))
+
+
 def snapshot(w, it):
     """The item's panes now, from a short-lived cache; {ok, key, session, panes}."""
     key = str(it.get("key") or "")
@@ -152,16 +171,17 @@ def snapshot(w, it):
     hit = cache.get(key)
     if hit and hit[0] + TTL > at and hit[1] == sig:
         return hit[2]
+    until = time.monotonic() + DEADLINE
     made = {}
     if it.get("branch") and it.get("repo"):
-        got = diff_of(w, it)
+        got = diff_of(w, it, until)
         if got is not None:
             made["diff"] = got
     if it.get("session"):
-        got = terminal_of(w, it)
+        got = terminal_of(w, it, until)
         if got is not None:
             made["terminal"] = got
-        got = agent_of(w, it)
+        got = agent_of(w, it)  # no subprocess: always collected, also when time ran out
         if got is not None:
             made["agent"] = got
     got = links_of(w, it)

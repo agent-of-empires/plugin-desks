@@ -9,6 +9,7 @@ import type { Desk } from "../useDesk";
 import { ShortLink } from "./ui";
 
 const TITLE: Record<PaneId, string> = { diff: "Diff", terminal: "Terminal", agent: "Agent", links: "Links" };
+const REFRESH_MS = 10_000; // session state and terminal lines change without an item update: ask again this often
 const ROLE: Record<string, string> = { work: "Work session", review: "Review session", job: "Session" };
 
 function DiffPane({ d }: { d: NonNullable<SessionPanes["panes"]>["diff"] }) {
@@ -121,18 +122,28 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
   useEffect(() => {
     if (!count || ro || !connected) return;
     let live = true;
-    fetch(desk, key).then(
-      (got) => {
-        if (!live) return;
-        if (got?.ok === false) setRes({ sig, failed: got.error || "Couldn't read the session panes." });
-        else setRes({ sig, data: got });
-      },
-      () => {
-        if (live) setRes({ sig, failed: "Couldn't read the session panes." });
-      },
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => {
+      fetch(desk, key).then(
+        (got) => {
+          if (!live) return;
+          if (got?.ok === false) setRes({ sig, failed: got.error || "Couldn't read the session panes." });
+          else setRes({ sig, data: got });
+          timer = setTimeout(ask, REFRESH_MS);
+        },
+        () => {
+          if (!live) return;
+          setRes({ sig, failed: "Couldn't read the session panes." });
+          timer = setTimeout(ask, REFRESH_MS);
+        },
+      );
+    };
+    // the worker owns the panes and they change without a page push: ask at once and again on a timer
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-external-store-subscription
+    ask();
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, [fetch, desk, key, sig, ro, connected, count, c.session, c.card?.n, c.updatedAt]);
   if (!avail.length) return null;
