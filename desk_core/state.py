@@ -390,7 +390,7 @@ def shrink(f):
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
 
 
-def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None, panes=None):
+def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None, panes=None, avail=None):
     """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
     focused item's feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media then take what room is left, or can be made without a row or a word of the card going (add_media)."""
@@ -408,7 +408,7 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             payload["focus"]["panes"] = list(panes)
     if size(payload) <= limit:
         add_media(payload, media, limit)
-        add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
+        add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk, avail)
         if latest and size({**payload, "latest": latest}) <= limit:
             payload["latest"] = latest
         return payload
@@ -533,9 +533,10 @@ def add_media(payload, media, limit):
     del payload["media"]
 
 
-def add_details(payload, order, focus_key, recent, limit, sessions, desk=None):
+def add_details(payload, order, focus_key, recent, limit, sessions, desk=None, avail=None):
     """Full items beyond the focused one, so the page opens them with no wait: the focused item's
-    neighbours in Needs you, then the ones opened most recently, each whole and only while it fits."""
+    neighbours in Needs you, then the ones opened most recently, each whole and only while it fits.
+    `avail(item)` is the item's pane names, the same list the focused item carries."""
     need = [it["key"] for it in order if it.get("state") == "open"]
     want = []
     if focus_key in need:
@@ -548,6 +549,8 @@ def add_details(payload, order, focus_key, recent, limit, sessions, desk=None):
         if k == focus_key or k in details or len(details) >= DETAILS_MAX:
             continue
         details[k] = for_page(full(by_key[k], sessions, desk))
+        if avail and (names := avail(by_key[k])):
+            details[k]["panes"] = list(names)
         payload["details"] = details
         if size(payload) > limit:
             del details[k]

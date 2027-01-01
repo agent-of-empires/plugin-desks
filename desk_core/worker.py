@@ -1779,7 +1779,7 @@ class Worker:
         avail = panes.available(self, data["items"][focus]) if focus in data["items"] else None
         return build(data, focus, ctx=ctx, limit=limit, extra=extra, status=status,
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
-                     latest=latest(data["items"]), panes=avail)
+                     latest=latest(data["items"]), panes=avail, avail=lambda it: panes.available(self, it))
 
     def omitted_done(self, start=0, snapshot_id=None):
         """A page of the done cards the desk's last page payload left out: key, title, result and closedAt,

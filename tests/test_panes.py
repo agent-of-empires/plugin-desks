@@ -283,6 +283,21 @@ class TerminalView(PaneCase):
         self.assertLess(took, 0.2 + 0.4 + 0.3, "the view waited past the shared deadline")
 
 
+class Details(unittest.TestCase):
+    """Pane availability on the full items the page gets along with the focused one."""
+
+    def test_a_detail_item_carries_the_panes_it_has(self):
+        from desk_core import state
+        items = {k: {"key": k, "title": k, "state": "open", "feed": [], "history": []} for k in ("w1", "w2", "w3")}
+        data = {"items": items, "orch": {"order": ["w1", "w2", "w3"]}, "sessions": {}}
+        names = {"w1": ["diff"], "w2": ["diff", "terminal"], "w3": []}
+        out = state.build(data, focus_key="w1", recent=["w3", "w2"], panes=names["w1"],
+                          avail=lambda it: names[it["key"]])
+        self.assertEqual(out["focus"]["panes"], ["diff"])
+        self.assertEqual(out["details"]["w2"]["panes"], ["diff", "terminal"])
+        self.assertNotIn("panes", out["details"]["w3"])  # no panes, no list: the same rule as focus
+
+
 class Request(unittest.TestCase):
     """desks.panes through the host, as the page asks it."""
 
