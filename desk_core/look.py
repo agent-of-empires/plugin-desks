@@ -56,8 +56,13 @@ def read_loose(w):
     a desk that has followed one of their PRs looks: another (a review desk) has none to keep. One seen at two looks
     in a row is told once, as `loose_prs`; what is left stays in the state command."""
     items = list(w.store.items.values())
-    repos = {r.lower() for r in (it.get("repo") for it in items) if r}
-    if not repos or low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
+    repos = {r.lower() for it in items for r in [it.get("repo"), *(repo for repo, _ in follows(it))] if r}
+    st = w.store.data["look"]
+    if not repos:
+        st["loose"] = {}
+        return
+    if low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
+        st["loose"] = {k: x for k, x in (st.get("loose") or {}).items() if (x.get("repo") or "").lower() in repos}
         return
     q = json.dumps(f"is:pr is:open archived:false sort:updated author:{w.maintainer}")
     try:
@@ -66,7 +71,7 @@ def read_loose(w):
     except GhError as e:
         log(f"look for open PRs: {short_reason(e)}")
         return
-    was, seen = w.store.data["look"].get("loose") or {}, {}
+    was, seen = st.get("loose") or {}, {}
     for r in nodes(rows):
         repo = (r.get("repository") or {}).get("nameWithOwner") or ""
         if repo.lower() in repos:

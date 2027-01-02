@@ -950,6 +950,26 @@ class LoosePrs(Watched):
             look.read_loose(self.w)
         self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13, 9])
 
+    def test_the_list_includes_repositories_named_by_other_prs(self):
+        self.gh.mine = [(REPO, 13), ("acme/other", 7), ("acme/other", 9)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.run_("item.put", key="w1", otherPrs=["acme/other#9"])
+        self.poll()
+        for _ in range(2):
+            look.read_loose(self.w)
+        nums = sorted(x["num"] for x in self.run_("state")["loosePrs"])
+        self.assertEqual(nums, [7, 13], "a repository named by otherPrs is this desk's")
+
+    def test_cached_prs_outside_the_desks_repositories_are_dropped(self):
+        repo = self.w.store.items["w1"]["repo"]
+        self.w.store.items["w1"].pop("pr")
+        stale = {"repo": "acme/old", "num": 5, "title": "PR 5", "told": True}
+        keep = {"repo": repo, "num": 13, "title": "PR 13", "told": True}
+        self.w.store.data["look"]["loose"] = {"acme/old#5": stale, f"{repo}#13": keep}
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "the cached PR from another repository is gone")
+
 
 class Quotes(Watched):
     def test_a_drafted_reply_quotes_the_comment_it_answers_until_the_page_needs_the_room(self):
