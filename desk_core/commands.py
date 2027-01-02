@@ -989,7 +989,7 @@ def forget(w, p):
     w.gone(sid, "in aoe's trash" if trashed else "forgotten by the orchestrator", trashed=trashed)
     o["old"] = [x for x in o["old"] if x != sid]
     # its own doing: no news to it
-    o["events"] = [e for e in o["events"] if e.get("type") != "session_closed" or e.get("session") != sid]
+    w.orch.over("session_closed", [sid])
     if not known:
         return {"ok": True, "session": sid, "note": "the desk did not track it"}
     out = {"ok": True, "session": sid}

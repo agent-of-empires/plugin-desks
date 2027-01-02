@@ -292,9 +292,10 @@ class Worker:
         return max(live, key=lambda s: self.session_order_key(s, item)) if live else None
 
     def point_item_session(self, item):
-        """Point an item at its newest live session, or None when it has none."""
+        """Point an item at its newest live session, or None when it has none; that a live one closed is over."""
         if item is None:
             return
+        self.orch.over("session_closed", [s["session"] for s in self.live_sessions(item)], item["key"])
         newest = self.newest_live_session(item)
         sid = newest["session"] if newest else None
         if item.get("session") != sid:
@@ -327,17 +328,16 @@ class Worker:
             item["updatedAt"] = stamp()  # a cached context shows the archived label
         return changed
 
-    def reconcile_sessions(self, stale=()):
+    def reconcile_sessions(self, listed=()):
         """Derive each tracked session's archived flag and lifecycle state, and keep each item's
-        session on its newest live session. `stale`: sessions whose listing failed, so their
-        stored archived flag stays."""
+        session on its newest live session. `listed`: the sessions aoe lists outside its trash. Only for
+        those a missing flag says that it is not archived: no row, or one of a failed listing, proves nothing."""
         for sid, s in self.store.data["sessions"].items():
             was = bool(s.get("archived"))
-            if sid not in stale:
-                if "archived" in self.parked.get(sid, []):
-                    s["archived"] = True
-                elif self.parked_known:
-                    s.pop("archived", None)
+            if "archived" in self.parked.get(sid, []):
+                s["archived"] = True
+            elif sid in listed:
+                s.pop("archived", None)
             if bool(s.get("archived")) != was:
                 item = self.store.items.get(s.get("key") or "")
                 if item:
@@ -348,8 +348,7 @@ class Worker:
             s = self.store.data["sessions"].get(sid) if sid else None
             if s and not self.session_is_live(s):
                 self.items_lose(sid, "session archived")
-            else:
-                self.point_item_session(it)
+            self.point_item_session(it)
 
     # cards and their record -------------------------------------------------------------------
     def close_card(self, item, closed, answer=None):
@@ -564,6 +563,7 @@ class Worker:
         watch.slim(item)
         for s in self.item_sessions(item):
             s.pop("restored", None)
+            self.orch.over("session_restored", [s["session"]])
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
@@ -2521,8 +2521,8 @@ class Worker:
                 parked[sid] = flags
         self.parked = parked
         self.parked_known = True
-        self.reconcile_sessions(stale)
         live = {s.get("id") for s in sessions if not s.get("trashed")}
+        self.reconcile_sessions(live - stale)
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
         hidden = lambda sid: sid not in in_trash and listing.keeps(self, sid)
         for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"] and not hidden(sid)]:
@@ -2616,6 +2616,7 @@ class Worker:
         whole, until purged or restored: its container still holds the disk, so it counts and
         to_purge lists it."""
         s = self.store.data["sessions"].pop(sid, None)
+        self.orch.over("session_restored", [sid])
         self.acp_said.pop(sid, None)
         self.acp_said.pop(f"{sid}:rl", None)
         trash = self.store.data["trashed"]
@@ -2647,7 +2648,7 @@ class Worker:
         it = self.store.items.get(t.get("key"))
         if it:
             self.point_item_session(it)
-        self.event({**ev, "why": "back from the trash and tracked again"})
+        self.event({**ev, "why": "back from the trash and tracked again" + (", still archived" if rec.get("archived") else "")})
 
     def items_lose(self, sid, how, only=None):
         """The items a gone session worked on: another session on the item takes its place, else
