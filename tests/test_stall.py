@@ -195,6 +195,34 @@ class AcpStall(Case):
         self.assertTrue(self.history_calls())
         self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
 
+    def restarted(self, held, *events, during=lambda: None, **kw):
+        """S1, held as `held`, after a start of the desk that reads these events in its history: (its status, the statuses told)."""
+        self.acp(frames="\n".join(json.dumps({"seq": i, "event": e}) for i, e in enumerate(events, 1)), **kw)
+        run, self.w.orch.sleep = self.w.run_aoe, lambda s: during()
+        self.w.run_aoe = lambda args, timeout=60: run(args, timeout) if "history" in args or "status" in args else Case.fake_aoe(self, args, timeout)
+        s = self.w.store.data["sessions"]["S1"]
+        s.update({"acp": True, "lastStatus": held})
+        self.w.orch.take()
+        self.w.start()
+        return s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
+
+    def test_a_start_reads_what_became_of_a_session_while_the_desk_was_away(self):
+        self.started()
+        turn, stop = {"TurnStarted": {}}, {"Stopped": {"reason": "prompt_complete"}}
+        for held, events, kw, now, told in (
+                ("Running", (turn, stop), {}, "Idle", ["Idle"]),
+                ("Idle", (stop, turn), {}, "Running", []),
+                ("Idle", (turn, stop), {}, "Idle", []),
+                ("Stopped", (turn, stop), {}, "Stopped", []),  # a history has no word for it
+                ("Running", (turn, stop), {"history_code": 1}, "Running", [])):  # it can't be read
+            with self.subTest(held=held, events=events, **kw):
+                self.assertEqual(self.restarted(held, *events, **kw), (now, told))
+
+    def test_a_status_that_comes_while_the_start_reads_one_is_newer(self):
+        self.started()
+        news = lambda: self.w.handle("session.status.changed", {"session_id": "S1", "to": "Running"})
+        self.assertEqual(self.restarted("Running", {"TurnStarted": {}}, {"Stopped": {"reason": "prompt_complete"}}, during=news), ("Running", []))
+
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()
         self.acp()

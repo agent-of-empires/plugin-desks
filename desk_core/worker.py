@@ -225,6 +225,7 @@ class Worker:
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
+        self.to_read = set()  # the sessions whose status read_statuses still has to read; an event on one takes it out
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
         self._last_paused = self.paused()  # effective paused state at the last tick, for schedule transitions
@@ -955,6 +956,8 @@ class Worker:
             self.push()
         elif method == "__refresh__":
             self.refresh(force=True)
+        elif method == "__status__":
+            self.status_was_read(**params["read"])
         elif method == "__relay__":
             self.relay()
             self.save()
@@ -990,6 +993,7 @@ class Worker:
             elif sid:
                 if self.orch.creating and sid not in self.store.data["sessions"]:
                     self.early[sid] = to
+                self.to_read.discard(sid)
                 self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
@@ -1034,7 +1038,11 @@ class Worker:
             self.release_later()  # the timer went with the last run
         self.save(must=True)
         self.push()
-        if not self.threaded:
+        self.to_read = {sid for sid, s in self.store.data["sessions"].items() if self.session_is_live(s) and sid not in self.host.listing.away}
+        if self.threaded:
+            threading.Thread(target=self.read_statuses, args=(sorted(self.to_read),), daemon=True).start()
+        else:
+            self.read_statuses(sorted(self.to_read))
             self.refresh(force=True)
 
     def redefine(self, desk):
@@ -2559,6 +2567,40 @@ class Worker:
         if st:
             self.orch_status(st)
 
+    def read_statuses(self, sids):
+        """Once after the start, beside the jobs and one after another: the status of each structured work session, which aoe
+        tells only when it changes, so not what changed while the desk was away."""
+        for sid in sids:
+            with self.lock:
+                if self.retired():
+                    return
+                try:
+                    prof = self.profile_of(sid)
+                    status = self.settled(lambda: self.acp_read(sid, prof)) if sid in self.to_read and self.is_acp(sid, prof) else None
+                except Exception as e:  # one session never stops the next one's
+                    log(f"status of {sid}: {type(e).__name__}: {e}")
+                    continue
+                if self.threaded:
+                    self.jobs.put(("__status__", {"desk": self.desk.id, "read": {"sid": sid, "status": status}}))
+                else:
+                    self.status_was_read(sid, status)
+
+    def status_was_read(self, sid, status):
+        """None: it could not be read. An event that came meanwhile is newer. A history has no word for Stopped: it ends Idle."""
+        s = self.store.data["sessions"].get(sid)
+        if s and status and sid in self.to_read and (s.get("lastStatus"), status) != ("Stopped", "Idle"):
+            self.session_status(sid, status)
+        self.to_read.discard(sid)
+
+    def settled(self, read):
+        """The status that `read` gives, an Idle only when a second read a second later says the same of the same history."""
+        st, seq = read()
+        if st != "Idle":
+            return st
+        with self.lock.released():
+            self.orch.sleep(1)
+        return st if read() == (st, seq) else None
+
     def acp_orch_status(self):
         """The structured orchestrator's status from the tail of its history (stall.acp_status), or None when
         aoe can not be read: its status then stays unknown until the next session.status.changed. An Idle that
@@ -2566,19 +2608,20 @@ class Worker:
         can read a history a prompt behind) must not read as idle, since an idle one may be retired. Nor is an Idle
         whose history grew between the two reads: a fresh session still settling its startup frames."""
         sid = self.store.data["orch"]["session"]
-        st, seq = self.acp_orch_read()
-        if st != "Idle":
-            return st
-        with self.lock.released():
-            self.orch.sleep(1)
-        if self.store.data["orch"]["session"] != sid:
-            return None
-        return st if self.acp_orch_read() == (st, seq) else None
+        st = self.settled(self.acp_orch_read)
+        return st if self.store.data["orch"]["session"] == sid else None
 
     def acp_orch_read(self):
-        """(status, highest_seq) of the orchestrator's history (its last 60 frames, all of a fresh session's), (None, None) when aoe can
-        not be read, or another session took its place meanwhile."""
-        sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
+        """acp_read of the orchestrator, (None, None) too when another session took its place meanwhile. A fresh one is read
+        from its first frame: only then can its startup count as Idle (stall.acp_status)."""
+        o = self.store.data["orch"]
+        sid = o["session"]
+        got = self.acp_read(sid, self.cfg.get("profile"), whole=not o["turns"] and not o["briefed"])
+        return got if self.store.data["orch"]["session"] == sid else (None, None)
+
+    def acp_read(self, sid, prof, whole=False):
+        """(status, highest_seq) of a structured session's history (its last 60 frames, or all of them), (None, None) when aoe can
+        not be read."""
         base = [*(["-p", prof] if prof else []), "acp"]
         code, out, _err = self.run_aoe([*base, "status", sid, "--no-autostart", "--json"], timeout=20)
         try:
@@ -2587,12 +2630,8 @@ class Worker:
             seq = None
         if not isinstance(seq, int):
             return None, None
-        o = self.store.data["orch"]
-        # a fresh session is read from its first frame: only then can its startup count as Idle (stall.acp_status)
-        since = 0 if not o["turns"] and not o["briefed"] else max(seq - 60, 0)
+        since = 0 if whole else max(seq - 60, 0)
         code, out, _err = self.run_aoe([*base, "history", sid, "--no-autostart", "--json", "--since", str(since)], timeout=20)
-        if self.store.data["orch"]["session"] != sid:
-            return None, None
         try:
             return (stall.acp_status(out, whole=since == 0) if code == 0 else None), seq
         except ValueError:
