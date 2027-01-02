@@ -14,12 +14,11 @@ for (const theme of ["dark", "light"] as const)
     test(`${theme} ${size.name}: the context by an HTML body, folds and a table that scrolls`, async ({ page }) => {
       const { frame, errors } = await open(page, { payload: "html", link: "w17", theme, width: size.width, height: size.height });
       const main = await loaded(frame);
-      if (size.name === "phone") await main.getByRole("button", { name: "Context" }).click();
+      await main.getByRole("button", { name: "Context" }).click();
       const ctx = main.getByRole("region", { name: "Context" });
       await expect(ctx.locator('[data-ctx="about"]')).toContainText("caches it for an hour");
       const [c, b] = [(await ctx.boundingBox())!, (await main.locator("[data-body]").boundingBox())!];
-      if (size.name === "phone") expect(c.y + c.height).toBeLessThanOrEqual(b.y);
-      else expect(c.x).toBeGreaterThanOrEqual(b.x + b.width);
+      expect(c.y + c.height).toBeLessThanOrEqual(b.y);
       await expect(main.locator("[data-callout=warn]")).toBeVisible();
       const summary = main.getByText("CI runs, 3 jobs");
       if (size.name === "phone") expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -47,7 +46,7 @@ for (const theme of ["dark", "light"] as const)
       const { frame, errors } = await open(page, { payload: "html", link: "w18", theme, width: size.width, height: size.height });
       const main = await loaded(frame);
       await expect(main.locator("[data-body]")).toContainText("Covered");
-      if (size.name === "phone") await main.getByRole("button", { name: "Context" }).click();
+      await main.getByRole("button", { name: "Context" }).click();
       for (const sel of ["[data-body] .draft-md", "[data-context] .draft-md"]) {
         const n = await main.locator(sel).first().evaluate((el) =>
           el.querySelectorAll("button, input, select, form, iframe, svg, img, script, style, [style], [onclick], [tabindex]").length,

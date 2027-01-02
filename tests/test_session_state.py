@@ -1,6 +1,6 @@
 """A session's lifecycle state, derived from its archived flag and last aoe status, and the
 item's session pointer, kept on its newest live session."""
-from desk_core import state
+from desk_core import panes, state
 from desks.build import DESK
 from tests.base import Case
 
@@ -151,25 +151,14 @@ class SessionState(Case):
         (line,) = [x for x in out["items"] if x["key"] == "w1"]
         self.assertEqual((line["session"], line["sessions"], line["archivedSessions"]), ("S2", ["S2"], ["S1"]))
 
-    def test_context_shows_archived_sessions_after_the_live_one(self):
+    def test_the_agent_pane_shows_archived_sessions_after_the_live_one(self):
         self.started()
         self.add_review("S2")
         self.w.on_lifecycle({"session_id": "S1", "kind": "archived", "at": "t"})
-        full = state.full(self.item(), self.w.store.data["sessions"], DESK)
-        rows = full["context"]["sessions"]
-        self.assertEqual([(r["id"], bool(r.get("archived"))) for r in rows], [("S2", False), ("S1", True)])
-        self.assertNotIn("archived", rows[0])
-
-    def test_context_shows_sessions_for_an_item_with_no_details(self):
-        self.started()
-        it = self.item()
-        for k in ("about", "origin", "originUrl", "now"):
-            it.pop(k, None)
-        ctx = state.full(it, self.w.store.data["sessions"], DESK)["context"]
-        self.assertEqual([r["id"] for r in ctx["sessions"]], ["S1"])
-        self.w.on_lifecycle({"session_id": "S1", "kind": "archived", "at": "t"})
-        ctx = state.full(it, self.w.store.data["sessions"], DESK)["context"]
-        self.assertEqual([(r["id"], r.get("archived")) for r in ctx["sessions"]], [("S1", True)])
+        rows = panes.agent_of(self.w, self.item())["sessions"]
+        self.assertEqual([(r["id"], r["live"]) for r in rows], [("S2", True), ("S1", False)])
+        self.item()["session"] = None  # all of them gone: the pane still tells what there was
+        self.assertIn("agent", panes.available(self.w, self.item()))
 
     def test_equal_created_sessions_keep_their_attach_order(self):
         key = self.work_item()
@@ -183,20 +172,6 @@ class SessionState(Case):
         })
         self.w.reconcile_sessions()
         self.assertEqual(it["session"], "S1")
-
-    def test_context_keeps_live_sessions_when_archived_ones_outnumber_them(self):
-        key = self.work_item()
-        it = self.item(key)
-        sessions = self.w.store.data["sessions"]
-        for i, created in enumerate(("2026-12-14T08:00:00Z", "2026-12-14T09:00:00Z", "2026-12-14T10:00:00Z"), 1):
-            sessions[f"A{i}"] = {"session": f"A{i}", "key": key, "created": created, "lastStatus": "Stopped",
-                                 "state": "archived", "archived": True}
-        sessions["L1"] = {"session": "L1", "key": key, "created": "2026-12-14T11:00:00Z", "lastStatus": "Running",
-                          "state": "running"}
-        it["session"] = "L1"
-        rows = state.full(it, sessions, DESK)["context"]["sessions"]
-        self.assertEqual([r["id"] for r in rows], ["L1", "A2", "A3"])
-        self.assertFalse(rows[0].get("archived"))
 
     def test_old_store_running_state_is_reconciled(self):
         key = self.work_item()

@@ -105,6 +105,14 @@ const openCard = async (key: string, p = deskPayload(), ctx?: Record<string, unk
   return t;
 };
 const onPhone = () => vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+/** The reply's box, opened where the card starts with a button for it. */
+const replyBox = async () => {
+  const b = main().queryByRole("button", { name: "Reply" });
+  if (b) await userEvent.click(b);
+  return main().getByRole("textbox", { name: /^Reply on/ }) as HTMLTextAreaElement;
+};
+/** The item's context, which starts folded. */
+const openContext = () => userEvent.click(main().getByRole("button", { name: "Context" }));
 const actionButtons = () => [...document.querySelectorAll<HTMLButtonElement>("main [data-actions] button")];
 const option = (q: string, label: string) =>
   main().getByText((_, el) => el?.getAttribute("data-question") === q).querySelector(`[data-option="${label}"] input`) as HTMLInputElement;
@@ -120,7 +128,7 @@ describe("a new version of the page", () => {
       if (method === "reload") throw { code: "failed" };
       return r;
     };
-    const reply = main().getByRole("textbox", { name: /^Reply on/ });
+    const reply = await replyBox();
     await t.user.type(reply, "Looks");
     act(() => t.push("context", { pageUpdated: true }));
     await t.user.click(document.body);
@@ -146,7 +154,7 @@ describe("a new version of the page", () => {
   it("sends a clicked answer first, and takes nothing more once it has asked", async () => {
     const root = document.body.appendChild(Object.assign(document.createElement("div"), { id: "root" }));
     const t = await openCard("w2");
-    main().getByRole("textbox", { name: /^Reply on/ }).focus();
+    (await replyBox()).focus();
     act(() => t.push("context", { pageUpdated: true }));
     await t.user.click(main().getByRole("button", { name: "Approve plan" }));
     await act(() => t.store.poll());
@@ -922,7 +930,7 @@ describe("the desk", () => {
     await main().findByText(/three steps/);
     expect(sent(t.calls, "focus")).toEqual([]);
     expect((main().getByRole("button", { name: "Approve plan" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((main().getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement).disabled).toBe(true);
+    expect(main().queryByRole("button", { name: "Reply" })).toBeNull();
   });
 
   it("keyboard: arrows move through the list", async () => {
@@ -983,9 +991,9 @@ describe("the desk", () => {
 
   it("keyboard: ? in a field is text, not the shortcuts", async () => {
     const t = await openCard("w2");
-    const box = main().getByRole("textbox", { name: /^Reply on/ });
+    const box = await replyBox();
     await t.user.type(box, "?");
-    expect((box as HTMLTextAreaElement).value).toBe("?");
+    expect(box.value).toBe("?");
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 
@@ -1083,57 +1091,62 @@ describe("the card list's layout", () => {
 });
 
 describe("the card", () => {
-  it("questions: the context, the body, the form with the recommended option first, a reply box and one Submit", async () => {
+  it("questions: the context, the body, one question at a time with the recommended option first, and a reply", async () => {
     await openCard("w1");
     const m = main();
-    const ctx = m.getByRole("region", { name: "Context" });
+    expect(m.queryByRole("region", { name: "Context" })).toBeNull(); // folded, and no side without pictures
+    expect(m.queryByRole("complementary", { name: "About the item" })).toBeNull();
     const ask = m.getByRole("region", { name: "Your answer" });
-    expect(m.getByRole("complementary", { name: "About the item" }).contains(ctx)).toBe(true);
     expect(m.getByRole("heading", { level: 3 }).textContent).toBe(FULL.w1.title);
     const facts = document.querySelector("[data-facts]")!;
-    expect([...facts.children].map((x) => x.textContent)).toEqual(["Issue #74", "Build", expect.stringMatching(/^Build desk asked · waiting \d+/)]);
+    expect([...facts.children].map((x) => x.textContent)).toEqual(["Issue #74", "Build", expect.stringMatching(/^waiting \d+/), "Context"]);
     const q1 = m.getByText((_, el) => el?.getAttribute("data-question") === "q1");
     expect([...q1.querySelectorAll("[data-option]")].map((x) => x.getAttribute("data-option"))).toEqual(["Push now", "Not yet", "Other"]);
     expect(within(q1).getByText("Recommended")).toBeTruthy();
-    const reply = within(ask).getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement;
-    expect(reply.placeholder).toBe("Add a note (optional)");
-    expect(actionButtons().map((b) => [b.textContent, b.dataset.primary])).toEqual([["Submit answers", "true"], ["0 of 3 answered", undefined]]);
+    expect(ask.querySelectorAll("[data-question]")).toHaveLength(1);
+    expect(within(ask).getByText("1 of 3")).toBeTruthy();
+    expect(actionButtons()).toEqual([]); // the pick itself goes on
+    expect((await replyBox()).placeholder).toBe("Add a note (optional)");
   });
 
-  it("Submit waits for every question, then sends each answer as `answer`", async () => {
+  it("a pick goes on to the next question, the last step shows them all, and only Send sends them as `answer`", async () => {
     const t = await openCard("w1");
-    const submit = main().getByRole("button", { name: "Submit answers" }) as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
-    expect(main().getByRole("button", { name: "0 of 3 answered" })).toBeTruthy();
-    await t.user.click(option("q1", "Push now"));
+    const q = () => document.querySelector("[data-question]")?.getAttribute("data-question");
+    await t.user.click(option("q1", "Push now").closest("label")!);
+    await waitFor(() => expect(q()).toBe("q2"));
+    // Other opens its field, which has the focus; only words in it are an answer, and they stay while another option is picked
+    const next = () => main().queryByRole("button", { name: "Next" }) as HTMLButtonElement | null;
+    const own = () => main().queryByRole("textbox", { name: "Who: your own answer" });
+    await t.user.click(option("q2", "Other"));
+    expect([document.activeElement === own(), next()!.disabled]).toEqual([true, true]);
+    await t.user.keyboard("Me");
+    await t.user.click(next()!);
+    expect(q()).toBe("q3");
+    // any of these: it waits for Next
+    expect(next()!.disabled).toBe(true);
     await t.user.click(option("q3", "e2e"));
     await t.user.click(option("q3", "lint"));
-    expect(submit.disabled).toBe(true);
-    expect(main().getByRole("button", { name: "2 of 3 answered" })).toBeTruthy();
-    // Other opens its field, which has the focus; with words it is an answer, and they stay while another option is picked
-    const own = () => main().queryByRole("textbox", { name: "Who: your own answer" });
-    expect(own()).toBeNull();
-    await t.user.click(option("q2", "Other"));
-    expect(document.activeElement).toBe(own());
-    expect(submit.disabled).toBe(true);
-    await t.user.keyboard("Me");
-    await t.user.click(option("q2", "You"));
-    expect(own()).toBeNull();
-    await t.user.click(option("q2", "Other"));
-    expect(main().getByText("3 of 3 answered")).toBeTruthy();
-    expect(submit.disabled).toBe(false);
-    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Thanks");
-    await t.user.click(submit);
+    await t.user.click(next()!);
+    expect(q()).toBeUndefined();
+    const rows = () => [...document.querySelectorAll("[data-change]")].map((x) => x.textContent);
+    expect(rows()).toEqual(["PushPush nowChange", "WhoMeChange", "Checkse2e, lintChange"]);
+    // a row goes back to its question, and its new pick comes back here
+    await t.user.click(document.querySelector('[data-change="q1"]')!);
+    await t.user.click(option("q1", "Not yet").closest("label")!);
+    await waitFor(() => expect(rows()[0]).toBe("PushNot yetChange"));
+    expect(sent(t.calls, "answer")).toEqual([]);
+    await t.user.type(await replyBox(), "Thanks");
+    await t.user.click(main().getByRole("button", { name: "Send 3 answers" }));
     expect(sent(t.calls, "answer")).toEqual([
-      { key: "w1", card: 2, answers: { q1: { picks: ["Push now"] }, q2: { picks: [], other: "Me" }, q3: { picks: ["lint", "e2e"] } }, text: "Thanks" },
+      { key: "w1", card: 2, answers: { q1: { picks: ["Not yet"] }, q2: { picks: [], other: "Me" }, q3: { picks: ["lint", "e2e"] } }, text: "Thanks" },
     ]);
   });
 
   it("a reply alone sends, with the questions answered so far", async () => {
     const t = await openCard("w1");
     await t.user.click(option("q1", "Not yet"));
-    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Wait for the demo");
-    await t.user.click(main().getByRole("button", { name: "Submit answers" }));
+    await t.user.type(await replyBox(), "Wait for the demo");
+    await t.user.click(main().getByRole("button", { name: "Send" }));
     expect(sent(t.calls, "answer")).toEqual([{ key: "w1", card: 2, answers: { q1: { picks: ["Not yet"] } }, text: "Wait for the demo" }]);
   });
 
@@ -1143,12 +1156,11 @@ describe("the card", () => {
     expect(sent(t.calls, "answer")).toEqual([{ key: "w3", card: 3, text: "Looks right" }]);
   });
 
-  it("buttons: the reply box, then each button, the recommended one first and filled; a click sends it and the reply", async () => {
+  it("buttons: each one, the recommended one first and filled, with its reason once; a click sends it", async () => {
     const t = await openCard("w2");
-    const reply = main().getByRole("textbox", { name: /Reply on/ });
     const bs = actionButtons();
     expect(bs.map((b) => b.textContent)).toEqual(["Approve plan", "Send back", "Drop"]);
-    expect(reply.compareDocumentPosition(bs[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([document.querySelector("[data-why]")?.textContent, main().queryByText("Recommended")]).toEqual([`Why it recommends this: ${FULL.w2.card!.why}`, null]);
     expect(bs.map((b) => b.getAttribute("data-primary"))).toEqual(["true", null, null]);
     await t.user.click(bs[0]);
     expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, button: "Approve plan" }]);
@@ -1156,7 +1168,7 @@ describe("the card", () => {
 
   it("a button carries the reply typed above it", async () => {
     const t = await openCard("w2");
-    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Split step 2 in two.");
+    await t.user.type(await replyBox(), "Split step 2 in two.");
     await t.user.click(main().getByRole("button", { name: "Send back" }));
     expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, button: "Send back", text: "Split step 2 in two." }]);
   });
@@ -1164,7 +1176,7 @@ describe("the card", () => {
   it("buttons: a typed reply sends on its own, and nothing typed offers no such button", async () => {
     const t = await openCard("w2");
     expect(main().queryByRole("button", { name: "Send reply only" })).toBeNull();
-    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Do step 3 first.");
+    await t.user.type(await replyBox(), "Do step 3 first.");
     await t.user.click(main().getByRole("button", { name: "Send reply only" }));
     expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, text: "Do step 3 first." }]);
   });
@@ -1178,6 +1190,7 @@ describe("the card", () => {
       for (const context of [about, undefined]) {
         FULL.w33.context = context;
         await openCard("w33", structuredClone(p));
+        await openContext();
         expect([links("[data-facts]"), links("[data-context]")]).toEqual([[pr], [issue]]);
         await userEvent.click(row("w2"));
         expect(links("[data-facts]")).toEqual([["Issue #52", FULL.w2.url]]);
@@ -1206,7 +1219,8 @@ describe("the card", () => {
     const m = within(await main().findByRole("region", { name: "Images and videos" }));
     expect((m.getByRole("img", { name: "The sidebar after the third refresh" }) as HTMLImageElement).src).toMatch(/^data:image\/png/);
     expect(m.getByRole("img", { name: "A frame of Three refreshes" })).toBeTruthy();
-    expect(m.getByText("the page cannot play video; open the recording")).toBeTruthy();
+    // the words are the shown one's
+    expect(m.queryByText("the page cannot play video; open the recording")).toBeNull();
     expect(m.getByText("trace.json")).toBeTruthy();
     expect(document.querySelector("video")).toBeNull();
   });
@@ -1247,7 +1261,7 @@ describe("the card", () => {
   it("Undo brings the card back with the reply as it was", async () => {
     const p = deskPayload();
     const t = await openCard("w2", p);
-    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Go");
+    await t.user.type(await replyBox(), "Go");
     await t.user.click(main().getByRole("button", { name: "Approve plan" }));
     const at = "2026-12-10T14:00:00Z";
     const answered = () => {
@@ -1296,9 +1310,7 @@ describe("the card", () => {
     expect(lines[1].querySelector("strong")!.textContent).toBe("same commit");
     expect(lines[1].querySelector("time")!.getAttribute("dateTime")).toBe("2026-12-10T12:45:00Z");
     expect(main().getAllByText("Started the session on build/w1-theme.")).toHaveLength(1);
-    // under the ask, and nowhere to write but the reply
-    const ask = main().getByRole("region", { name: "Your answer" });
-    expect(ask.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // nowhere to write but the reply
     expect(within(c).queryByRole("textbox")).toBeNull();
     expect(main().queryByText(/Message the orchestrator/)).toBeNull();
     expect(main().queryByRole("region", { name: "Conversation" })).toBeNull();
@@ -1429,16 +1441,17 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([]);
   });
 
-  it.each([true, undefined, false])("a card's Work session opens in split view when the host has it (%s), else in a browser tab", async (splitView) => {
+  it.each([true, undefined, false])("a card's session opens in split view when the host has it (%s), else in a browser tab", async (splitView) => {
     const t = await openCard("w1");
     act(() => t.push("selection", splitView === undefined ? { sessionId: null } : { sessionId: null, splitView }));
     const open = vi.spyOn(window, "open").mockReturnValue(null);
-    await t.user.click(main().getByRole("button", { name: "Work session" }));
+    await openContext();
+    await t.user.click(main().getByRole("button", { name: "Open the session" }));
     if (splitView === true) {
       expect(openedBy(t.calls)).toEqual([{ id: "sess-w1" }]);
       expect(open).not.toHaveBeenCalled();
       act(() => t.push("selection", { sessionId: "sess-w1", splitView: true }));
-      expect(main().queryByRole("button", { name: "Work session" })).toBeNull();
+      expect(main().queryByRole("button", { name: "Open the session" })).toBeNull();
     } else {
       expect(open.mock.calls).toEqual([["/session/sess-w1", "_blank", "noopener"]]);
       expect(openedBy(t.calls)).toEqual([]);
@@ -1446,11 +1459,11 @@ describe("Split view", () => {
     open.mockRestore();
   });
 
-  it("the phone bar opens a card's Work session in place", async () => {
+  it("a phone opens a card's session in place, from its context", async () => {
     onPhone();
     const t = await openCard("w1");
-    const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
-    await t.user.click(within(bar).getByRole("button", { name: "Work session" }));
+    await t.user.click(main().getByRole("button", { name: "Context" }));
+    await t.user.click(main().getByRole("button", { name: "Open the session" }));
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });
   });
 
@@ -1458,11 +1471,16 @@ describe("Split view", () => {
     if (phone) onPhone();
     const p = deskPayload();
     const gone = p.items!.find((x) => x.key === "w2")!;
-    Object.assign(gone, { session: null, sessionGone: { at: "2026-12-10T13:50:00Z", how: "removed" } });
+    const was = FULL.w2;
+    const ended = { session: null, sessionGone: { at: "2026-12-10T13:50:00Z", how: "removed" } };
+    Object.assign(gone, ended);
+    FULL.w2 = { ...was, ...ended } as unknown as typeof was;
     await openCard("w2", p);
+    await userEvent.click(main().getByRole("button", { name: "Context" }));
     expect(main().getByText("Work session gone")).toBeTruthy();
-    expect(main().queryByRole("button", { name: "Work session" })).toBeNull();
+    expect(main().queryByRole("button", { name: "Open the session" })).toBeNull();
     cleanup();
+    FULL.w2 = was;
     await openCard("w6");
     expect(main().queryByText(/^Work session/)).toBeNull();
   });
@@ -1648,18 +1666,16 @@ describe("Split view", () => {
     expect(box()).toBeTruthy();
   });
 
-  it("the card's bar: how long it waits, as its row says, its place in the list, and the card after it", async () => {
+  it("the card says how long it waits, as its row does, and has no buttons to other cards beside the list", async () => {
     const p = deskPayload();
     const t = await openCard("w2", p);
     const need = p.items!.filter((it) => it.group === "need").map((it) => it.key);
     const at = need.indexOf("w2");
     const { at: since } = t.store.get().waiting.find((c) => c.key === "w2")!;
-    expect(main().getByText(`Build desk asked · waiting ${age(since)}`)).toBeTruthy();
+    expect(main().getByText(`waiting ${age(since)}`)).toBeTruthy();
     expect(within(row("w2")).getByTitle("How long it waits").textContent).toBe(age(since));
-    const place = main().getByText((_, el) => el?.hasAttribute("data-place") ?? false);
-    expect(place.textContent).toBe(`${at + 1} of ${need.length}`);
-    await t.user.click(within(place).getByRole("button", { name: "Next card" }));
-    expect(row(need[at + 1]).getAttribute("aria-current")).toBe("true");
+    // the list beside it is the one way to another card
+    expect([at >= 0, main().queryByRole("button", { name: "Next card" })]).toEqual([true, null]);
   });
 
   it("on a desktop, Ask under the card opens a box; Ctrl+Enter sends the question about the open card", async () => {
@@ -1841,7 +1857,8 @@ describe("one page for every desk", () => {
 
   it("each tab says what its desk needs and opens it in one click, at once, and the reply typed on the other stays", async () => {
     const t = twoDesks({});
-    const box = await main().findByRole("textbox", { name: /Reply/ });
+    await main().findByRole("button", { name: "Reply" });
+    const box = await replyBox();
     await t.user.type(box, "half a thought");
     expect(tab(t, /Build desk, 5 need you/).selected).toBe(true);
     await tab(t, /Review desk, \d need/).click();
@@ -1910,7 +1927,7 @@ describe("one page for every desk", () => {
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
     expect(waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key)).toEqual(["build:w2"]);
     expect(actionsOf(t.calls, "focus")).toContainEqual({ key: "w2", desk: "build" });
-    await t.user.type(await main().findByRole("textbox", { name: /Reply/ }), "half a thought{ArrowDown}{Escape}");
+    await t.user.type(await replyBox(), "half a thought{ArrowDown}{Escape}");
     expect(main().getByDisplayValue("half a thought")).toBeTruthy(); // keys in a box are the box's
     // the same draft on its desk, and again on All
     await tab(t, /Build desk/).click();
@@ -2357,6 +2374,7 @@ describe("the active card's session panes", () => {
       // the worker's answer to that focus: A in full, with its pane names
       p.focus = { ...structuredClone(FULL.w1), panes: ["diff", "terminal"] };
       await act(() => t.store.poll());
+      fireEvent.click(main().getByRole("button", { name: "Context" }));
       const region = () => within(main().getByRole("region", { name: "Session panes" }));
       await waitFor(() => expect(region().getByRole("tab", { name: "Diff" })).toBeTruthy());
       const asks = () =>

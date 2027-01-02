@@ -42,35 +42,17 @@ async function openCard(key: string) {
 }
 
 describe("the item's context", () => {
-  it("sits beside the body and the ask, with about, origin, now and the session's status", async () => {
-    const { main } = await openCard("w17");
+  it("opens over the body and the ask, with about, origin and now", async () => {
+    const { main, user } = await openCard("w17");
+    await user.click(main.getByRole("button", { name: "Context" }));
     const ctx = main.getByRole("region", { name: "Context" });
     const body = main.getByText((_, el) => el?.hasAttribute("data-body") ?? false);
-    expect([!!ctx.closest("aside"), !!body.closest("aside")]).toEqual([true, false]);
+    expect(ctx.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(ctx.querySelector('[data-ctx="about"]')!.textContent).toContain("caches it for an hour");
     expect(ctx.querySelector('[data-ctx="origin"]')!.textContent).toContain("Your message");
     expect(ctx.querySelector('[data-ctx="now"] mark')!.textContent).toBe("flaky");
-    expect(ctx.querySelector("[data-ctx-session]")!.textContent).toBe("Work session sess-w17: Waiting");
     const ask = main.getByRole("region", { name: "Your answer" });
     expect(body.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("marks an archived session in the context", async () => {
-    const original = FULL.w17.context!.sessions;
-    FULL.w17.context!.sessions = [
-      ...(original || []),
-      { id: "sess-old", role: "work", status: "Stopped", state: "archived", archived: true },
-    ];
-    try {
-      const { main } = await openCard("w17");
-      const rows = [...main.getByRole("region", { name: "Context" }).querySelectorAll("[data-ctx-session]")];
-      expect(rows.map((r) => r.textContent)).toEqual([
-        "Work session sess-w17: Waiting",
-        "Work session sess-old: Stopped · archived",
-      ]);
-    } finally {
-      FULL.w17.context!.sessions = original;
-    }
   });
 
   it("with no room beside the card it opens from the line under the title, and stays open on that item, as a fold in the body does", async () => {
@@ -95,10 +77,11 @@ describe("the item's context", () => {
   });
 
   it("hostile markup in the body and the context adds no control and runs nothing", async () => {
-    const { main } = await openCard("w18");
+    const { main, user } = await openCard("w18");
+    await user.click(main.getByRole("button", { name: "Context" }));
     const article = main.getByRole("article");
     const md = [...article.querySelectorAll("[data-body] .draft-md, [data-context] .draft-md")];
-    expect(md.length).toBe(3);
+    expect(md.length).toBe(4); // the body is its first paragraph and the rest
     for (const el of md) {
       expect(el.querySelectorAll("button, input, select, form, iframe, svg, img, script, style, [style], [onclick], [tabindex]")).toHaveLength(0);
     }
@@ -117,26 +100,6 @@ describe("the item's context", () => {
       const main = within(screen.getByRole("main", { name: "Card" }));
       expect((await main.findByRole("region", { name: "Context" })).textContent).toContain("tells two sessions apart");
       expect(main.queryByRole("button", { name: "Context" })).toBeNull();
-    } finally {
-      FULL.w8 = was;
-    }
-  });
-
-  it("keeps the context when only session rows are there", async () => {
-    const was = FULL.w8;
-    FULL.w8 = {
-      ...structuredClone(was),
-      feed: [],
-      context: { sessions: [{ id: "sess-old", role: "work", status: "Stopped", state: "archived", archived: true }] },
-    };
-    try {
-      const store = createDeskStore(fakeBridge(deskPayload(null, 1, "idle", ["w8"])), 60_000);
-      render(<App store={store} />);
-      await userEvent.click((await screen.findAllByRole("button")).find((b) => b.getAttribute("data-key") === "w8")!);
-      const main = within(screen.getByRole("main", { name: "Card" }));
-      expect((await main.findByRole("region", { name: "Context" })).textContent).toContain(
-        "Work session sess-old: Stopped · archived",
-      );
     } finally {
       FULL.w8 = was;
     }

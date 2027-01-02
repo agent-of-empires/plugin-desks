@@ -1,20 +1,22 @@
-// The card's pictures and videos: a small preview of each at once, the sharp picture in its place when it has come
-// (pictures.ts), and all of them in one viewer on a tap or click. A video plays there with its sound; a browser with no
-// H.264 shows a silent animated image.
+// The card's pictures and videos, side by side in a plain sideways scroller: aoe and swipe.ts let one go first under a
+// finger until it is at its end, so it needs no touch code. A small preview of each shows at once, the sharp picture in
+// its place when it has come (pictures.ts), and a tap or click opens the viewer. A video plays there with its sound; a
+// browser with no H.264 shows a silent animated image.
 import clsx from "clsx";
-import { File as FileIcon, Image as ImageIcon, Play, Video } from "lucide-react";
+import { ChevronLeft, ChevronRight, File as FileIcon, Image as ImageIcon, Play, Video } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nameOf, playsFilms, previewOf, shownAs, visual, wanted } from "../gallery";
 import { arr, mediaName } from "../model";
 import type { Card, MediaItem } from "../types";
 import type { Desk } from "../useDesk";
-import { usePhone, useReducedMotion } from "../usePhone";
+import { useHover, usePhone, useReducedMotion } from "../usePhone";
 import { CopyLink } from "./ui";
 import { Viewer } from "./Viewer";
 
 const ICON = { video: Video, image: ImageIcon, file: FileIcon };
 
-export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | null }) {
+/** `fill`: as high as its column, else as its tallest picture needs at this width, up to 44% of the window. */
+export function Pictures({ d, k, card, fill }: { d: Desk; k: string; card?: Card | null; fill?: boolean }) {
   const pics = d.pictures;
   useSyncExternalStore(pics.subscribe, pics.version);
   const calm = useReducedMotion();
@@ -27,6 +29,9 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
   const [zoomed, setZoomed] = useState(false); // the opened one, once
   const originals = !d.ro;
   const from = useRef<HTMLElement | null>(null);
+  const row = useRef<HTMLUListElement>(null);
+  const [at, setAt] = useState(0);
+  const hover = useHover();
 
   // on a phone the card stays behind the list, where nobody sees it
   const behind = usePhone() && d.s.view !== "card";
@@ -51,18 +56,26 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
   if (!items.length) return null;
   const seen = items.map((m, i) => ({ m, i })).filter((x) => visual(x.m));
   const rest = items.map((m, i) => ({ m, i })).filter((x) => !visual(x.m));
+  const on = Math.min(at, seen.length - 1);
+  const to = (i: number) => row.current!.scrollTo({ left: i * row.current!.clientWidth, behavior: calm ? "auto" : "smooth" });
+  // only what is sure keeps its shape: one of an unknown size takes what the others leave it
+  const shape = Math.min(...seen.map(({ m }) => (m.w && m.h ? m.w / m.h : 1.6)));
   return (
-    <section aria-label="Images and videos" className="mt-4">
-      <h4 className="m-0 mb-1 text-xs font-medium text-text-secondary">Images and videos</h4>
+    <section aria-label="Images and videos" className={clsx("bg-page", fill && "flex min-h-0 flex-1 flex-col")}>
       {seen.length > 0 && (
-        <ul className={clsx("m-0 flex list-none flex-wrap gap-2 p-0", seen.length > 1 && "phone:grid phone:grid-cols-2")}>
-          {seen.map(({ m, i }) => {
-            const sharp = pics.get(m.full || m.still);
-            const src = sharp?.url || previewOf(m);
-            const video = m.kind === "video";
-            return (
-              <li key={i} data-media-item={m.kind} className="max-w-full min-w-0">
-                <figure className="m-0 flex h-full max-w-full flex-col overflow-hidden rounded-lg border border-surface-700 bg-surface-850">
+        <div className={clsx("relative", fill ? "min-h-0 flex-1" : "max-h-[44dvh] w-full")} style={fill ? undefined : { aspectRatio: shape }}>
+          <ul
+            ref={row}
+            data-pictures
+            onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+            className="m-0 flex h-full snap-x snap-mandatory list-none overflow-x-auto overflow-y-hidden overscroll-x-contain p-0 [scrollbar-width:none]"
+          >
+            {seen.map(({ m, i }) => {
+              const sharp = pics.get(m.full || m.still);
+              const src = sharp?.url || previewOf(m);
+              const video = m.kind === "video";
+              return (
+                <li key={i} data-media-item={m.kind} className="h-full w-full flex-none snap-center snap-always">
                   <button
                     type="button"
                     aria-haspopup="dialog"
@@ -74,7 +87,7 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
                       setZoomed(false);
                       setOpen(i);
                     }}
-                    className="relative grid w-full flex-1 cursor-zoom-in place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500"
+                    className="relative grid size-full cursor-zoom-in place-items-center overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500"
                   >
                     {src ? (
                       <img
@@ -84,33 +97,56 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
                         data-media-poster={video ? "" : undefined}
                         data-sharp={sharp?.url ? "" : undefined}
                         draggable={false}
-                        style={{ maxHeight: m.h ? Math.min(240, m.h) : undefined }}
-                        className={clsx("block max-w-full object-contain", m.h ? "h-60" : "max-h-60", seen.length > 1 && "phone:h-32")}
+                        style={{ maxWidth: m.w, maxHeight: m.h }}
+                        className="absolute inset-0 m-auto size-full object-contain"
                       />
                     ) : (
-                      <span className="grid h-32 w-48 max-w-full place-items-center text-text-muted">
-                        <ImageIcon size={20} aria-hidden />
-                      </span>
+                      <ImageIcon size={20} aria-hidden className="text-text-muted" />
                     )}
                     {video && (
-                      <span className="absolute grid size-11 place-items-center rounded-full bg-black/65 text-white">
-                        <Play size={20} aria-hidden fill="currentColor" />
+                      <span className="relative grid size-14 place-items-center rounded-full bg-black/65 text-white">
+                        <Play size={24} aria-hidden fill="currentColor" />
                       </span>
                     )}
                   </button>
-                  {(m.caption || m.note || m.why) && (
-                    <figcaption className="max-w-md border-t border-surface-700 px-2 py-1 text-left">
-                      <Words m={m} />
-                    </figcaption>
-                  )}
-                </figure>
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+          {hover &&
+            seen.length > 1 &&
+            ([[-1, "Previous picture", ChevronLeft, "left-3"], [1, "Next picture", ChevronRight, "right-3"]] as const).map(([by, label, Icon, side]) =>
+              seen[on + by] ? (
+                <button
+                  key={label}
+                  type="button"
+                  aria-label={label}
+                  onClick={() => to(on + by)}
+                  className={clsx(side, "float-control absolute top-1/2 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500")}
+                >
+                  <Icon size={20} aria-hidden />
+                </button>
+              ) : null,
+            )}
+        </div>
+      )}
+      {seen[on] && (
+        <div className="flex min-h-9 flex-none items-center gap-3 px-5 py-1 max-sm:px-4">
+          <div className="min-w-0 flex-1">
+            <Words m={seen[on].m} />
+          </div>
+          {seen.length > 1 && (
+            // they show the place only: a swipe or the arrows turn the picture
+            <span data-dots role="img" aria-label={`${on + 1} of ${seen.length}`} className="flex flex-none gap-1.5">
+              {seen.map(({ i }, n) => (
+                <i key={i} className={clsx("size-1.5 rounded-full", n === on ? "bg-text-primary" : "bg-surface-600")} />
+              ))}
+            </span>
+          )}
+        </div>
       )}
       {rest.length > 0 && (
-        <ul className={clsx("m-0 list-none space-y-2 p-0", seen.length > 0 && "mt-2")}>
+        <ul className="m-0 flex-none list-none space-y-2 px-5 py-2 max-sm:px-4">
           {rest.map(({ m, i }) => {
             const Icon = ICON[m.kind] || FileIcon;
             return (

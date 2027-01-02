@@ -87,14 +87,14 @@ export const FULL: Record<string, Item> = {
   w2: {
     key: "w2", title: "Add --dry-run to aoe plugin update", url: `${URL}/issues/52`, num: 52, repo: R, author: "grace",
     stage: "plan", state: "open", note: "Plan ready: three steps, one risk.", updatedAt: "2026-12-10T13:40:00Z", session: "sess-w2",
-    card: { n: 1, body: PLAN_BODY, buttons: [{ label: "Send back" }, { label: "Approve plan", rec: true }, { label: "Drop" }] },
+    card: { n: 1, body: PLAN_BODY, buttons: [{ label: "Send back" }, { label: "Approve plan", rec: true }, { label: "Drop" }], why: "It is the smallest change that keeps the old command." },
     feed: [],
     history: [],
   },
   w3: {
     key: "w3", title: "Sidebar keeps its scroll on refresh", url: `${URL}/issues/44`, num: 44, repo: R, author: "ivan",
     stage: "demo", state: "open", note: "Demo recorded.", updatedAt: "2026-12-10T13:20:00Z", session: "sess-w3",
-    card: { n: 3, body: "The recording scrolls, refreshes three times and lands on the same row. Does it look right to you? Say what you see." },
+    card: { n: 3, body: "The recording scrolls, refreshes three times and lands on the same row. Does it look right to you? Say what you see.", media: 3 },
     feed: [],
     history: [],
   },
@@ -146,7 +146,7 @@ export const FULL: Record<string, Item> = {
   w8: {
     key: "w8", title: "Show the session's branch in the sidebar", num: 70, repo: R, url: `${URL}/issues/70`, stage: "build",
     state: "active", note: "Working on step 2 of 3.", updatedAt: "2026-12-10T13:35:00Z", session: "sess-w8",
-    context: { about: "The sidebar row shows the session's branch.", now: "Step 2 of 3.", sessions: [{ id: "sess-w8", role: "work", status: "Running" }] },
+    context: { about: "The sidebar row shows the session's branch.", now: "Step 2 of 3." },
     feed: [
       { at: "2026-12-10T13:20:00Z", by: "orch", text: "Started step 1: the sidebar row reads the branch from the session." },
       { at: "2026-12-10T13:40:00Z", by: "orch", text: "Step 1 done; tests pass locally.", card: 1 },
@@ -187,7 +187,6 @@ export const FULL: Record<string, Item> = {
       about: "`aoe plugin update` reads the whole plugin index on every run, about 4 s on a slow link. This caches it for an hour, so an update you repeat starts at once.",
       origin: "Your message: \"plugin update is slow, cache the index\"",
       now: "The work session pushed the cache and is waiting on CI; one test is <mark>flaky</mark>.",
-      sessions: [{ id: "sess-w17", role: "work", status: "Waiting" }],
     },
     feed: [
       { at: "2026-12-10T13:40:00Z", by: "orch", text: "Pushed the cache; 212 tests pass." },
@@ -382,10 +381,6 @@ export const PANES: Record<string, SessionPanes> = {
       agent: {
         session: "sess-w1-abcdef",
         sessions: [{ id: "sess-w1-abcdef", role: "work", status: "Running", state: "running", live: true, current: true, title: "w1: Ship the theme fix" }],
-      },
-      links: {
-        items: [{ label: "#74", url: "https://github.com/acme/widgets/issues/74" }, { label: "Pull request", url: "https://github.com/acme/widgets/pull/75" }],
-        todo: "Checks pass; waiting for your answer.",
       },
     },
   },

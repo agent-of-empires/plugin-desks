@@ -107,6 +107,9 @@ CHANGES = [
 - Each live session of an item has that item's PRs as files in its own folder, as the desk last read them: desk-prs/<owner>.<repo>-<number>.json, with every review and comment whole, the checks and the time of the read. Tell your sessions to read that before they ask gh what is on a PR; a merge, a push and a reply go by GitHub itself.""", None),
     (67, """\
 - With fewer than 1,500 of GitHub's requests left in the hour, the desk reads only the PRs of items with an open card ("onlyCards" under "github" in {P}.state says until when) and what you ask for with "fresh", so ask only for a merge or for the maintainer; with fewer than 300, or after a refusal, none ("readsWait"). What waits is read later, and nothing is lost.""", None),
+    (70, """\
+- A card.put with "buttons" and "rec" can carry "why": your reason for that button, in one line of at most 200 characters. The card shows it by itself under the question, so leave it out of the body.
+- The card's pictures come first now, and its first paragraph stands out: make that paragraph the question.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

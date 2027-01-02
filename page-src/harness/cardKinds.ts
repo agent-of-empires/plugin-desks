@@ -40,7 +40,7 @@ export const KINDS: Record<string, Item> = {
   }),
   pics: kind("pics", "Sidebar keeps its scroll on refresh", 44, {
     n: 1, body: "The recording scrolls, refreshes three times and lands on the same row. Does it look right to you?",
-    buttons: [{ label: "Looks right", rec: true }, { label: "Change it" }],
+    buttons: [{ label: "Looks right", rec: true }, { label: "Change it" }], why: "Its row stays at the top in all three.", media: 2,
   }),
   three: { ...structuredClone(FULL.w1), key: "three" },
   options: kind("options", "Pick the default theme", 88, {

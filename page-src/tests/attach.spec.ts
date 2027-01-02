@@ -2,7 +2,7 @@
 // still there after the page is loaded anew. The worker's side is played by harness/host.html.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { actions, card, loaded, open, pageFrame, SHOTS, tap, uploads, type Opts } from "./harness";
+import { actions, card, loaded, open, openReply, type Opts, pageFrame, SHOTS, tap, toReply, uploads, writeReply } from "./harness";
 import { SIDEWAYS, UPRIGHT } from "./iphone";
 
 const WORDS = "The button overlaps the title on my phone. Can you fix it?";
@@ -58,10 +58,10 @@ const LONG = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of a long text 
 test("the button is at the lower left in every box, also under long text and with files", async ({ page }) => {
   const { frame } = await open(page, { link: "w1" });
   const main = await loaded(frame);
-  await main.getByRole("button", { name: "Ask about this card" }).click();
   for (const name of ["ask", "ask-about"]) {
     const box = main.locator(`[data-${name}]`);
-    const text = box.getByRole("textbox", { name: name === "ask" ? /^Reply on / : /^Your question about / });
+    await (name === "ask" ? openReply(main) : main.getByRole("button", { name: "Ask about this card" }).click());
+    const text = box.getByRole("textbox");
     const one = box.locator("[data-attach]");
     await text.click();
     const first = await inFrame(one);
@@ -93,6 +93,9 @@ for (const speech of [true, false])
     const around = box.locator("[data-attach]");
     const title = main.getByRole("heading", { level: 3 });
     const at = () => around.boundingBox();
+    await openReply(main);
+    await text.fill("Yes.");
+    await title.click();
     await expect(add).toBeHidden();
     await expect(mic).toHaveCount(speech ? 1 : 0);
     await shot(page, `plus-closed-${speech}-1440`);
@@ -129,7 +132,7 @@ for (const speech of [true, false])
 test("desktop: a reply that no longer fits its line as the list is dragged wider gets its buttons under it, once", async ({ page }) => {
   const { frame } = await open(page, { link: "w1", width: 1000 });
   const main = await loaded(frame);
-  const text = main.getByRole("textbox", { name: "Reply on widgets#74" });
+  const text = await openReply(main);
   await text.click();
   const at = async () => [(await text.boundingBox())!, (await main.getByRole("button", { name: "Attach files" }).boundingBox())!];
   const beside = async () => at().then(([line, add]) => add.y < line.y + line.height);
@@ -163,10 +166,8 @@ test("phone: the button is in the sheet, not in the box on the card, which keeps
   const { frame, errors } = await open(page, { ...phone, link: "w1", extra: { strip: true, speech: {} } });
   const box = (await loaded(frame)).locator("[data-ask]");
   const add = (of: typeof box) => of.getByRole("button", { name: "Attach files" });
-  await expect(add(box)).toBeHidden();
-  await expect(box.getByRole("button", { name: "Dictate" })).toBeVisible();
   await shot(page, "plus-closed-390");
-  await tap(page, box.getByRole("textbox", { name: /^Reply on / }));
+  await tap(page, toReply(card(frame)));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await expect(add(sheet)).toBeVisible();
   await shot(page, "plus-open-390");
@@ -308,7 +309,7 @@ test("the text and the files are still there after the page is loaded anew, and 
 test("phone: words typed in a reply's sheet are kept while its camera is open", async ({ page }) => {
   const { frame } = await open(page, { ...phone, link: "w1" });
   const main = await loaded(frame);
-  await tap(page, main.getByRole("textbox", { name: /^Reply on / }));
+  await tap(page, toReply(main));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await sheet.getByRole("textbox").fill("Like th");
   const chooser = page.waitForEvent("filechooser");
@@ -340,7 +341,7 @@ test("what is not taken says so by name, and the rest is added", async ({ page }
 test("desktop: a picture pasted or dropped goes with the answer; removing by key keeps the focus there", async ({ page }) => {
   const { frame, errors } = await open(page, { link: "w1" });
   const main = await loaded(frame);
-  const reply = main.getByRole("textbox", { name: /^Reply on / });
+  const reply = await openReply(main);
   const file = await picture(page, "image.png", 40, 30);
   const give = (on: "paste" | "drop" | "dragover", text = "", to = "textarea[data-reply]") =>
     pageFrame(page).evaluate(
@@ -379,7 +380,7 @@ test("desktop: a picture pasted or dropped goes with the answer; removing by key
   await expect(x).toBeFocused();
   await reply.fill("Like this?");
   await shot(page, "attach-reply-1440");
-  await main.getByRole("button", { name: "Submit" }).click();
+  await main.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => actions(page, "answer")).toEqual([{ key: "w1", card: 2, text: "Like this?", files: [expect.stringMatching(/^[0-9a-f]{32}$/)] }]);
   expect(errors).toEqual([]);
 });
@@ -390,6 +391,7 @@ test("a large photo is made smaller and drawn anew, without the place the camera
   const photo = await picture(page, "IMG_1.JPG", 4032, 3024, "image/jpeg");
   const exif = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 24]), Buffer.from("Exif\0\0GPSLatitude 52.5")]);
   photo.buffer = Buffer.concat([photo.buffer.subarray(0, 2), exif, photo.buffer.subarray(2)]);
+  await openReply(main);
   await choose(main.locator("[data-ask]"), [photo]);
   await expect(main.locator("[data-tile=ready]")).toHaveCount(1);
   const sent = await page.evaluate(() => Object.values(JSON.parse(sessionStorage.getItem("harness-uploads")!)) as { name: string; b: string }[]);
@@ -447,7 +449,7 @@ test("a card replaced while a reply is written: the old words and files stay on 
       h.payload.focus = structuredClone(it);
       h.payload.ctx.rev++;
     }, { n, how });
-  await tap(page, reply);
+  await tap(page, toReply(main));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await sheet.getByRole("textbox").fill(WORDS);
   await tap(page, sheet.getByRole("button", { name: "Done" }));
@@ -457,7 +459,7 @@ test("a card replaced while a reply is written: the old words and files stay on 
   const old = main.locator("[data-left-over]");
   await expect(old).toContainText(WORDS);
   await expect(old.locator("[data-tile=ready]")).toHaveCount(2);
-  await expect(reply).toHaveValue("");
+  await expect(reply).toHaveCount(0);
   await old.scrollIntoViewIfNeeded();
   await shot(page, "attach-left-over-390");
   await tap(page, old.getByRole("button", { name: "Use them" }));
@@ -468,19 +470,22 @@ test("a card replaced while a reply is written: the old words and files stay on 
   await tap(page, old.getByRole("button", { name: "Remove", exact: true }));
   await expect(old).toHaveCount(0);
   await expect(main.locator("[data-tile]")).toHaveCount(0);
-  await expect(reply).toHaveValue("");
+  await expect(reply).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test("a dashboard nobody signed in to says why it takes no file", async ({ page }) => {
   const { frame } = await open(page, { link: "w1", extra: { notSignedIn: true } });
   const main = await loaded(frame);
+  await openReply(main);
   await choose(main.locator("[data-ask]"), [LOG]);
   await expect(main.locator("[data-ask]").getByRole("alert")).toContainText("build.log did not arrive: files need a signed-in dashboard.");
 });
 
 test("a small low phone: a reply has room for its words beside its buttons", async ({ page }) => {
   const { frame } = await open(page, { ...phone, width: 320, height: 568, link: "w1", extra: { strip: true, speech: {} } });
-  const text = (await loaded(frame)).getByRole("textbox", { name: /^Reply on / });
+  const main = await loaded(frame);
+  await writeReply(main, "Yes.");
+  const text = main.locator("[data-reply]");
   expect((await text.boundingBox())!.width).toBeGreaterThan(150);
 });

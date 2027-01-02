@@ -13,8 +13,29 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import {
-  artifacts, clickAndTimePending, deskCall, hostSessions, openDesk, PLUGIN, postAction, reviewAgent, reviewItem,
-  reviewsOf, RIG, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes, writesFor, type Item,
+  artifacts,
+  clickAndTimePending,
+  deskCall,
+  hostSessions,
+  type Item,
+  openDesk,
+  PLUGIN,
+  postAction,
+  reviewAgent,
+  reviewItem,
+  reviewsOf,
+  RIG,
+  rigSh,
+  shot,
+  STATE,
+  store,
+  tellOrchestrator,
+  toCards,
+  until,
+  viewing,
+  writeReply,
+  writes,
+  writesFor,
 } from "./rig";
 
 /** The fixture's PRs a review session reads. */
@@ -135,7 +156,7 @@ test("Change it: the reply reaches the review session, its redraft comes back on
   const REPLY = "Make it a comment: ask why the size option was renamed.";
   const { frame, errors, key } = await onCard(page, 13);
   const sid = reviewItem(13)!.session!;
-  await replyBox(frame).fill(REPLY);
+  await writeReply(frame, REPLY);
   expect(await clickAndTimePending(page, "Change it")).toBeLessThan(PENDING_MS);
   // the desk wrote the answer into the session's own folder for it
   const answers = `${artifacts(sid)}/answers`;
@@ -175,7 +196,7 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
   const key = K(14);
   try {
     const at = await onCard(page, 14);
-    await replyBox(at.frame).fill(REPLY);
+    await writeReply(at.frame, REPLY);
     expect(await clickAndTimePending(page, "Approve")).toBeLessThan(PENDING_MS);
     await until(key, (it) => it.state === "answered", "answered, not read", 15_000, "review");
     // the page moves on to the next card at its next poll: wait for that, then back to this one
@@ -295,7 +316,7 @@ test("fork CI: the held runs on one card, picked as many as wanted; only the pic
   await expect(main(frame).getByRole("checkbox", { name: /#32 run 7002/ })).toBeVisible();
   await run31.check();
   await shot(page, "review-5-fork-ci");
-  expect(await clickAndTimePending(page, "Submit answers", { double: true })).toBeLessThan(PENDING_MS);
+  expect(await clickAndTimePending(page, "Send the answer", { double: true })).toBeLessThan(PENDING_MS);
   await done(key, "the picked run approved");
   expect(writes().filter((w) => w.path.includes("/actions/runs/")).map((w) => w.path)).toEqual(["repos/acme/widgets/actions/runs/7001/approve"]);
   expect(readAnswers(key)[0].answers[0].picks).toEqual(["#31 run 7001"]);

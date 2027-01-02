@@ -119,6 +119,7 @@ class App:
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
         self.at, self.rests, self.lit = None, False, None  # the mouse's cell while it counts; whether it stays there with no button down; what is drawn as under it
         self.grip, self.picked, self.pulled = None, None, 0.0  # (what holds the text the button went down on, its first column and row, that cell); what holds selected text; when it last scrolled by itself
+        self.onto = -AGAIN  # when a pick moved the selection on
         self.clicks, self.size = (-AGAIN, (0, 0), 0), None  # the last click on plain text: when, where, the how many-th
         self.drafts, self.box = {}, None  # (desk, key) -> what is not sent yet; the open field or confirm
         self.quiet = []  # for the loop to send too, and nobody waits for it: which card is open, which groups
@@ -762,7 +763,8 @@ class App:
             view = self.cards.get(self.open) if self.reading else self.list
             self.go({"page": view["page"]} if view and view.get("page") else {})
         elif key == "enter":
-            self.go(pane.target() or {})
+            if self.clock() - self.onto >= AGAIN:  # the second press of a double one answers nothing
+                self.go(pane.target() or {})
         elif key == "ask":
             self.ask()
 
@@ -921,6 +923,8 @@ class App:
             act = "reply"
         if act == "pick":
             draft.pick(do)
+            if not do.get("multi") and draft.picks[do["q"]]:
+                self.onward(do, draft)
         elif act == "tick":
             if draft.ticks is not None:  # None: the cards are still being read
                 draft.ticks[do["id"]] = not draft.ticks.get(do["id"])
@@ -942,6 +946,16 @@ class App:
                     "field": lambda: draft.fields.get(do["name"], ""), "find": lambda: draft.find.get(do["name"], ""),
                     "edit": lambda: draft.edits.get(do["i"]) or self.drafted(do)}[act]()
             self.box = Editor(do if act in ("ask", "field", "find") else {**do, "card": draft.card}, text)
+
+    def onward(self, do, draft):
+        """After a pick the selection goes to the next question without an answer, or to the row that sends them."""
+        left = [q["id"] for q in ((self.cards.get((do["desk"], do["key"])) or {}).get("form") or {}).get("questions") or []
+                if not draft.picks.get(q["id"]) and q["id"] not in draft.on]
+        to = next((i for i, x in enumerate(self.right.lines) if (got := x.get("do") or {}).get("key") == do["key"]
+                   and (got.get("act") == "pick" and got["q"] == left[0] if left else got.get("act") == "send")), None)
+        if to is not None:
+            self.right.cur, self.onto = to, self.clock()
+            self.right.reveal()
 
     def leave(self):
         """Back to the list; the card beside it shows from its top."""

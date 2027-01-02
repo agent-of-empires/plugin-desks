@@ -1,5 +1,5 @@
 """The active card's session panes (desk_core/panes.py): the diff of the item branch, the session's terminal lines,
-the agent status and the item's links, and the desks.panes page request."""
+the agent status, and the desks.panes page request."""
 import subprocess
 import tempfile
 import threading
@@ -92,7 +92,6 @@ class Deadline(PaneCase):
             out = panes.snapshot(self.w, it)["panes"]
         self.assertIn("diff", out)
         self.assertIn("terminal", out)
-        self.assertIn("links", out)
         self.assertTrue(seen and 0 < seen[0] <= 0.6, seen)
 
     def test_what_was_collected_is_returned_when_the_deadline_runs_out(self):
@@ -112,7 +111,6 @@ class Deadline(PaneCase):
         self.assertIn("diff", out)
         self.assertNotIn("terminal", out)
         self.assertIn("agent", out)
-        self.assertIn("links", out)
         self.assertEqual(called, [])
 
 
@@ -152,21 +150,6 @@ class AgentAndLinks(PaneCase):
         out = panes.snapshot(self.w, it)["panes"]["agent"]
         (s,) = out["sessions"]
         self.assertEqual((s["id"], s["role"], s["status"], s["current"]), ("S1", "work", "Running", True))
-
-    def test_the_links_pane_has_the_issue_pr_and_origin_links(self):
-        it = self.item(issue=7)
-        it.update({"url": f"https://github.com/{REPO}/issues/7", "pr": 9,
-                   "origin": "Linear", "originUrl": "https://linear.app/acme/issue/ENG-1", "watch": {"todo": "Checks pass."}})
-        out = panes.snapshot(self.w, it)["panes"]["links"]
-        self.assertEqual(out["todo"], "Checks pass.")
-        self.assertEqual([x["url"] for x in out["items"]],
-                         [f"https://github.com/{REPO}/issues/7", f"https://github.com/{REPO}/pull/9", "https://linear.app/acme/issue/ENG-1"])
-        self.assertEqual(out["items"][2]["label"], "Linear")
-
-    def test_no_links_means_no_links_pane(self):
-        it = self.item()
-        it.pop("url", None)
-        self.assertNotIn("links", panes.snapshot(self.w, it)["panes"])
 
 
 class TerminalView(PaneCase):
@@ -320,9 +303,9 @@ class Details(unittest.TestCase):
         plain = state.build(data, focus_key="w1", limit=10_000_000)
         self.assertNotIn("panes", plain["focus"])
         limit = state.size(plain) + 1
-        loose = state.build(data, focus_key="w1", limit=10_000_000, panes=["links"])
+        loose = state.build(data, focus_key="w1", limit=10_000_000, panes=["agent"])
         self.assertEqual(len(loose["focus"]["card"]["replies"][0]["body"]), 1000)
-        tight = state.build(data, focus_key="w1", limit=limit, panes=["links"])
+        tight = state.build(data, focus_key="w1", limit=limit, panes=["agent"])
         self.assertNotIn("panes", tight["focus"])
         self.assertEqual(len(tight["focus"]["card"]["replies"][0]["body"]), 1000)
         self.assertNotIn("cut", tight["focus"]["card"])
@@ -344,7 +327,7 @@ class Request(unittest.TestCase):
             got = host.provider_call("provider.desks.panes", {"desk": "build", "key": "w1"})
             self.assertTrue(got["ok"])
             self.assertEqual(got["key"], "w1")
-            self.assertIn("links", got["panes"])
+            self.assertIn("agent", got["panes"])
             self.assertFalse(host.provider_call("provider.desks.panes", {"desk": "build", "key": "gone"})["ok"])
             self.assertFalse(host.provider_call("provider.desks.panes", {"desk": "nope", "key": "w1"})["ok"])
 
@@ -356,7 +339,7 @@ class Payload(PaneCase):
         it["url"] = f"https://github.com/{REPO}/issues/7"
         self.w.store.data["focus"] = it["key"]
         p = self.w.payload(60_000)
-        self.assertEqual(p["focus"]["panes"], ["diff", "terminal", "agent", "links"])
+        self.assertEqual(p["focus"]["panes"], ["diff", "terminal", "agent"])
 
 
 if __name__ == "__main__":

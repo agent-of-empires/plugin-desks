@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { kindsData } from "../harness/cardKinds";
 import { FULL } from "../harness/fixtures";
-import { actions, loaded, open, pageFrame, tap } from "./harness";
+import { actions, loaded, open, openReply, pageFrame, pick, tap, toReply, writeReply } from "./harness";
 import { iphone, keysOf } from "./iphone";
 
 const shot = (page: Page, name: string) => process.env.OUT && page.screenshot({ path: `${process.env.OUT}/${name}.png` });
@@ -24,16 +24,16 @@ test("desktop: the buttons are in one place for every card and stay while it scr
   const main = await loaded(frame);
   const first = main.locator("[data-actions] button").first();
   const places = [];
-  for (const [key, label] of [["short", "Merge"], ["long", "Approve plan"], ["three", "Submit answers"]]) {
+  for (const [key, label] of [["short", "Merge"], ["long", "Approve plan"]]) {
     await frame.locator(`nav [data-key="${key}"]`).click();
     await expect(first).toHaveText(label);
     const { x, y } = (await first.boundingBox())!;
     places.push([x, y]);
   }
   expect(places[1]).toEqual(places[0]);
-  expect(places[2]).toEqual(places[0]);
-  await main.locator('[data-option="Other"]').last().scrollIntoViewIfNeeded();
+  await main.locator("[data-body]").evaluate((e) => e.scrollIntoView({ block: "end" }));
   expect((await first.boundingBox())!.y).toBe(places[0][1]);
+  await openReply(main);
   const [note, ways] = [(await main.locator("[data-reply]").boundingBox())!, (await frame.getByRole("button", { name: "Ask about this card" }).boundingBox())!];
   expect(note.y + note.height).toBeLessThanOrEqual(places[0][1]);
   expect(ways.y - places[0][1]).toBeLessThan(80);
@@ -52,25 +52,19 @@ test("desktop: a double click answers one card once, and neither its Undo nor th
   expect(await actions(page, "undo")).toEqual([]);
 });
 
-test("phone: three questions; the count goes to each that is open, Submit stays in its place and sends once", async ({ page }) => {
+test("phone: a pick goes on to the next question, and after the last one Send sends once", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "three", data: kindsData(), extra: { hold: 60_000 } });
   const main = await loaded(frame);
-  const submit = main.getByRole("button", { name: "Submit" });
+  await expect(main.locator('[data-option="Push now"]')).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(500);
+  await tap(page, main.locator('[data-option="Push now"]'));
+  await expect(main.locator('[data-question="q2"]')).toBeVisible();
+  await page.waitForTimeout(450);
+  await shot(page, "phone-question");
+  await pick(main, "q2", "The session");
+  await pick(main, "q3", "lint");
+  const submit = main.getByRole("button", { name: "Send 3 answers" });
   await expect(submit).toBeInViewport({ ratio: 1 });
-  await expect(submit).toBeDisabled();
-  await page.waitForTimeout(500);
-  const at = await submit.boundingBox();
-  for (const [n, pick] of ["Push now", "The session", "lint"].entries()) {
-    await tap(page, main.getByRole("button", { name: `${n} of 3 answered` }));
-    await expect(main.locator(`[data-option="${pick}"]`)).toBeInViewport({ ratio: 1 });
-    await page.waitForTimeout(600);
-    if (n === 1) await shot(page, "phone-question");
-    await tap(page, main.locator(`[data-option="${pick}"]`));
-    expect((await submit.boundingBox())!.x).toBe(at!.x);
-  }
-  await expect(main.getByText("3 of 3 answered")).toBeVisible();
-  await expect(submit).toBeEnabled();
-  await page.waitForTimeout(500);
   await shot(page, "phone-answered");
   await tap(page, submit);
   await expect(frame.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
@@ -108,7 +102,7 @@ test("phone, keyboard open: the reply is written in the sheet over the keys, and
   const { frame } = await open(page, { ...PHONE, link: "long", data: kindsData() });
   const main = await loaded(frame);
   await page.waitForTimeout(500);
-  await tap(page, main.getByRole("textbox", { name: /^Reply on/ }));
+  await tap(page, toReply(main));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   const box = (await sheet.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height - keysOf(PHONE));
@@ -121,34 +115,27 @@ test("phone, keyboard open: the reply is written in the sheet over the keys, and
   await shot(page, "reply-written");
 });
 
-test("desktop: typing a reply leaves the card where it was scrolled to, and the count brings a question clear of the bar", async ({ page }) => {
+test("desktop: typing a reply leaves the card where it was scrolled to, and a question leaves it some room", async ({ page }) => {
   const { frame } = await open(page, { width: 360, height: 700, touch: false, link: "three", data: kindsData() });
   const main = await loaded(frame);
   const pane = main.locator(".scroll-box");
-  await main.locator('[data-option="Push now"] input').check();
-  await main.getByRole("button", { name: "1 of 3 answered" }).click();
-  const legend = main.locator('[data-question="q2"] legend');
-  await expect(main.locator('[data-question="q2"] input').first()).toBeFocused();
-  const over = async () => (await main.locator("[data-answer-bar]").boundingBox())!.y - (await legend.evaluate((e) => e.getBoundingClientRect().bottom));
-  await expect.poll(over).toBeGreaterThanOrEqual(0);
-  await expect(legend).toBeInViewport({ ratio: 1 });
-  // the bar leaves the card more than half of a low window
+  await pick(main, "q1", "Push now");
+  await expect(main.locator('[data-question="q2"] legend')).toBeInViewport({ ratio: 1 });
+  // the bar leaves the card a third of a low window
   const [bar, room] = await pane.evaluate((e) => [e.querySelector<HTMLElement>("[data-answer-bar]")!.offsetHeight, e.clientHeight]);
-  expect(bar).toBeLessThan(room / 2);
+  expect(bar).toBeLessThan((room * 2) / 3);
   // in a font with wide letters the hint is longer than the box
   await pageFrame(page).addStyleTag({ content: "textarea { letter-spacing: 1px }" });
-  const top = await pane.evaluate((e) => (e.scrollTop = 150));
-  await main.getByRole("textbox", { name: /^Reply on/ }).pressSequentially("Yes.");
+  const reply = await openReply(main);
+  const top = await pane.evaluate((e) => ((e.scrollTop = 150), e.scrollTop));
+  await reply.pressSequentially("Yes.");
   expect(await pane.evaluate((e) => e.scrollTop)).toBe(top);
 });
 
 test("sideways: every button is whole on the screen, also with a reply written", async ({ page }) => {
   const { frame } = await open(page, { width: 844, height: 390, touch: true, link: "long", data: kindsData() });
   const main = await loaded(frame);
-  await main.getByRole("textbox", { name: /^Reply on/ }).evaluate((e: HTMLTextAreaElement) => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(e, "Step 5 first.");
-    e.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await writeReply(main, "Step 5 first.");
   await expect(main.locator("[data-actions] button")).toHaveCount(4);
   for (const b of await main.locator("[data-actions] button").all()) await expect(b).toBeInViewport({ ratio: 1 });
 });
@@ -171,12 +158,11 @@ for (const [name, size] of [["a sideways phone", { width: 844, height: 390, touc
   test(`${name}: once sent, Undo is in sight, wherever the card was scrolled to`, async ({ page }) => {
     const { frame } = await open(page, { ...size, link: "three", data: kindsData(), extra: { hold: 60_000 } });
     const main = await loaded(frame);
-    for (const o of ["Push now", "The session", "lint"]) await main.locator(`[data-option="${o}"] input`).check();
-    await main.getByRole("textbox", { name: /^Reply on/ }).evaluate((e: HTMLTextAreaElement) => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(e, "After the demo, and tell grace once it is up.");
-      e.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await main.locator('[data-option="lint"]').scrollIntoViewIfNeeded();
-    await main.getByRole("button", { name: "Submit" }).click();
+    await pick(main, "q1", "Push now");
+    await pick(main, "q2", "The session");
+    await pick(main, "q3", "lint");
+    await writeReply(main, "After the demo, and tell grace once it is up.");
+    await main.locator("[data-body]").evaluate((e) => e.scrollIntoView({ block: "end" }));
+    await main.getByRole("button", { name: "Send 3 answers" }).click();
     await expect(frame.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   });

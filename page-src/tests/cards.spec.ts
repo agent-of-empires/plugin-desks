@@ -1,10 +1,10 @@
-// The one card kind, on a desktop and a phone, dark and light: a form, the
-// buttons the orchestrator named, or a reply alone, with a reply box always; what was sent and
+// The one card kind, on a desktop and a phone, dark and light: questions one at a time, the
+// buttons the orchestrator named, or a reply alone; what was sent and
 // Undo; the item's updates; no desk-wide conversation; the
 // closed cards of a done item. Each checks what the page sent, word for word.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { actions, card, loaded, open, pageFrame } from "./harness";
+import { actions, card, loaded, open, pageFrame, pick, writeReply, withPictures } from "./harness";
 
 const SIZES = [
   { name: "desktop", width: 1440, height: 844 },
@@ -33,20 +33,21 @@ for (const size of SIZES)
     const phone = size.name === "phone";
     const o = { theme, width: size.width, height: size.height };
 
-    test(`${size.name} ${theme}: a form, a reply box and Submit; Submit sends answer; then what was sent, and Undo`, async ({ page }) => {
+    test(`${size.name} ${theme}: one question at a time, all answers at the end; Send sends them; then what was sent, and Undo`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...o, link: "w1" });
       const main = await loaded(frame);
       const ask = main.getByRole("region", { name: "Your answer" });
       await expect(ask.locator("[data-question=q1] [data-option]")).toHaveText([/^Push now/, /^Not yet/, /^Other/]);
-      await expect(ask.getByRole("textbox", { name: /Reply on/ })).toHaveAttribute("placeholder", "Add a note (optional)");
-      const submit = main.locator("[data-actions]").getByRole("button", { name: "Submit" });
-      await expect(submit).toBeDisabled();
-      await ask.locator('[data-question=q1] [data-option="Push now"]').click();
-      await ask.locator('[data-question=q2] [data-option="You"]').click();
-      await ask.locator("[data-question=q3] [data-option=unit]").click();
-      await ask.getByRole("textbox", { name: /Reply on/ }).fill("After the demo.");
+      await expect(ask.locator("[data-question]")).toHaveCount(1);
       await fits(page, frame, phone);
-      await submit.click();
+      await pick(main, "q1", "Push now");
+      await pick(main, "q2", "You");
+      await pick(main, "q3", "unit");
+      await expect(ask.locator("[data-change]")).toHaveText([/Push now/, /You/, /unit/]);
+      await writeReply(main, "After the demo.");
+      await expect(ask.getByRole("textbox", { name: /Reply on/ })).toHaveAttribute("placeholder", "Add a note (optional)");
+      await fits(page, frame, phone);
+      await main.getByRole("button", { name: "Send 3 answers" }).click();
       await expect
         .poll(() => actions(page, "answer"))
         .toEqual([{ key: "w1", card: 2, answers: { q1: { picks: ["Push now"] }, q2: { picks: ["You"] }, q3: { picks: ["unit"] } }, text: "After the demo." }]);
@@ -60,7 +61,7 @@ for (const size of SIZES)
       await expect(sent.locator("[data-sent-text]")).toHaveText("Your words: After the demo.");
       await sent.getByRole("button", { name: "Undo" }).click();
       await expect.poll(() => actions(page, "undo")).toEqual([{ key: "w1" }]);
-      await expect(card(frame).getByRole("button", { name: "Submit" })).toBeVisible();
+      await expect(card(frame).getByRole("button", { name: "Send 3 answers" })).toBeVisible();
       expect(errors).toEqual([]);
     });
 
@@ -72,7 +73,7 @@ for (const size of SIZES)
       await expect(row.getByRole("button").first()).toHaveAttribute("data-primary", "true");
       const [fill, plain] = await row.getByRole("button").evaluateAll((l) => l.slice(0, 2).map((b) => getComputedStyle(b).backgroundColor));
       expect(fill).not.toBe(plain);
-      await main.getByRole("textbox", { name: /Reply on/ }).fill("Split step 2 in two.");
+      await writeReply(main, "Split step 2 in two.");
       await fits(page, frame, phone);
       await row.getByRole("button", { name: "Send back" }).click();
       await expect.poll(() => actions(page, "answer")).toEqual([{ key: "w2", card: 1, button: "Send back", text: "Split step 2 in two." }]);
@@ -100,8 +101,8 @@ for (const size of SIZES)
       await expect(ups.locator("[data-feed]")).toHaveText([/^You.*Check the sidebar too/, /^Orchestrator.*Told the session/]);
       await ups.scrollIntoViewIfNeeded();
       await fits(page, frame, phone);
-      // the card's reply is the only box
-      await expect(main.locator("textarea")).toHaveCount(1);
+      // nothing to write in but the reply, which has its button
+      await expect(main.locator("textarea")).toHaveCount(0);
       expect(errors).toEqual([]);
     });
 
@@ -141,31 +142,29 @@ for (const [name, size] of [["a low window", { width: 640, height: 650, touch: f
     const { frame } = await open(page, { ...size, link: "w1", data: { payload: payloadFor("desk"), full } });
     const main = await loaded(frame);
     await main.getByRole("button", { name: "Context" }).click();
-    await expect(main.locator("[data-actions]").getByRole("button", { name: "Submit" })).toBeInViewport({ ratio: 1 });
-    const at = (await main.getByRole("region", { name: "Context" }).boundingBox())!;
-    await page.mouse.move(at.x + 40, at.y + 40);
+    await expect(main.locator('[data-option="Push now"]')).toBeInViewport({ ratio: 1 });
+    const at = (await main.getByRole("heading", { level: 3 }).boundingBox())!;
+    await page.mouse.move(at.x + 40, at.y + 20);
     await page.mouse.wheel(0, 120);
     await expect.poll(() => main.locator(".scroll-box").first().evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
   });
 
 // the page's frame in aoe at 1280, 1440 and 1920, with its sidebar open; then beside a session, the list over the card
-for (const [width, beside] of [[996, false], [1156, true], [1636, true], [640, false], [360, false]] as const)
-  test(`${width}px: the answer stays in view over a long card, and ${beside ? "what there is to know is beside it" : "all of it is in one column"}`, async ({ page }) => {
-    const { frame, errors } = await open(page, { width, height: 800, touch: false, link: "w1" });
+for (const [width, pictures, beside] of [[996, false, false], [1156, true, true], [1636, true, true], [1636, false, false], [640, true, false], [360, false, false]] as const)
+  test(`${width}px, ${pictures ? "with" : "no"} pictures: the answer stays in view over a long card, and ${beside ? "what there is to know is beside it" : "all of it is in one column"}`, async ({ page }) => {
+    const { frame, errors } = await open(page, { width, height: 800, touch: false, link: "w1", ...(pictures ? withPictures() : {}) });
     const main = await loaded(frame);
-    const row = main.locator("[data-actions]");
-    const submit = row.getByRole("button", { name: "Submit" });
-    await expect(submit).toBeInViewport({ ratio: 1 });
-    await main.locator(".scroll-box").first().evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await expect(submit).toBeInViewport({ ratio: 1 });
-    await expect(main.getByRole("textbox", { name: /Reply on/ })).toBeInViewport({ ratio: 1 });
+    const answer = main.locator('[data-option="Push now"]');
+    await expect(answer).toBeInViewport({ ratio: 1 });
+    await main.locator(".scroll-box:has([data-ask])").evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(answer).toBeInViewport({ ratio: 1 });
     await expect(main.getByRole("complementary", { name: "About the item" })).toHaveCount(beside ? 1 : 0);
     const context = main.getByRole("button", { name: "Context" });
     await expect(context).toHaveCount(beside ? 0 : 1);
     if (!beside) await context.click();
     const [body, ctx] = [(await main.locator("[data-body]").boundingBox())!, (await main.getByRole("region", { name: "Context" }).boundingBox())!];
-    expect(ctx.x > body.x + body.width).toBe(beside);
-    await expect(submit).toBeInViewport({ ratio: 1 });
+    expect(ctx.x + ctx.width < body.x).toBe(beside);
+    await expect(answer).toBeInViewport({ ratio: 1 });
     expect(await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(width);
     expect(errors).toEqual([]);
   });

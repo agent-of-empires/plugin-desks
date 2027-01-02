@@ -196,18 +196,17 @@ on a desktop the one-line fields and a drafted reply's text do not. The micropho
 and the pane keeps it whichever card you pick; close it and the desk has the whole page again. Where the page is narrow beside it, the
 list is one line over the open card: the previous and the next card, and **All cards** for the list. On another desk
 it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
-turn that on first: with it off, the session opens in place of the desk. A card's *Work session* opens the session that did its work and its panes
-(diff, terminal, agent, GitHub, Linear) in the split pane, and says *Work session gone* once that was removed. Where split view is off or the
+turn that on first: with it off, the session opens in place of the desk. *Open the session*, under a card's session panes, opens the session that did its work and its panes
+(diff, terminal, agent, GitHub, Linear) in the split pane; *Work session gone* stands there once that was removed. Where split view is off or the
 window is narrow, it opens in a new browser tab instead, so the desk stays. An older aoe that does not report split view also opens it in a
 new browser tab, even when its *Split view* button is on. If nothing opens, your browser blocked the tab: allow pop-ups for aoe.
-The page cannot tell that it was blocked. On a phone the button is in the bar under the card, and sessions open in place of the desk.
+The page cannot tell that it was blocked. On a phone sessions open in place of the desk.
 
 **Session panes.** The open card's context shows the panes of the item's attached session, as tabs: *Diff* (the
-changes on the item's branch against its base), *Terminal* (the last lines of the session's pane), *Agent* (the item's
-sessions and their status) and *Links* (the GitHub issue and pull request, any origin link such as Linear, and what
-the PR needs). Only the panes the item has show, and the first with content opens; the arrow keys move between the
+changes on the item's branch against its base), *Terminal* (the last lines of the session's pane) and *Agent* (the item's
+sessions and their status). Only the panes the item has show, and the first with content opens; the arrow keys move between the
 tabs. On a narrow page they open with *Context*. The terminal view shows the diff and the last terminal lines as
-sections of the card, and its Sessions rows and links already cover the other two.
+sections of the card, and its Sessions rows cover the other one.
 
 **After an update** of the plugin, an open page loads its new version by itself, within seconds, once it holds nothing you wrote or picked, on
 any desk. An answer you sent counts until the orchestrator read it, so an Undo still has your words. The new version opens where its
@@ -222,7 +221,7 @@ narrower than 720 px, as it is next to a pane, the list sits above the card.
 **Items.** Each job is an **item** (`w12` on the Build desk, `j12` on the Review desk, whose
 items from before keep their `owner/repo#123` keys): a title, optional links (repository, issue, PR, branch, any URL), a stage label the
 orchestrator chooses, and its **context**: what the work is and why, where it came from, and
-what is happening now (with each session's aoe status). Its **feed** holds your answers and
+what is happening now. Its **feed** holds your answers and
 the orchestrator's reports, newest last, the last 30 kept; the card shows them read-only under
 *Updates*. An item ends as done or dropped and goes 14 days later. Until then it keeps what its PR line shows
 and drops the rest of its watch data.
@@ -230,27 +229,32 @@ and drops the rest of its watch data.
 **Cards.** There is one kind of card, written whole by the orchestrator: the item's context, a
 body (Markdown and a short list of HTML tags, sanitized on the page), and either up to four
 questions (pick one or several, each with an Other answer), or up to four buttons it names, or
-neither. A reply box is always there. The desk attaches no meaning to any option: a button means
+neither. You can always reply in your own words. The desk attaches no meaning to any option: a button means
 what the body says it does. A task (something only you can do, such as a sign-in) is a card
 whose buttons are *Done* and *Can't do it*. A card may show up to four images or videos from its
 session's folder, or the orchestrator's when it names no session (the desk keeps a copy until the item goes, so they
 outlive the session), and
-one option or button may be marked as recommended. An image with an `https` address in its text shows too, also in a comment it
+one option or button may be recommended, a button with the reason for it in a line. An image with an `https` address in its text shows too, also in a comment it
 quotes; the server it comes from then sees your IP address. It opens over the whole page as an attached one does, unless it
 is in a link, which it then follows, or an icon or badge: under 48 pixels high or wide.
 
-**A card on the page** has its title first, then one line: the link of its PR, or else of its issue, with a copy button; the stage; and
-how long the card has waited. What led to it, the *Context*, is in the column beside the card, or with no room for one opens from
-that line. The bar under the card has its place among the others, *Ask about this card* and *Work session*.
+**A card on the page** has its pictures and videos first, whole and side by side: swipe, or press the arrows with a mouse; a press
+opens one full size, and plays a video. Then come its title and one line: the link of its PR, or else of its issue, with a copy button;
+the stage; and how long the card has waited. The first paragraph is the question, with the orchestrator's reason for the button it
+recommends under it. On a wide page a card with pictures has them on the left, over the *Context* (what led to the card), the
+updates and the history, with the text and the answer beside them. Without pictures, or with less room, all is in one column, and the
+Context opens from the line under the title. On a phone the bar
+under the card also goes to the card before and after it; on a computer the list does.
 
 **Copying from a card.** A block of code or plain text in a card, a feed line or the instructions has a copy button at its right. It copies the whole
 block without a line break at the end, so that a single pasted command waits for Enter, and without the `$` before commands when the block has nothing else.
 Long lines wrap on the page and are copied as one line. A block with other markup in it, or one that was cut short, has no button. In the terminal view,
 drag over the text.
 
-**Answering on the page.** The reply box and the buttons under it stay in view while the card scrolls, in a bar at its lower
-edge. Questions are numbered, and the bar counts them: *1 of 2 answered*, which goes to the first one without an answer when
-pressed. Only *Submit answers* sends, once every question has an answer, or with a note alone when none of the options fit. A card always shows its whole text: scroll to read on.
+**Answering on the page.** The choices stay at the lower edge while the card scrolls. Several questions come one at a time: a pick
+goes on to the next, a question that takes several has *Next*, and after the last one all your answers show, each to be changed with a
+press. Only *Send* sends them. *Reply*, in the bar under the card, opens a box for your own words, and the microphone beside it takes them
+spoken; they go with a choice, or alone. A card with nothing to choose has the box open. A card always shows its whole text: scroll to read on.
 
 **Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
 two seconds first, as *Sending* in the list. Meanwhile the bar under the card says what you answered, with
@@ -340,7 +344,7 @@ Under each desk are its cards and its jobs, as on **All**. What waits, is queued
 
 **Labels** are at the top of the list. In one, `Enter` ticks a card, or opens it on the line under it.
 
-**Answer a card.** `Enter` marks an option, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
+**Answer a card.** `Enter` marks an option and goes on to the next question without an answer, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
 leaves a draft out. Beside *Send the answer* stands how many questions have one. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
 seconds the orchestrator does not hear of it, and `u` takes it back with no confirm; until the orchestrator has read it,
 the card has *Undo*.

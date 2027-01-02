@@ -1,14 +1,13 @@
 // The active card's session panes, in the card's context area: tabs for the panes the item has (the worker
 // marks them in `panes`), filled by one page request (`desks.panes`, desk_core/panes.py) when the card opens.
 // Plugin-owned panes: the page bridge can open a session in aoe's split pane, but not embed its side panels.
-// Diff and terminal first, then agent status and the item's GitHub/Linear links; only the panes of this item show.
+// Diff and terminal first, then agent status; only the panes of this item show. Its links are on the card itself.
 import clsx from "clsx";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Item, PaneId, SessionPanes } from "../types";
 import type { Desk } from "../useDesk";
-import { ShortLink } from "./ui";
 
-const TITLE: Record<PaneId, string> = { diff: "Diff", terminal: "Terminal", agent: "Agent", links: "Links" };
+const TITLE: Record<PaneId, string> = { diff: "Diff", terminal: "Terminal", agent: "Agent" };
 const REFRESH_MS = 10_000; // session state and terminal lines change without an item update: ask again this often
 const ROLE: Record<string, string> = { work: "Work session", review: "Review session", job: "Session" };
 
@@ -86,22 +85,6 @@ function AgentPane({ a }: { a: NonNullable<SessionPanes["panes"]>["agent"] }) {
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-function LinksPane({ l, repo }: { l: NonNullable<SessionPanes["panes"]>["links"]; repo?: string }) {
-  if (!l) return null;
-  const rows = l.items || [];
-  return (
-    <div data-pane="links" className="grid gap-1.5 text-note">
-      {l.todo && <p className="m-0 text-text-primary">{l.todo}</p>}
-      {rows.map((x) => (
-        <p key={x.url} className="m-0 flex min-w-0 flex-wrap items-center gap-x-2">
-          <span className="text-text-secondary">{x.label}</span>
-          <ShortLink url={x.url} repo={repo} />
-        </p>
-      ))}
     </div>
   );
 }
@@ -197,7 +180,6 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
           {active === "diff" && <DiffPane d={panes.diff} />}
           {active === "terminal" && <TerminalPane t={panes.terminal} />}
           {active === "agent" && <AgentPane a={panes.agent} />}
-          {active === "links" && <LinksPane l={panes.links} repo={c.repo} />}
         </div>
       )}
     </section>

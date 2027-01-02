@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
 import type { Item } from "../src/types";
-import { DESK_META, deskPage, deskTabs, DRAFT, drafts, loaded, open, pageFrame, sentActions, STARTERS, tap, type Opts } from "./harness";
+import { DESK_META, deskPage, deskTabs, DRAFT, drafts, loaded, open, type Opts, pageFrame, pick, sentActions, STARTERS, tap, toReply } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"]), [contenteditable]';
@@ -13,16 +13,17 @@ const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
 const labelled = (key: string): Item => ({ ...FULL[key], card: { ...FULL[key].card!, labels: ["docs"] } as Item["card"] });
 
-/** Picks Other in each question of the card, which opens its field. */
+/** Picks Other in the card's first question, which opens its field. */
 const ownFields = async (frame: FrameLocator) => {
   const main = await loaded(frame);
-  for (const other of await main.locator('[data-option="Other"] label input').all()) await other.check();
+  await main.locator('[data-option="Other"] label input').check();
   return main;
 };
 
 /** Every place in the source with a text field, by its label, and where the page shows it. */
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
-  { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], opts: { link: "w1" }, to: ownFields },
+  { on: "a card's questions", fields: [/: your own answer$/], opts: { link: "w1" }, to: ownFields },
+  { on: "a card that takes a reply alone", fields: [/^Reply on/], opts: { link: "w3" } },
   {
     on: "a new desk's form", fields: ["Name", "What it does for you"],
     opts: { desk: "manage", desks: { starters: STARTERS } },
@@ -170,7 +171,10 @@ for (const reads of ["at focus", "after a frame"] as const)
     test(`typing an answer on an iPhone moves nothing (iOS reads the place ${reads}, aoe's lock ${lock ? "on" : "off"})`, async ({ page }) => {
       await iphone(page, { reads, lock });
       const { frame } = await open(page, { ...PHONE, link: "w1" });
-      const other = (await loaded(frame)).locator('[data-question="q3"]').getByRole("checkbox", { name: "Other" });
+      const main = await loaded(frame);
+      await pick(main, "q1", "Push now");
+      await pick(main, "q2", "You");
+      const other = main.locator('[data-question="q3"]').getByRole("checkbox", { name: "Other" });
       await other.evaluate((e) => e.scrollIntoView({ block: "end" }));
       await tap(page, other);
       const { opened, typing, pans } = await typed(page, "Lint.");
@@ -183,7 +187,10 @@ for (const reads of ["at focus", "after a frame"] as const)
 
 test("a multi question: the sheet has its words, Enter puts the answer in, and Other is ticked beside the picks", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
-  const q = (await loaded(frame)).locator('[data-question="q3"]');
+  const main = await loaded(frame);
+  await pick(main, "q1", "Push now");
+  await pick(main, "q2", "You");
+  const q = main.locator('[data-question="q3"]');
   await tap(page, q.getByRole("checkbox", { name: "lint" }));
   await expect(q.getByLabel("Checks: your own answer")).toHaveCount(0);
   await tap(page, q.getByRole("checkbox", { name: "Other" }));
@@ -198,19 +205,24 @@ test("a multi question: the sheet has its words, Enter puts the answer in, and O
 
 test("a text written for a card that is gone meanwhile stays in the sheet", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
-  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
-  // the box on the page is now another card's
-  await pageFrame(page).evaluate(() => document.querySelector("[data-reply]")!.setAttribute("aria-label", "Reply on another"));
+  await tap(page, toReply(await loaded(frame)));
   await page.keyboard.type("Looks good.");
+  await page.evaluate(() => {
+    const { full, payload } = (window as unknown as { __HARNESS: { full: Record<string, Item>; payload: { focus: Item; ctx: { rev: number } } } }).__HARNESS;
+    full.w1 = { ...full.w1, card: { ...full.w1.card!, n: 3 } };
+    payload.focus = structuredClone(full.w1);
+    payload.ctx.rev += 1;
+  });
+  await expect(frame.locator("[data-left-over]")).toBeAttached();
   await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
   await expect(sheet(frame).getByText(/no longer on the page/)).toBeVisible();
   await expect(sheet(frame).getByRole("textbox")).toHaveValue("Looks good.");
-  await expect(frame.locator("[data-reply]")).toHaveValue("");
+  await expect(frame.locator("[data-reply]")).toHaveCount(0);
 });
 
 test("a frame that gets shorter for the keyboard keeps the sheet whole", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
-  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  await tap(page, toReply(await loaded(frame)));
   await page.setViewportSize({ width: 390, height: 500 });
   await drawn(page);
   const b = (await sheet(frame).boundingBox())!;
@@ -240,7 +252,7 @@ for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] a
     await keyboard(false);
 
     const reply = main.getByRole("textbox", { name: /^Reply on/ });
-    await tap(page, reply);
+    await tap(page, toReply(main));
     await keyboard(true);
     await page.keyboard.type("Looks good.");
     await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
@@ -278,7 +290,7 @@ for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] a
         await size(from, 0);
 
         const reply = main.getByRole("textbox", { name: /^Reply on/ });
-        await tap(page, reply);
+        await tap(page, toReply(main));
         await size(from, keys);
         await page.keyboard.type("Looks ");
         await size(to, keys);
@@ -307,7 +319,7 @@ for (const [where, opts] of [["beside the list", { link: "w1" }], ["on All", { d
 test("All on a wide touch screen: what waits stays beside the card with the keyboard up", async ({ page }) => {
   const { frame, errors } = await open(page, { ...OPENED, touch: true, desk: null });
   const main = await loaded(frame);
-  await tap(page, main.getByRole("textbox", { name: /^Reply on/ }));
+  await tap(page, toReply(main));
   await turn(page, { ...OPENED, height: 330 });
   await expect(main).toBeVisible();
   await expect(frame.getByRole("navigation", { name: "What waits" })).toBeVisible();
@@ -316,14 +328,14 @@ test("All on a wide touch screen: what waits stays beside the card with the keyb
 
 test("a reply typed beside the list as the phone is folded: its card is what shows after Done", async ({ page }) => {
   const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
-  await loaded(frame);
+  const main = await loaded(frame);
   const reply = frame.getByRole("textbox", { name: "Reply on widgets#74" });
   // back on a desk the list is the view, with the card beside it; the desk that is left shows its own box until then
   await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
-  await expect(frame.getByRole("textbox", { name: "Reply on widgets#17" })).toBeVisible();
+  await expect(main.getByRole("heading", { level: 3 })).not.toContainText(FULL.w1.title!);
   await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
-  await expect(reply).toBeVisible();
-  await tap(page, reply);
+  await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w1.title!);
+  await tap(page, toReply(main));
   await turn(page, CLOSED);
   await page.keyboard.type("Looks good.");
   await tap(page, sheet(frame).getByRole("button", { name: "Done" }));

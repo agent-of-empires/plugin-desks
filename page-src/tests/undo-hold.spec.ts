@@ -2,7 +2,7 @@
 // says what was answered, with Undo. u takes it back too.
 import { expect, test, type Page } from "@playwright/test";
 import { deskPayload, FULL, reviewPayload } from "../harness/fixtures";
-import { actions, DESK_META, loaded, open, pageFrame, SHOTS, tap } from "./harness";
+import { actions, DESK_META, loaded, open, pageFrame, SHOTS, tap, writeReply } from "./harness";
 
 const shot = (page: Page, name: string) => process.env.SCREENSHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
 
@@ -17,10 +17,7 @@ for (const size of [
     const reply = main.locator("[data-reply]");
     const approve = main.locator("[data-actions]").getByRole("button", { name: "Approve plan" });
     const given = frame.locator("[data-given]");
-    await reply.evaluate((e: HTMLTextAreaElement) => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(e, "after lunch");
-      e.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await writeReply(main, "after lunch");
 
     const at = (await approve.boundingBox())!;
     // a double click: neither the next card's buttons nor Undo take the second one
@@ -79,10 +76,7 @@ for (const size of [
       if (!one && size.name === "phone") await frame.locator('[data-key="build:w2"]').click();
       const main = await loaded(frame);
       const reply = main.locator("[data-reply]");
-      await reply.evaluate((e: HTMLTextAreaElement) => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(e, "after lunch");
-        e.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+      await writeReply(main, "after lunch");
       const approve = main.locator("[data-actions]").getByRole("button", { name: "Approve plan" });
       const at = (await approve.boundingBox())!;
       await page.waitForTimeout(1000); // a card that opened by itself takes no press at first

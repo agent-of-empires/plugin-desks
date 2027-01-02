@@ -3,7 +3,7 @@
 // desk itself, about no card, beside its status.
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { actions, DESK_META, deskPage, loaded, open, SHOTS, tap, toSession, type Opts } from "./harness";
+import { actions, DESK_META, deskPage, loaded, open, openReply, type Opts, SHOTS, tap, toSession } from "./harness";
 import { keysOf, UPRIGHT } from "./iphone";
 
 const QUESTION = "Did CI run on the fork?";
@@ -54,7 +54,7 @@ test("desktop: a box grows with its text and has no handle; the desk's question 
   const about = main.getByRole("textbox", { name: /^Your question about / });
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await expect(about).toHaveCSS("resize", "none");
-  await expect(main.getByRole("textbox", { name: /^Reply on / })).toHaveCSS("resize", "none");
+  await expect(await openReply(main)).toHaveCSS("resize", "none");
   await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
   const panel = frame.getByRole("dialog", { name: "Ask the Build orchestrator" });
   const box = panel.getByRole("textbox");

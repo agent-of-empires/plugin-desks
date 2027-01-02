@@ -385,6 +385,16 @@ export function watchAttention(w: PrWatch | undefined): boolean {
   return w.moves.some((m) => m.state === "CHANGES_REQUESTED" && !m.you && !m.headMoved && !m.youPosted);
 }
 
+/** A card's first paragraph, which asks, and the rest. Text that starts with anything but words has none. */
+export function leadOf(text: string): [string, string] {
+  const t = text.trim();
+  const end = t.search(/\n\s*\n/);
+  const lead = end < 0 ? t : t.slice(0, end);
+  return /^(?![-+>] |\d+[.)] |\*\s)[\p{L}\p{N}*_"“'(¿¡]/u.test(lead) && lead.length <= LEAD_MAX ? [lead, t.slice(lead.length)] : ["", t];
+}
+/** Longer than this it is no question, and reads better in the size of the text. */
+const LEAD_MAX = 240;
+
 /** A question's answer as typed so far. */
 export const answerOf = (forms: Record<string, Record<string, FormAnswer>>, dk: string, qid: string): FormAnswer =>
   forms[dk]?.[qid] || { picks: [], other: "" };
@@ -555,6 +565,8 @@ export interface DeskState {
   drafts: Record<string, string>;
   /** a card's answers as typed, per draftKey, by question id */
   forms: Record<string, Record<string, FormAnswer>>;
+  /** the question being answered on a card, per draftKey: it shows until the next one is asked for */
+  question: Record<string, string>;
   /** a card's drafted replies as edited, per draftKey, by reply number */
   edits: ReplyDrafts;
   /** folds opened on a card: `<key>:<fold>` */
@@ -662,6 +674,7 @@ export const initialState: DeskState = {
   pauses: {},
   drafts: {},
   forms: {},
+  question: {},
   edits: {},
   open: {},
   cur: "",
@@ -754,6 +767,7 @@ export type Action =
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
   | { type: "toggle"; key: string; open: boolean }
+  | { type: "question"; key: string; id?: string }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "draft"; key: string; text: string; desk?: string }
   /** a desk was added with these: the agent and model chosen for it go, unless others were chosen meanwhile */
@@ -810,7 +824,7 @@ function pick(s: DeskState, key: string): DeskState {
 
 /** What belongs to one desk: kept while another is shown, since every desk may have a w1. */
 const PER_DESK = [
-  "off", "manage", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
+  "off", "manage", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "question", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
   "view", "page", "cache",
 ] as const satisfies readonly (keyof DeskState)[];
 const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k]])) as Partial<DeskState>;
@@ -1397,13 +1411,19 @@ function step(s: DeskState, a: Action): DeskState {
       return same ? { ...s, drafts: without(s.drafts, "new:agent", "new:model") } : s;
     }
     case "form":
-      return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
+      return {
+        ...s,
+        forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } },
+        question: { ...s.question, [a.key]: a.qid },
+      };
     case "reply": {
       const mine = { ...(s.edits[a.key] || {}) };
       if (a.value && (a.value.skip || a.value.body !== undefined)) mine[a.i] = a.value;
       else delete mine[a.i];
       return { ...s, edits: { ...s.edits, [a.key]: mine } };
     }
+    case "question":
+      return { ...s, question: a.id ? { ...s.question, [a.key]: a.id } : without(s.question, a.key) };
     case "toggle":
       return { ...s, open: a.open ? { ...s.open, [a.key]: true } : without(s.open, a.key) };
     case "msg":

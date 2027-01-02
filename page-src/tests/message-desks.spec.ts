@@ -2,7 +2,7 @@
 // a send that failed. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { DESK_META, open, pageFrame, sentActions, SHOTS, tap } from "./harness";
+import { DESK_META, open, openReply, pageFrame, sentActions, SHOTS, tap } from "./harness";
 
 const META = [...DESK_META, { id: "docs", title: "Docs desk", icon: "book-open" }, { id: "releases", title: "Release desk", icon: "rocket" }];
 const DESKS = { meta: META, on: ["build", "review", "docs"], desk: null, desks: { state: { docs: "paused" } } };
@@ -98,7 +98,7 @@ test("a refused send keeps the text and the picks, and says so beside the menu w
   await page.keyboard.press("Escape"); // before the answer came
   await expect(sheet(frame)).toHaveCount(0);
   await frame.getByRole("list", { name: "Needs you" }).getByRole("button").first().click();
-  const reply = frame.getByRole("main", { name: "Card" }).getByRole("textbox", { name: /^Reply on/ });
+  const reply = await openReply(frame.getByRole("main", { name: "Card" }));
   await reply.click();
   await expect(said(frame)).toHaveText("Not sent");
   await expect(reply).toBeFocused(); // no word meant for the card goes into the message

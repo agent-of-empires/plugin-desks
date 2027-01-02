@@ -1,7 +1,7 @@
 // aoe's script in the page: it forwards touches, so that a swipe opens aoe's session drawer, and aoe's own shortcuts.
 import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { deskPage, deskTabs, loaded, open, pageFrame, THEMES } from "./harness";
+import { deskPage, deskTabs, loaded, open, openReply, pageFrame, THEMES } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
@@ -187,7 +187,7 @@ test("aoe gets its shortcuts, and no key the page or a text field takes", async 
   const { frame } = await open(page, { link: "w1" });
   const main = await loaded(frame);
   const keys = async () => (await hints(page, "input.key")).map((h) => h.key);
-  const box = main.getByRole("textbox").last();
+  const box = await openReply(main);
   await box.click();
   await expect.poll(async () => (await hints(page, "input.focus")).at(-1)?.keyboard).toBe(true);
   await page.keyboard.type("nas?D [");

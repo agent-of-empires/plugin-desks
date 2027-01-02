@@ -247,40 +247,9 @@ def session_state(s):
     return "running"
 
 
-def session_rows(it, sessions):
-    """The item's sessions as rows shown with its context: {id, role?, status?, state?, archived?}.
-    Live sessions come first, oldest first; then the archived ones."""
-    rows = []
-    for sid, s in (sessions or {}).items():
-        if not isinstance(s, dict) or s.get("key") != it.get("key"):
-            continue
-        st = session_state(s)
-        row = {"id": sid, **{k: v for k, v in (("role", s.get("role")), ("status", s.get("lastStatus")), ("state", st)) if v},
-               **({"archived": True} if st == "archived" else {})}
-        rows.append((st == "archived", s.get("created") or "", row))
-    rows.sort(key=lambda x: (x[0], x[1]))
-    return [r for _, _, r in rows]
-
-
-def recent(rows, n=3):
-    """At most n session rows for the card: the newest live rows first, then archived ones to fill; live first."""
-    live = [r for r in rows if not r.get("archived")]
-    archived = [r for r in rows if r.get("archived")]
-    if len(live) >= n:
-        return live[-n:]
-    return live + archived[-(n - len(live)):]
-
-
-def context(it, sessions=None):
-    """The item's context for the top of its card: about, origin (and its link), now, and the
-    aoe status of each of its sessions. None for an item that has none of either."""
-    rows = session_rows(it, sessions)
-    ctx = {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)}
-    if not ctx and not rows:
-        return None
-    if rows:
-        ctx["sessions"] = recent(rows)
-    return ctx
+def context(it):
+    """The item's context for its card: about, origin (and its link) and now. None for an item that has none."""
+    return {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)} or None
 
 
 def is_review(card):
@@ -354,13 +323,13 @@ def full(it, sessions=None, desk=None):
     out = summary(it, {}, desk, sessions)
     if links(it)[1]:
         out["prUrl"] = links(it)[1]
-    ctx = context(it, sessions)
+    ctx = context(it)
     if ctx:
         out["context"] = ctx
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "rewritten", "diff") if c.get(k)},
+                       **{k: c[k] for k in ("questions", "buttons", "why", "replies", "outdated", "rewritten", "diff") if c.get(k)},
                        **({"media": len(c["media"])} if c.get("media") else {})}
         if c.get("replies"):
             out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]

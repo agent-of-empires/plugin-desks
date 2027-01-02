@@ -1,7 +1,7 @@
 // The copy button of a text block in a card, in aoe's sandboxed frame over plain http, where only the old way of copying is there.
 import { expect, test } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { loaded, open } from "./harness";
+import { loaded, open, openReply } from "./harness";
 
 const CODE = `aoe add ~/code/widgets -w build/w2-dry-run --base-branch main --title "Dry run" # ${"and more words ".repeat(12)}`.trim();
 const BODY = ["Run this on your computer:", "", "```sh", `$ ${CODE}`, "```", "", "Then send this:", "", "```", "Hi Dana,", "x".repeat(200), "```"].join("\n");
@@ -25,7 +25,8 @@ for (const size of [{ name: "desktop", width: 1440, height: 844 }, { name: "phon
     await expect(one.getByText("Copied").first()).toBeVisible();
     expect(await one.boundingBox(), "nothing moves").toEqual(box);
     await expect(one.getByText("Copied")).toHaveCount(0);
-    const reply = main.getByRole("textbox", { name: /Reply on/ });
+    if (size.name === "phone") await main.locator("[data-write]").click();
+    const reply = size.name === "phone" ? frame.locator("[data-sheet]").getByRole("textbox") : await openReply(main);
     await reply.focus();
     await page.keyboard.press("ControlOrMeta+v");
     await expect(reply).toHaveValue(CODE);

@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
 import { QUIET_LINES } from "../src/quietLines";
-import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS } from "./harness";
+import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS, writeReply } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -291,7 +291,7 @@ test("aoe's split view beside the page: the card goes on in the narrow frame, an
   const { frame, errors } = await open(page, { width: 1300, height: 900, desk: null, extra: { split: { on: true, side: "beside", width: 650 } } });
   await frame.locator('[data-key="build:w2"]').click();
   const main = await loaded(frame);
-  await main.getByRole("textbox").last().fill("half a thought");
+  await writeReply(main, "half a thought");
   await page.evaluate(() => (window as unknown as { __select: (id: string) => void }).__select("orch-2"));
   await expect(frame.getByRole("button", { name: "All cards" })).toBeVisible(); // the desk's list, in a line
   await title(frame, "Build desk");
@@ -356,9 +356,9 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   const bar = frame.locator("[data-card-bar]");
   const box = (await bar.boundingBox())!;
   expect(box.y + box.height).toBeGreaterThan(PHONE.height - 2);
-  await expect(bar).toContainText("2 of 7");
+  await expect(bar).toContainText("2/7");
   await bar.getByRole("button", { name: "Next card" }).click();
-  await expect(bar).toContainText("3 of 7");
+  await expect(bar).toContainText("3/7");
   await title(frame, "Build desk");
   await bar.getByRole("button", { name: "Previous card" }).click();
   await title(frame, "Review desk");

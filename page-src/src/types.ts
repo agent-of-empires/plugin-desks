@@ -71,6 +71,8 @@ export interface Card {
   body?: string;
   questions?: FormQuestion[];
   buttons?: CardButton[];
+  /** why the orchestrator recommends its button, in a line */
+  why?: string;
   /** a review round's drafted replies, each editable or skippable */
   replies?: CardReply[];
   /** a proposed change to the desk instructions, as a diff from the text in use */
@@ -146,8 +148,6 @@ export interface ItemContext {
   originUrl?: string;
   /** what has happened and what the session does now */
   now?: string;
-  /** the item's sessions and their aoe status */
-  sessions?: { id: string; role?: string; status?: string; state?: string; archived?: boolean }[];
 }
 
 /** One reviewer's latest deciding review, as the watch stored it. */
@@ -185,7 +185,7 @@ export interface PrWatch {
 }
 
 /** One pane of the active card's session panes (desk_core/panes.py). */
-export type PaneId = "diff" | "terminal" | "agent" | "links";
+export type PaneId = "diff" | "terminal" | "agent";
 
 export interface SessionPanes {
   ok?: boolean;
@@ -196,7 +196,6 @@ export interface SessionPanes {
     diff?: { branch: string; base: string; text?: string; note?: string };
     terminal?: { session: string; status?: string; text?: string; note?: string };
     agent?: { session?: string; sessions?: { id: string; role?: string; title?: string; status?: string; state?: string; live?: boolean; current?: boolean }[] };
-    links?: { items?: { label: string; url: string }[]; todo?: string };
   };
 }
 

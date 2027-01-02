@@ -163,6 +163,19 @@ class Answer(unittest.TestCase):
         self.assertEqual(self.sent(), {"method": "answer", **TO, "card": 1, "answers": {"q1": {"picks": ["Two"]}, "q2": {"picks": ["Unit", "e2e"], "other": "by hand"}},
                                        "replies": [{"i": 1, "body": "Done, thanks.\nSecond line. More."}], "text": "Small,\nplease."})
 
+    def test_a_pick_goes_on_to_the_next_question_and_a_double_enter_answers_one(self):
+        self.app.right.cur = next(i for i, x in enumerate(self.app.right.lines) if x["text"].endswith("One"))
+        self.type("\r")
+        at = lambda: self.app.right.target()
+        self.assertEqual((self.app.draft(TO).picks, at()["q"], at()["label"]), ({"q1": ["One"]}, "q2", "Unit"))
+        self.type("\r", wait=0.1)  # the second press of a double one
+        self.assertNotIn("q2", self.app.draft(TO).picks)
+        self.type("\r")
+        self.assertEqual((self.app.draft(TO).picks["q2"], at()["label"]), (["Unit"], "Unit"))  # more of these may be picked
+        self.click("Two")
+        self.assertEqual(at()["act"], "send")
+        self.assertEqual((self.app.out, self.app.box), ([], None))
+
     def test_one_pick_or_other_and_either_is_taken_back(self):
         self.click("One")
         self.click("Other")

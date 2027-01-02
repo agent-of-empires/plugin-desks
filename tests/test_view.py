@@ -127,6 +127,12 @@ class View(Shown):
         self.assertEqual(texts(self.view(desk="build", key=self.key)["sections"], "Pictures and video"),
                          ["run.mp4 · The run · 12 seconds · 3 KB", str(film), "a.png · 1 KB", str(copy), "gone.png · its file is gone"])
 
+    def test_a_card_has_its_pictures_first_and_the_reason_under_its_text(self):
+        self.w.store.items[self.key]["card"].update(media=[{"file": "a.png"}], why="All checks pass.")
+        rows = [r["text"] for s in self.view(desk="build", key=self.key)["sections"] for r in s["rows"]]
+        at = [next(i for i, x in enumerate(rows) if t in x) for t in ("a.png", "Start?", "All checks pass.", "Your reply")]
+        self.assertEqual(at, sorted(at))
+
     def test_the_list_has_each_desk_its_cards_and_the_groups(self):
         out = self.view()
         self.assertEqual(out["head"], "1 needs you")

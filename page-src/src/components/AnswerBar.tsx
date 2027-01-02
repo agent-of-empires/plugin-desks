@@ -1,5 +1,5 @@
-// Where a card is answered: a bar at the lower edge, in view while the card scrolls. On a desktop it stands there under a
-// short card too, so that the buttons are in one place for every card; on a phone it is under what it answers.
+// Where a card is answered: a bar at the lower edge, in view while the card scrolls and under a short card too, so that
+// the buttons are in one place for every card, and on a phone by the thumb.
 import clsx from "clsx";
 import { useEffect, useRef, type ReactNode } from "react";
 import { AGAIN_MS } from "../model";
@@ -12,7 +12,7 @@ function again(e: MouseEvent) {
   // a press by key, or by a script, has no place
   if (!e.detail || (!e.clientX && !e.clientY)) return false;
   const was = last;
-  last = { at: performance.now(), x: e.clientX, y: e.clientY, on: (e.target as Element).closest("button") };
+  last = { at: performance.now(), x: e.clientX, y: e.clientY, on: (e.target as Element).closest("button, label") };
   return !!was && last.on !== was.on && last.at - was.at < AGAIN_MS && Math.hypot(last.x - was.x, last.y - was.y) < NEAR;
 }
 
@@ -26,13 +26,15 @@ export function AnswerBar({ children }: { children: ReactNode }) {
     const pane = el?.closest<HTMLElement>(".scroll-box");
     if (!el || !pane || typeof ResizeObserver === "undefined") return;
     // over the text it stands apart from it by a line
-    const line = () => el.toggleAttribute("data-held", end.current!.getBoundingClientRect().top > pane.getBoundingClientRect().bottom + 1);
+    const line = () => el.toggleAttribute("data-held", end.current!.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 1);
     const look = () => {
       // what is scrolled to stays clear of it (index.css), and in a low window it leaves the card some room
       pane.style.setProperty("--bar-under", `${el.offsetHeight}px`);
-      const most = phone ? "" : `${Math.max(112, pane.clientHeight * 0.45)}px`;
-      el.style.maxHeight = most;
-      el.style.setProperty("--bar-most", most);
+      // a question with its options gets more of it than a reply, which then grows into what the question leaves
+      const form = el.querySelector<HTMLElement>("[data-form]");
+      const most = Math.max(112, pane.clientHeight * (form ? 0.65 : 0.45));
+      el.style.maxHeight = phone ? "" : `${most}px`;
+      el.style.setProperty("--bar-most", phone ? "" : `${most - (form ? form.offsetHeight + 12 : 0)}px`);
       line();
     };
     look();
@@ -57,17 +59,17 @@ export function AnswerBar({ children }: { children: ReactNode }) {
         }}
         className={clsx(
           // under the boxes that open from the list, which has a layer of its own (z-10)
-          "sticky bottom-0 z-5 -mx-5 grid gap-2 border-t bg-surface-900 px-5",
+          "sticky bottom-0 z-5 order-last -mx-5 mt-auto grid gap-2 border-t bg-surface-900 px-5",
           phone
-            ? "mt-1 border-transparent py-2 data-held:border-surface-700 max-sm:-mx-4 max-sm:px-4 short:flex short:flex-wrap short:items-start short:gap-y-1"
+            ? "border-transparent py-2 data-held:border-surface-700 max-sm:-mx-4 max-sm:px-4 short:flex short:flex-wrap short:items-start short:gap-y-1"
             : // in a low window it scrolls, under its buttons (scroll-pb: what is scrolled to stays clear of them)
-              "order-last mt-auto scroll-pb-14 overflow-y-auto border-surface-700 pt-2.5",
+              "scroll-pb-14 overflow-y-auto border-surface-700 pt-2.5 has-[[data-actions]:empty]:pb-2.5",
         )}
       >
         {children}
       </div>
-      {/* the end of the answer, wherever the bar is held; on a desktop the card's lower edge */}
-      <div ref={end} aria-hidden className={clsx(!phone && "h-4 flex-none")} />
+      {/* the end of the card's text, with room over the bar */}
+      <div ref={end} aria-hidden className="h-4 flex-none" />
     </>
   );
 }
