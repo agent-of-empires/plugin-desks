@@ -267,6 +267,19 @@ test("phone: a reply that is there is cleared and written anew, and Cancel bring
   await expect(box).toHaveValue("Other words.");
 });
 
+test("phone: Reply and Done without a word leave the card as it was, and the button with it", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "three", data: kindsData() });
+  const main = await loaded(frame);
+  for (const typed of [[], ["x", ""]]) {
+    await tap(page, main.locator("[data-write]"));
+    for (const t of typed) await sheetOf(page).getByRole("textbox").fill(t);
+    await sheetOf(page).getByRole("button", { name: "Done" }).click();
+    await expect(sheetOf(page)).toHaveCount(0);
+    await expect(main.locator("[data-write]")).toBeVisible();
+    await expect(main.locator("[data-reply]")).toHaveCount(0);
+  }
+});
+
 test("phone: Other right after an option keeps its question and takes its words", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "three", data: kindsData() });
   const main = await loaded(frame);

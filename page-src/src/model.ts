@@ -698,6 +698,9 @@ export const CACHE_MAX = 8;
 
 const summaryOf = (p: Payload | null, key: string) => arr(p?.items).find((c) => c.key === key);
 
+/** The desk's rows of the item's sessions, which the page has whatever it has of the item. */
+export const sessionsOf = (s: DeskState, key: string) => arr(s.payload?.sessions).filter((x) => x.key === key);
+
 /** The full item for key: the focused one, one the worker sent along, or one from an earlier
  *  push while it has not changed since (its updatedAt, state and lastFeed match the summary). */
 export function fullOf(s: DeskState, key: string): Item | null {

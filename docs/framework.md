@@ -585,7 +585,9 @@ own panes in the open card's context area (`page-src/src/components/Panes.tsx`):
 branch against its base, *Terminal* from the last lines of the session's pane (`aoe session capture`), *Agent* from the
 desk's session records. The item's links and what its PR needs are on the card itself. `desk_core/panes.py`
 builds them with a short cache. The focused item's payload names the panes it has in `panes`; the page asks for them
-with the worker request `desks.panes {desk, key}` only when that list is not empty. The terminal view's card
+with the worker request `desks.panes {desk, key}` only when that list is not empty. While it has none of them (a page that only reads, a
+payload too full for the names, a request that failed) it says what each session does from the payload's `sessions`, at most three; a row's `status` is there for
+one that waits or failed. With only the item's row, that and the button that opens the session stand under the title. The terminal view's card
 (`desk_core/view.py`) shows the first lines of the diff and the last eight terminal lines as sections, with a note that
 the page has a larger excerpt; its Sessions rows already show the agent status.
 

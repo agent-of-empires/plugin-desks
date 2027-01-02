@@ -1509,6 +1509,48 @@ describe("Split view", () => {
     expect(main().queryByText(/^Work session/)).toBeNull();
   });
 
+  const rows: Payload["sessions"] = [
+    { id: "s0", key: "w2", role: "review", state: "archived", archived: true },
+    { id: "s1", key: "w2", role: "work", state: "idle", status: "Waiting" },
+    { id: "s2", key: "w2", role: "review", state: "stopped", status: "Error" },
+  ];
+  const said = ["Work session: waiting", "Review session: in error", "Review session: archived"];
+  it.each([
+    ["the full item", true, {}, said],
+    ["only its summary", true, null, said],
+    ["an item with no names of its panes", true, { panes: undefined }, said],
+    ["an item cut to its summary", true, "cut", said],
+    ["the full item", false, {}, []], // its panes tell
+    ["a failed read of its panes", false, "failed", said],
+    ["a page that lost the worker", false, "lost", said],
+    ["an answer with no pane in it", false, "empty", said],
+    ["an item with no names of its panes", false, { panes: undefined }, said],
+    ["an item cut to its summary", false, "cut", said],
+  ] as const)("the card says what its sessions do and has one button for it: %s, read-only %s", async (_, readOnly, shape, want) => {
+    const was = FULL.w2;
+    for (const end of [{ session: "s1" }, { session: null, sessionGone: { at: "2026-12-10T13:50:00Z", how: "removed" } }]) {
+      const p = deskPayload("w2");
+      p.sessions = rows;
+      const sum = Object.assign(p.items!.find((x) => x.key === "w2")!, end);
+      const full = { ...was, panes: ["agent"], ...end } as Item;
+      p.focus = shape === null ? null : shape === "cut" ? ({ key: "w2", title: sum.title, state: "open", cut: true } as Item) : { ...full, ...(typeof shape === "string" ? {} : shape) };
+      const lost = Promise.reject(new Error("offline"));
+      lost.catch(() => {});
+      PANES.w2 = shape === "lost" ? (lost as never) : shape === "failed" ? { ok: false, error: "Not now." } : shape === "empty" ? { ok: true, panes: {} } : { ok: true, panes: { agent: { sessions: [{ id: "s1", role: "work", status: "Waiting" }] } } };
+      if (!readOnly) FULL.w2 = p.focus!;
+      await openCard("w2", p, { readOnly });
+      const fold = main().queryByRole("button", { name: "Context" });
+      if (fold) await userEvent.click(fold);
+      await waitFor(() => expect([...document.querySelectorAll("[data-session-state]")].map((x) => x.textContent)).toEqual(want));
+      if (shape === "failed") expect(main().getByText("Not now.")).toBeTruthy();
+      expect([main().queryAllByRole("button", { name: "Open the session" }).length, main().queryAllByText("Work session gone").length]).toEqual(end.session ? [1, 0] : [0, 1]);
+      if (shape === "cut") expect([actionButtons().length, main().getAllByText(/^The card was cut to fit the page/).length]).toEqual([0, 1]);
+      cleanup();
+      FULL.w2 = was;
+      delete PANES.w2;
+    }
+  });
+
   it("the button beside the status asks in a box, on the home too", async () => {
     const t = await setup(deskPayload());
     await t.user.click(row("home"));

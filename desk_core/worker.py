@@ -1768,7 +1768,7 @@ class Worker:
         if loose:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}
                                                       for x in loose[:LOOSE_SHOWN]]}
-        extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
+        extra = {"orch": self.orch.public(), "sessions": self.session_lines(page=True), "desk": self.desk.schema()}
         st = self.orch_stall()
         if st:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
@@ -2280,12 +2280,15 @@ class Worker:
         attachments.forget(self, key)
 
     # sessions ------------------------------------------------------------------------------
-    def session_lines(self):
+    def session_lines(self, page=False):
+        """page: also with the aoe status that `state` leaves out, of one that waits or failed."""
         data, o = self.store.data, self.store.data["orch"]
+        was = lambda s: s.get("lastStatus", "Waiting" if s.get("waited") else None)
         out = [{"id": sid, "title": s.get("title"), "key": s.get("key"), "role": s.get("role"), "since": s.get("created"),
                 "state": state.session_state(s), "profile": self.profile_of(sid) or "default", "tool": s.get("tool") or "",
                 "sandbox": bool(s.get("sandbox")), "purge": self.purge_cmd(sid),
                 **({"live": True} if s.get("lastStatus") == WORKS and self.session_is_live(s) else {}),
+                **({"status": was(s)} if page and was(s) in ("Waiting", "Error") else {}),
                 **({"archived": True} if s.get("archived") else {})} for sid, s in data["sessions"].items()]
         if o["session"]:
             out.append({"id": o["session"], "title": o.get("title") or self.desk.orch_title,

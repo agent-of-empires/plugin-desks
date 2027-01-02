@@ -76,6 +76,17 @@ class SessionState(Case):
             self.w.session_status("S1", status)
             self.assertEqual((s["lastStatus"], s["state"]), (status, word))
 
+    def test_the_page_hears_that_a_session_waits_or_failed(self):
+        self.started()
+        said = lambda: next((s["state"], s.get("status")) for s in self.w.session_lines(page=True) if s["id"] == "S1")
+        for status, want in (("Waiting", ("idle", "Waiting")), ("Error", ("stopped", "Error")), ("Idle", ("idle", None)), ("Running", ("running", None))):
+            self.w.session_status("S1", status)
+            self.assertEqual(said(), want)
+        s = self.w.store.data["sessions"]["S1"]
+        s.pop("lastStatus")
+        s.update(state="idle", waited=True)  # it waited when it was attached, and no poll has read it since
+        self.assertEqual(said(), ("idle", "Waiting"))
+
     def test_archived_lifecycle_sets_state_archived(self):
         self.started()
         self.w.session_status("S1", "Stopped")

@@ -100,13 +100,14 @@ class Replies(Case):
         self.assertIn("reload the page", self.answer(button="Ok", replies=[{"i": 1, "body": "z"}]))
 
     def test_a_reason_makes_way_before_a_draft_or_the_text_is_cut(self):
-        it = {"key": "w1", "title": "t", "stage": "review", "state": "open", "updatedAt": "2026-12-10T10:00:00Z",
-              "card": {"n": 1, "body": "Post it?", "buttons": [{"label": "Post", "rec": True}], "replies": [{"i": 1, "pr": 7, "body": "x" * 1000, "kind": "review"}]}}
+        it = {"key": "w1", "title": "t" * 81, "stage": "review", "state": "open", "updatedAt": "2026-12-10T10:00:00Z",
+              "card": {"n": 1, "body": "Q" * 81, "buttons": [{"label": "Post", "rec": True}], "replies": [{"i": 1, "pr": 7, "body": "x" * 1000, "kind": "review"}]}}
         data = {"items": {"w1": it}, "orch": {}}
-        enough = state.size(state.build(data, "w1")) + 5
+        enough = state.size(state.build(data, "w1"))
         it["card"]["why"] = "All checks pass. " * 10
-        f = state.build(data, "w1", limit=enough)["focus"]
-        self.assertEqual((f["card"].get("cut"), len(f["card"]["replies"][0]["body"]), "why" in f["card"]), (None, 1000, False))
+        for spare in range(0, 30, 5):  # a summary that is shortened can grow: its "…" is six bytes
+            p = state.build(data, "w1", limit=enough + spare)
+            self.assertEqual((p["focus"]["card"].get("cut"), len(p["focus"]["card"]["replies"][0]["body"]), "why" in p["focus"]["card"], len(p["items"][0]["title"])), (None, 1000, False, 81))
         self.assertIn("why", state.build(data, "w1")["focus"]["card"])
         self.assertIn("why", it["card"])
 

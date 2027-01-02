@@ -4,7 +4,7 @@
 // Diff and terminal first, then agent status; only the panes of this item show. Its links are on the card itself.
 import clsx from "clsx";
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { arr } from "../model";
+import { sessionsOf } from "../model";
 import type { Item, PaneId, SessionPanes } from "../types";
 import type { Desk } from "../useDesk";
 
@@ -90,6 +90,25 @@ function AgentPane({ a }: { a: NonNullable<SessionPanes["panes"]>["agent"] }) {
   );
 }
 
+const STATUS = { Waiting: "waiting", Error: "in error" };
+
+/** What the item's sessions do, as the desk's rows have it, which the page always has. */
+function SessionRows({ d, k }: { d: Desk; k: string }) {
+  const mine = sessionsOf(d.s, k).sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
+  if (!mine.length) return null;
+  return (
+    <ul className="m-0 grid list-none gap-1 p-0 text-note text-text-secondary">
+      {mine.slice(0, 3).map((x) => (
+        <li key={x.id} data-session-state>
+          {ROLE[x.role || ""] || "Session"}: {x.archived ? "archived" : x.status ? STATUS[x.status] : x.state}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The item's session panes, or the rows while there is nothing of them: on a page that only reads, before the answer, or
+ *  when it did not come. */
 export function Panes({ d, c, className }: { d: Desk; c: Item; className?: string }) {
   const avail = c.panes || [];
   const count = avail.length;
@@ -98,13 +117,12 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
   const [pick, setPick] = useState<PaneId | null>(null);
   const fetch = d.panes;
   const desk = d.s.desk;
-  const ro = d.ro;
-  const connected = d.s.connected;
+  const can = d.s.connected && !d.ro;
   const key = c.key;
   // a new card, a new session or a new update asks again
   const sig = `${key}|${c.session || ""}|${c.card?.n ?? ""}|${c.updatedAt || ""}`;
   useEffect(() => {
-    if (!count || ro || !connected) return;
+    if (!count || !can) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
@@ -129,30 +147,26 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
       live = false;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [fetch, desk, key, sig, ro, connected, count, c.session, c.card?.n, c.updatedAt]);
-  if (!avail.length) return null;
-  // a page that only reads can ask for none of them: it says what each session does, as the desk's rows have it
-  if (ro) {
-    const mine = arr(d.s.payload?.sessions).filter((x) => x.key === key).sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
-    return (
-      <ul className={clsx("m-0 grid list-none gap-1 p-0 text-note text-text-secondary", className)}>
-        {mine.slice(0, 3).map((x) => (
-          <li key={x.id} data-session-state>
-            {ROLE[x.role || ""] || "Session"}: {x.state}
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  }, [fetch, desk, key, sig, can, count, c.session, c.card?.n, c.updatedAt]);
   const mine = res?.sig === sig ? res : null;
   const data = mine?.data || null;
   const failed = mine?.failed || "";
   const panes = data?.panes || {};
   const shown = avail.filter((id) => panes[id]);
+  if (!shown.length)
+    return (
+      <div className={clsx("empty:hidden", className)}>
+        <SessionRows d={d} k={key} />
+        {failed && (
+          <p role="alert" className="m-0 pt-1.5 text-xs text-status-error-text">
+            {failed}
+          </p>
+        )}
+        {can && count > 0 && !mine && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
+      </div>
+    );
   const active = pick && shown.includes(pick) ? pick : shown[0];
-  const tabs = shown.length > 0;
   const step = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!tabs || !active) return;
     const at = shown.indexOf(active);
     const to = e.key === "ArrowRight" ? (at + 1) % shown.length : e.key === "ArrowLeft" ? (at - 1 + shown.length) % shown.length : e.key === "Home" ? 0 : e.key === "End" ? shown.length - 1 : -1;
     if (to < 0) return;
@@ -183,12 +197,6 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
           </button>
         ))}
       </div>
-      {failed && (
-        <p role="alert" className="m-0 pt-1.5 text-xs text-status-error-text">
-          {failed}
-        </p>
-      )}
-      {!data && !failed && connected && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
       {active && (
         <div role="tabpanel" id={`pane-${c.key}-${active}`} aria-labelledby={`pane-tab-${c.key}-${active}`} className="min-w-0 pt-2">
           {active === "diff" && <DiffPane d={panes.diff} />}

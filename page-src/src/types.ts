@@ -361,6 +361,8 @@ export interface DeskSession {
   role?: string;
   since?: string;
   state?: string;
+  /** what `state` leaves out */
+  status?: "Waiting" | "Error";
   /** its agent works now */
   live?: boolean;
   repo?: string;

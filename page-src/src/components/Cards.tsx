@@ -53,6 +53,7 @@ import {
   watchAttention,
   wentTo,
   when,
+  sessionsOf,
   SEND_KEYS,
 } from "../model";
 import { AnswerBar } from "./AnswerBar";
@@ -340,7 +341,27 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
 
 /** The issue of an item with a PR, whose link the line under the title has, unless where it came from links it already. */
 const issueOf = ({ context: x, prUrl, url }: Item) => (prUrl && !(x?.origin && x.originUrl === url) ? url : undefined);
-const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || c.session || c.sessionGone || c.due || c.waits || issueOf(c) || c.panes?.length);
+const hasSession = (d: Desk, c: Item) => !!(c.session || c.sessionGone || c.panes?.length || sessionsOf(d.s, c.key).length);
+const hasContext = (d: Desk, c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || c.due || c.waits || issueOf(c)) || hasSession(d, c);
+
+/** The item's session: what it does, and the one button that opens it, or that it is gone. In the Context, or under the
+ *  title while the page has only the item's row. */
+function SessionPart({ d, c, className }: { d: Desk; c: Item; className?: string }) {
+  const phone = usePhone();
+  if (!hasSession(d, c)) return null;
+  return (
+    <div data-ctx="session" className={clsx("mt-3 grid gap-2.5", className)}>
+      <Panes d={d} c={c} />
+      {c.session && !c.sessionGone && (
+        // a phone has no room for tabs: it opens in place of the page
+        <OpenSession d={d} id={c.session} newTab={!phone} className="justify-self-start">
+          Open the session
+        </OpenSession>
+      )}
+      <SessionGone s={c} />
+    </div>
+  );
+}
 
 /** The context where no column beside the card has it: once it is opened, or with nothing else there to read. */
 const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
@@ -348,8 +369,7 @@ const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
 /** The item's context: what the work is, where it came from, what is happening now, and its session: what that does, and
  *  the one button that opens it. */
 function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) {
-  const phone = usePhone();
-  if (!hasContext(c)) return null;
+  if (!hasContext(d, c)) return null;
   const x = c.context || {};
   const { due, waits } = c;
   return (
@@ -389,18 +409,7 @@ function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) 
           </Labeled>
         )}
       </dl>
-      {(c.session || c.sessionGone || !!c.panes?.length) && (
-        <div data-ctx="session" className="mt-3 grid gap-2.5 border-t border-surface-700/70 pt-3">
-          <Panes d={d} c={c} />
-          {c.session && !c.sessionGone && (
-            // a phone has no room for tabs: it opens in place of the page
-            <OpenSession d={d} id={c.session} newTab={!phone} className="justify-self-start">
-              Open the session
-            </OpenSession>
-          )}
-          <SessionGone s={c} />
-        </div>
-      )}
+      <SessionPart d={d} c={c} className="border-t border-surface-700/70 pt-3" />
     </section>
   );
 }
@@ -662,7 +671,7 @@ const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10r
 /** Where a reply to the card is written, and whether its box shows: always when there is nothing else to answer with,
  *  else once it was asked for or has something in it. */
 /** `put` keeps the words on the desk they were written on: the sheet stays open when a link opens another one. And the box
- *  stays once it has had words, also while they are cleared for others. */
+ *  stays once it has had words, also while they are cleared for others; only Done with none closes the one it opened. */
 function useReply(d: Desk, c: Item) {
   const dk = draftKey(c);
   const field = `draft:${dk}`;
@@ -682,7 +691,7 @@ function useReply(d: Desk, c: Item) {
     shows: only || !!d.s.open[key] || !!text || any || speech.busy,
     show: (open: boolean) => d.dispatch({ type: "toggle", key, open, desk: d.s.desk }),
     put: (v: string) => {
-      d.dispatch({ type: "toggle", key, open: true, desk: d.s.desk });
+      if (v) d.dispatch({ type: "toggle", key, open: true, desk: d.s.desk });
       d.dispatch({ type: "draft", key: dk, text: v, desk: d.s.desk });
     },
     hints: [titleOf(c), c.repo || ""].filter(Boolean),
@@ -715,6 +724,7 @@ export function ReplyButtons({ d, c, className }: { d: Desk; c: Item; className?
         // the card may have been replaced while the sheet was open
         put: (v) => {
           if (here.current) put(v);
+          if (here.current && !v.trim()) show(false);
           return here.current;
         },
         then: arr(c.card?.questions).length ? undefined : () => void d.answer(c.key),
@@ -1295,6 +1305,7 @@ function Column({ d, s, split }: { d: Desk; s: Item; split: boolean }) {
       {F && !split && context && <Context d={d} c={F} className={OPENED} />}
       {F && <CardText d={d} k={s.key} text={F.card?.body || ""} why={F.card?.why} />}
       {F?.card?.diff && <Change text={F.card.diff} />}
+      {!F && <SessionPart d={d} c={s} />}
       {!F && <Skeleton />}
       {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
       {asks && <Ask key={draftKey(F!)} d={d} c={F!} msg={msg} />}
@@ -1314,7 +1325,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
   const all = useRef<HTMLElement>(null);
   const room = useRoom(all, 46);
   const column = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
-  const notes = !!F && (hasContext(F) || arr(F.history).length > 0 || (updatesOf(F).length > 0 && !read));
+  const notes = !!F && (hasContext(d, F) || arr(F.history).length > 0 || (updatesOf(F).length > 0 && !read));
   const pics = d.pictures;
   useSyncExternalStore(pics.subscribe, pics.version);
   const items = pics.media(s.key, shown?.n, d.s.payload?.media);
@@ -1365,16 +1376,18 @@ function Beside({ box, what, children }: { box: string; what: string; children: 
 
 /** What of the item is here to show, and whether its card takes an answer. */
 function partsOf(d: Desk, s: Item) {
-  const F = d.full(s.key);
+  const full = d.full(s.key);
+  const bare = !!full && "cut" in full; // cut to its title: its row still names the session
+  const F = bare ? { ...full, session: s.session, sessionGone: s.sessionGone } : full;
   const c = F || s;
   const st = s.state || "open";
-  const cut = !!F?.card?.cut;
+  const cut = bare || !!F?.card?.cut;
   // on its way back it is the form already, so that the answer does not flash up in between
   const back = st === "answered" && d.s.busy[s.key]?.action === "undo";
   const asks = !!F?.card && !cut && (st === "open" || back);
   const sent = st === "answered" && !asks;
   // the context folds away while there is something else to read
-  const folds = !!F && hasContext(F) && (!!F.card || updatesOf(F).length > 0);
+  const folds = !!F && hasContext(d, F) && (!!F.card || updatesOf(F).length > 0);
   return {
     F,
     c,

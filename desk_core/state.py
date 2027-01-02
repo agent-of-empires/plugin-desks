@@ -360,8 +360,8 @@ def shrink(f):
 
 
 def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None, panes=None, avail=None):
-    """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
-    reason on the focused item's card, its feed and records, and last its card's body (the page then sends no answer from it).
+    """The payload for the page. `latest` goes first when there is no room. Trims, in order: the reason on
+    the focused item's card, summary text, ended items, other summaries, its feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media then take what room is left, or can be made without a row or a word of the card going (add_media)."""
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
@@ -375,14 +375,17 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = for_page(full(items[focus_key], data.get("sessions"), desk))
         if panes:
             payload["focus"]["panes"] = list(panes)
+    f = payload["focus"]
+    if f and size(payload) > limit:  # optional, so it goes before any other word is shortened
+        (f.get("card") or {}).pop("why", None)
     if size(payload) <= limit:
         add_media(payload, media, limit)
         add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk, avail)
         if latest and size({**payload, "latest": latest}) <= limit:
             payload["latest"] = latest
         return payload
-    if payload.get("focus"):  # pane names are optional: drop them before trimming rows or card text
-        payload["focus"].pop("panes", None)
+    if f:  # pane names are optional: drop them before trimming rows or card text
+        f.pop("panes", None)
     for d in (payload.get("details") or {}).values():
         d.pop("panes", None)
     payload["items"] = short(payload["items"])
@@ -397,7 +400,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["items"] = keep
     reserve_omitted_done_rev(payload)
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
-    f = payload["focus"]
     if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before dropping rows
         del f["lastAnswer"]
     while size(payload) > limit and len(payload["items"]) > 1:
@@ -411,8 +413,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["omitted"] += 1
         payload["omittedDone"] += row.get("group") == "done"
         reserve_omitted_done_rev(payload)
-    if f and size(payload) > limit:  # optional too: a card cut for it could not be answered
-        (f.get("card") or {}).pop("why", None)
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
