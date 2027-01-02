@@ -15,7 +15,7 @@ from .card import WORDS_MAX, too_long
 from .config import Config, aoe_app_dir, aoe_bin, aoe_profile, orch_chosen, orch_effective, orch_overrides
 from .desk import SHARED, setup_parts
 from .fields import shown
-from .orchestrator import ADDED, GONE, IN_SETUP, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors, other_agent
+from .orchestrator import ADDED, GONE, IN_SETUP, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors, has_view_flags, other_agent
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
@@ -275,7 +275,7 @@ class Designer:
         home = self.host.root / "designer"
         home.mkdir(parents=True, exist_ok=True)
         title, self.titles = f"Desk designer {self.titles}", self.titles + 1
-        argv = add_argv(cfg, orch_effective(self.host.settings, self.runs(x)), str(home), title, GROUP)
+        argv = add_argv(cfg, orch_effective(self.host.settings, self.runs(x)), str(home), title, GROUP, has_view_flags(cfg))
         self.save()  # what was asked for is kept, whatever becomes of the session
         log(f"designer {x['n']}: {' '.join(argv)}")
 

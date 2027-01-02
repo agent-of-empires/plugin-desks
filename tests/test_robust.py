@@ -16,7 +16,7 @@ from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
 from desk_core.worker import Worker
-from tests.helpers import FakeGh, REPO, aoe_add, page_of
+from tests.helpers import FakeGh, REPO, an_aoe, aoe_add, page_of
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -281,13 +281,14 @@ class Settings(unittest.TestCase):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk",
-                                    "--no-sandbox", "--tool", "claude", "--agent", "claude", "--model", "opus", "-l"])
+                                    "--agent", "claude", "--no-sandbox", "--tool", "claude", "--model", "opus",
+                                    "--extra-args", "--permission-mode auto --model opus", "-l"])
         self.assertEqual(self.w.view(), "acp")
         named = self.w.suggest_add("/p", "T", branch="b", opts={"tool": "codex"})
-        self.assertIn("--tool codex --agent codex", named["aoe add"])
+        self.assertIn("--agent codex --tool codex", named["aoe add"])
         self.assertNotIn("NAME", named["note"])
         open_ = self.w.suggest_add("/p", "T", branch="b")  # no agent chosen: aoe refuses the line until one stands there
-        self.assertIn("--tool NAME --agent NAME", open_["aoe add"])
+        self.assertIn("--agent NAME --tool NAME", open_["aoe add"])
         self.assertIn("NAME stands for the agent", open_["note"])
         self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b", opts={"tool": "claude"})["aoe add"])
 
@@ -326,8 +327,25 @@ class Settings(unittest.TestCase):
                 self.assertNotIn("--agent", self.w.suggest_add("/p", "T")["aoe add"])
         from desk_core.orchestrator import add_argv
         self.assertEqual(orch_settings({"orchestrator_acp": False}), {})
-        for s in ({}, {"acp": True}):  # aoe drops both flags
-            self.assertFalse({"--terminal-view", "--structured-view"} & set(add_argv(self.w.cfg, s, "/h", "T", "G")))
+        for s in ({}, {"acp": True}):
+            self.assertFalse({"--terminal-view", "--structured-view"} & set(add_argv(self.w.cfg, s, "/h", "T", "G", False)))
+
+    def test_the_view_flags_go_to_an_aoe_that_has_them_also_when_it_is_updated_meanwhile(self):
+        aoe = Path(self.tmp.name) / "aoe"
+        self.w.cfg["aoe"] = an_aoe(aoe, "--structured-view", "--terminal-view", "--agent <AGENT>")
+        for acp, view in ((False, "--terminal-view"), (True, "--structured-view")):
+            self.values = {"orchestrator_acp": acp}
+            self.w.read_settings()
+            self.assertIn(view, self.w.orch.argv())
+            line = self.w.suggest_add("/p", "T", opts={"tool": "open-code"})
+            self.assertIn(f"{view} --tool open-code", line["aoe add"])  # a second name of opencode, which --agent doesn't know
+            self.assertNotIn("NAME", str(self.w.suggest_add("/p", "T")))  # aoe's own default agent
+            self.assertNotIn("--agent", [*self.w.orch.argv(), *line["aoe add"].split()])
+        before = self.w.orch.runs({"acp": True})
+        an_aoe(aoe, "--agent <AGENT>")
+        self.assertIn("--agent", self.w.orch.argv())
+        self.assertIn("--agent codex --tool codex", self.w.suggest_add("/p", "T", opts={"tool": "codex"})["aoe add"])
+        self.assertEqual(self.w.orch.runs({"acp": True}), before)  # no orchestrator is replaced for it
 
     def test_a_change_event_rereads_and_replaces_the_idle_session(self):
         self.w.read_settings()

@@ -19,7 +19,7 @@ from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import Store
 from desk_core.worker import Worker
-from tests.helpers import FakeGh, REPO, aoe_add
+from tests.helpers import FakeGh, REPO, an_aoe, aoe_add
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
 
@@ -793,12 +793,22 @@ class Mode(Desk):
         self.assertFalse([a for a in self.aoe_calls if "capture" in a])  # it has no pane
         self.o["session"] = "O2"  # made in the terminal by a version before, which leaves "acp" as it is
         self.assertEqual(self.w.orch_view(), "terminal")
-        self.o["settings"] = {"acp": True}  # asked for: so it is, whatever `aoe add` prints
+        self.o["settings"] = {"acp": True}  # and there in the structured view
         self.assertEqual(self.w.orch_view(), "acp")
+
+    def test_one_asked_for_in_the_structured_view_is_in_the_terminal_when_aoe_opened_that(self):
         self.w.settings = {"orchestrator_acp": True}
-        self.w.orch.ran = {"acp": True}
-        self.w.orch.created(0, "  ID:      O3\nIn other words.\n", "")
-        self.assertEqual((self.w.orch_view(), self.o["modeSet"]), ("acp", False))
+        out = "  ID:      O1\n(session started without local attachment)\n"  # aoe 1.32.0 without the ACP adapter warns on stderr
+        for flags, view, seen in ((("--structured-view", "--terminal-view"), "--structured-view", "terminal"), ((), "--agent", "acp")):
+            with self.subTest(view):  # with --agent aoe does it or fails: no wording counts
+                self.w.cfg["aoe"] = an_aoe(Path(self.tmp.name) / "aoe", *flags)
+                self.o["session"] = self.o["lastCreate"] = None
+                self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(0, out, ""))
+                self.w.orch.spawn = self.w.spawn
+                self.w.orch.refresh()
+                self.assertIn(view, self.spawned[-1])
+                self.assertEqual((self.w.orch_view(), self.o["modeSet"]), (seen, seen == "terminal"))
+                self.assertIn("--permission-mode auto", self.spawned[-1])  # for the terminal, if it is that
 
     def test_the_hint_names_the_setting_that_put_it_in_the_structured_view(self):
         for settings, named in (({}, "acp.structured_view_agents in aoe's settings"), ({"orchestrator_acp": True}, "turn off the ACP view")):
@@ -1533,7 +1543,7 @@ class NeverRan(Desk):
 
     def structured(self):
         """O1 in the structured view; its history, to add frames to. None: aoe can't read it."""
-        self.o["settings"] = {"acp": True}
+        self.o.update(settings={"acp": True}, acp={"O1": True})
         self.w.settings = {"orchestrator_acp": True}
         self.history = []
 

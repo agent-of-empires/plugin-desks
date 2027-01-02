@@ -220,7 +220,8 @@ class WorkerContract(Started):
         # a fresh desk: the orchestrator, a terminal session made with the aoe CLI in the desk's
         # folder, is told to set the desk up with the maintainer
         self.said(host, lambda m: "not set up yet" in m and "build.brief" in m)
-        (argv,) = [json.loads(x) for x in self.aoe_log.read_text().splitlines()]
+        asked, argv = [json.loads(x) for x in self.aoe_log.read_text().splitlines()]
+        self.assertEqual(asked, ["add", "--help"])  # which view flags it has
         home = data / "build" / "Build desk"
         self.assertEqual(argv, ["add", str(home), "-t", "Build orchestrator", "-g", "Build desk", "--no-sandbox",
                                 "--tool", "claude", "--extra-args", "--permission-mode auto", "-l"])

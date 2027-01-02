@@ -55,6 +55,13 @@ class FakeGh:
         return 200, self.get(path), None
 
 
+def an_aoe(path, *flags):
+    """A stand-in for the aoe CLI at `path`, whose `add --help` lists `flags`."""
+    path.write_text("#!/bin/sh\n" + "".join(f"echo '      {f}'\n" for f in flags))
+    path.chmod(0o755)
+    return str(path)
+
+
 def aoe_add(argv, answer):
     """(code, out, err) of an `aoe add`, with the line that aoe 1.32.0 ends with for a session in the structured view."""
     code, out, err = answer

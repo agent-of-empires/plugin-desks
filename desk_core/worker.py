@@ -34,7 +34,7 @@ from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
-from .orchestrator import ADDRESS, Orchestrator, clip, folder_name
+from .orchestrator import ADDRESS, Orchestrator, clip, folder_name, has_view_flags, view_argv
 from .rpc import HostError, log
 from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, latest, left_status, message, ordered, own_words, status_line, words_id
 from .store import HISTORY_MAX, Store, write_json, write_text
@@ -678,9 +678,10 @@ class Worker:
         sandbox = self.sandboxed(opts)
         tool = opts.get("tool") or opts.get("agent")
         acp = self.view() == "acp"
-        tool = tool or (NAME if acp else None)
+        flags = has_view_flags(self.cfg)
+        tool = tool or (NAME if acp and not flags else None)
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, *(["--tool", tool] if tool else []), *(["--agent", tool] if acp else []),
+               "-t", title, "-g", self.desk.group, *view_argv(acp, tool, flags), *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
                # never -y; only a named claude gets its mode flag, which another agent refuses

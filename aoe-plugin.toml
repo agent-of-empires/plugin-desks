@@ -346,7 +346,7 @@ advanced = true
 [[settings]]
 key = "orchestrator_acp"
 label = "Orchestrator session: use the ACP view"
-description = "Start the orchestrator and the sessions it suggests in aoe's structured (ACP) view instead of the terminal. Off: aoe's own default view, which is the terminal unless aoe's setting for it says structured. The desk designer follows it too. A view change replaces an orchestrator at its next Idle or Stopped moment, so one that waits on an approval stays until it is answered."
+description = "Start the orchestrator and the sessions it suggests in aoe's structured (ACP) view instead of the terminal. Off: the terminal view, or aoe's own default view where a newer aoe no longer lets Desks choose the terminal. The desk designer follows it too. A view change replaces an orchestrator at its next Idle or Stopped moment, so one that waits on an approval stays until it is answered."
 type = "bool"
 
 [[settings]]
