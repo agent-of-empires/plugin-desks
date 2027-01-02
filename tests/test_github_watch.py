@@ -1007,6 +1007,25 @@ class LoosePrs(Watched):
         nums = sorted(x["num"] for x in self.run_("state")["loosePrs"])
         self.assertEqual(nums, [7, 13], "a repository named by otherPrs is this desk's")
 
+    def test_a_cached_pr_leaves_at_once_when_other_prs_drops_its_repository(self):
+        self.gh.mine = [(REPO, 13), ("acme/other", 7), ("acme/other", 9)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.run_("item.put", key="w1", otherPrs=["acme/other#9"])
+        self.poll()
+        for _ in range(2):
+            look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [7, 13])
+
+        def graphql(query):
+            raise AssertionError("no GitHub read after the last reference is gone")
+
+        self.gh.graphql = graphql
+        self.run_("item.put", key="w1", otherPrs=[])
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "cached A#7 goes at once, with no new GitHub read")
+        self.assertEqual([x["num"] for x in self.w.payload(60_000)["ctx"]["loose"]["rows"]], [13])
+        self.assertEqual([r["open"]["url"] for r in view.loose([self.w])[0]["rows"]], [f"https://github.com/{REPO}/pull/13"])
+
     def test_cached_prs_are_pruned_when_the_lookup_fails(self):
         repo = self.w.store.items["w1"]["repo"]
         stale = {"repo": "acme/old", "num": 5, "title": "PR 5", "told": True}

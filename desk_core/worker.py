@@ -2245,8 +2245,10 @@ class Worker:
         self.push()
 
     def loose_prs(self):
-        """The maintainer's open PRs that no live item names (look.py)."""
-        return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
+        """The maintainer's open PRs that no live item names (look.py). Cached rows leave as soon as the scope does."""
+        repos, loose = look.loose_repos(self), self.store.data["look"].get("loose") or {}
+        return [look.loose_line(x) for x in look.not_named(
+            self, {k: x for k, x in loose.items() if (x.get("repo") or "").lower() in repos})]
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""
