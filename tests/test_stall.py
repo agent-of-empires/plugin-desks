@@ -299,6 +299,34 @@ class AcpStall(Case):
                     told = [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
                     self.assertEqual((s["lastStatus"], told), (held, []) if events is None else (shown, events))
 
+    def test_the_row_read_at_the_start_is_the_first_look(self):
+        for held, first, events in (("Idle", "Idle", []), ("Idle", "Running", ["Running"]), ("Idle", "Waiting", ["Waiting"]),
+                                    ("Running", "Idle", ["Idle"])):  # each runs at the first sync
+            with self.subTest(held=held, first=first):
+                self.setUp()
+                self.aoe["other"] = []
+                self.started(profile="other")
+                self.acp()
+                s = self.w.store.data["sessions"]["S1"]
+                s["lastStatus"], self.aoe_status["S1"] = held, first.lower()
+                s["resumed"] = held == "Running"  # not told before the restart
+                self.w.read_statuses = lambda: self.aoe_status.update(S1="running")  # between the start's listing and the first sync
+                self.w.start()
+                self.assertEqual((s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]), ("Running", events))
+
+    def test_one_that_went_on_is_told_once_also_when_the_worker_restarts_before_aoe_says_its_view(self):
+        self.aoe["other"] = []
+        self.started(profile="other")
+        self.w.store.data["sessions"]["S1"]["lastStatus"] = "Idle"
+        self.aoe_status["S1"] = "running"
+        told = []
+        for probe in (1, 1, 0, 0):  # it fails, and fails again after a restart
+            self.acp(status=probe)
+            self.w.sync_sessions()
+            told.append([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"])
+            self.w = self.rebuilt()
+        self.assertEqual(told, [[], [], ["Running"], []])
+
     def test_a_stored_status_never_replaces_a_structured_sessions_live_one(self):
         self.started()
         self.listed[0]["status"] = "Idle"

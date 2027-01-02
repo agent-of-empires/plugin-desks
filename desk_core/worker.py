@@ -226,7 +226,7 @@ class Worker:
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
         self.read_at = {}  # session id -> when aoe gave the first status since the start (None: another profile's row), an event up to then is older news
-        self.resumed = set()  # sessions that went on while the desk was away, still to be told
+        self.at_start = {}  # session id -> the live status of another profile's row at the start, for the first sync
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
@@ -2025,6 +2025,8 @@ class Worker:
         if status in ("Idle", "Waiting", "Stopped", "Error"):
             self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
         s["lastStatus"], s["statusAt"] = status, iso(now())
+        if status != WORKS:
+            s.pop("resumed", None)  # that work is over: the next turn is an ordinary one
         if self.refresh_session_state(sid):
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
@@ -2504,9 +2506,8 @@ class Worker:
         self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
             if row.get("shown") and sid not in self.read_at:
-                self.first_status(sid, status, row=row)
-            else:
-                self.session_status(sid, status, row)
+                self.first_status(sid, self.at_start.get(sid, status), row=row)
+            self.session_status(sid, status, row)
             self.tell_resumed(sid)
 
     def read_statuses(self):
@@ -2527,21 +2528,21 @@ class Worker:
 
     def first_status(self, sid, status, at=None, row=None):
         """A session's first live status since the start: unlike a later one, it can show that the session went on while the desk was away."""
-        was, self.read_at[sid] = (self.store.data["sessions"].get(sid) or {}).get("lastStatus"), at
-        if status == WORKS and was not in (None, WORKS):
-            self.resumed.add(sid)
+        s, self.read_at[sid] = self.store.data["sessions"].get(sid) or {}, at
+        if status == WORKS and s.get("lastStatus") not in (None, WORKS):
+            s["resumed"] = True  # still to be told, also after another restart
         self.session_status(sid, status, row)
 
     def tell_resumed(self, sid):
         """That a structured session went on while the desk was away, once. While aoe can't say its view, it is asked again at the next listing."""
-        if sid not in self.resumed:
+        if not (self.store.data["sessions"].get(sid) or {}).get("resumed"):
             return
         working = lambda: (s := self.store.data["sessions"].get(sid)) and s.get("lastStatus") == WORKS and self.session_is_live(s) and s
         acp = self.is_acp(sid, self.profile_of(sid)) if working() else False
         if acp is None:
             return
-        self.resumed.discard(sid)
-        if acp and (s := working()):  # is_acp gives up the lock
+        self.store.data["sessions"].get(sid, {}).pop("resumed", None)  # is_acp gives up the lock: what the session is now
+        if acp and (s := working()):
             self.event({"type": "session_status", "session": sid, "status": WORKS, "key": s.get("key")}, wake=False)
 
     def structured_row(self, sid, o):
@@ -2615,6 +2616,7 @@ class Worker:
         if sessions is None:
             return
         self.forget_gone(sessions, then, self.host.listing.turn)
+        self.at_start = {s["id"]: s["status"] for s in sessions if s.get("shown")}
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
         st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None
