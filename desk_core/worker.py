@@ -327,17 +327,16 @@ class Worker:
             item["updatedAt"] = stamp()  # a cached context shows the archived label
         return changed
 
-    def reconcile_sessions(self, stale=()):
+    def reconcile_sessions(self, listed=()):
         """Derive each tracked session's archived flag and lifecycle state, and keep each item's
-        session on its newest live session. `stale`: sessions whose listing failed, so their
-        stored archived flag stays."""
+        session on its newest live session. `listed`: the sessions aoe lists outside its trash. Only for
+        those a missing flag says that it is not archived: no row, or one of a failed listing, proves nothing."""
         for sid, s in self.store.data["sessions"].items():
             was = bool(s.get("archived"))
-            if sid not in stale:
-                if "archived" in self.parked.get(sid, []):
-                    s["archived"] = True
-                elif self.parked_known:
-                    s.pop("archived", None)
+            if "archived" in self.parked.get(sid, []):
+                s["archived"] = True
+            elif sid in listed:
+                s.pop("archived", None)
             if bool(s.get("archived")) != was:
                 item = self.store.items.get(s.get("key") or "")
                 if item:
@@ -2509,8 +2508,8 @@ class Worker:
                 parked[sid] = flags
         self.parked = parked
         self.parked_known = True
-        self.reconcile_sessions(stale)
         live = {s.get("id") for s in sessions if not s.get("trashed")}
+        self.reconcile_sessions(live - stale)
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
         hidden = lambda sid: sid not in in_trash and listing.keeps(self, sid)
         for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"] and not hidden(sid)]:
@@ -2636,7 +2635,7 @@ class Worker:
         it = self.store.items.get(t.get("key"))
         if it:
             self.point_item_session(it)
-        self.event({**ev, "why": "back from the trash and tracked again"})
+        self.event({**ev, "why": "back from the trash and tracked again" + (", still archived" if rec.get("archived") else "")})
 
     def items_lose(self, sid, how, only=None):
         """The items a gone session worked on: another session on the item takes its place, else
