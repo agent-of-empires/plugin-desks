@@ -19,7 +19,7 @@ from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import Store
 from desk_core.worker import Worker
-from tests.helpers import REPO, FakeGh
+from tests.helpers import FakeGh, REPO, an_aoe, aoe_add
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
 
@@ -54,7 +54,7 @@ class Desk(unittest.TestCase):
                 return {"sessions": [{"id": self.o["session"], "status": "Idle"}] if self.o["session"] else []}
             return {}
         self.w.call = call
-        self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*self.create))
+        self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*aoe_add(argv, self.create)))
         self.w.run_aoe = lambda args, timeout=60: (0, '{"status": "running"}', "")  # its pane shows no prompt
         self.w.orch = self.w.make_orch()
         self.w.orch.claude_projects = Path(self.tmp.name) / "claude-projects"  # never the real ~/.claude
@@ -135,7 +135,7 @@ class Create(Desk):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv, ["/no/such/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
-                                "Build desk", "--terminal-view", "--no-sandbox", "--tool", "claude", "--extra-args",
+                                "Build desk", "--no-sandbox", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()
@@ -145,7 +145,7 @@ class Create(Desk):
 
     def test_another_agent_gets_no_claude_flags(self):
         self.w.settings = {"orchestrator_agent": "codex", "orchestrator_model": "gpt-5"}
-        self.assertEqual(self.w.orch.argv()[-4:], ["codex", "--extra-args", "--model gpt-5", "-l"])
+        self.assertEqual(self.w.orch.argv()[-6:], ["codex", "--model", "gpt-5", "--extra-args", "--model gpt-5", "-l"])
 
     def test_the_orchestrator_is_titled_by_its_desk(self):
         self.assertEqual(self.w.orch.title(), "Build orchestrator")
@@ -438,7 +438,7 @@ class Create(Desk):
         self.w.settings = {"orchestrator_acp": True}
         self.w.orch.ensure()
         self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
-        self.assertIn("--structured-view", self.w.orch.argv())
+        self.assertIn("--agent", self.w.orch.argv())
 
     def test_a_create_in_flight_is_not_doubled(self):
         pending = []
@@ -779,6 +779,47 @@ class Mode(Desk):
                 self.w.run_aoe = run
                 self.w.sync_sessions()
                 self.assertEqual((self.o["session"], self.w.orch.host_status, self.o["modeSet"], self.sent()), ("N1", None, False, []))
+
+    def test_the_view_is_the_one_aoe_opened_not_the_one_asked_for(self):
+        self.w.settings = {}  # the terminal; but structured is aoe's own default view
+        self.create = (0, "✓ Added session: Build orchestrator\n  ID:      O1\nStructured session lifecycle is managed by the Daemon.\n", "")
+        self.history = '{"seq": 2, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
+        self.w.orch.refresh()
+        self.assertNotIn("--agent", self.spawned[0])
+        self.assertEqual((self.w.orch_view(), self.o["modeSet"], self.sent()), ("acp", False, []))
+        self.status("Idle")
+        self.assertEqual((self.o["modeSet"], self.o["briefed"]), (True, True))
+        self.assertIn("set-option", self.aoe_calls[0])
+        self.assertFalse([a for a in self.aoe_calls if "capture" in a])  # it has no pane
+        self.o["session"] = "O2"  # made in the terminal by a version before, which leaves "acp" as it is
+        self.assertEqual(self.w.orch_view(), "terminal")
+        self.o["settings"] = {"acp": True}  # and there in the structured view
+        self.assertEqual(self.w.orch_view(), "acp")
+
+    def test_one_asked_for_in_the_structured_view_is_in_the_terminal_when_aoe_opened_that(self):
+        self.w.settings = {"orchestrator_acp": True}
+        out = "  ID:      O1\n(session started without local attachment)\n"  # aoe 1.32.0 without the ACP adapter warns on stderr
+        for flags, view, seen in ((("--structured-view", "--terminal-view"), "--structured-view", "terminal"), ((), "--agent", "acp")):
+            with self.subTest(view):  # with --agent aoe does it or fails: no wording counts
+                self.w.cfg["aoe"] = an_aoe(Path(self.tmp.name) / "aoe", *flags)
+                self.o["session"] = self.o["lastCreate"] = None
+                self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(0, out, ""))
+                self.w.orch.spawn = self.w.spawn
+                self.w.orch.refresh()
+                self.assertIn(view, self.spawned[-1])
+                self.assertEqual((self.w.orch_view(), self.o["modeSet"]), (seen, seen == "terminal"))
+                self.assertIn("--permission-mode auto", self.spawned[-1])  # for the terminal, if it is that
+
+    def test_the_hint_names_the_setting_that_put_it_in_the_structured_view(self):
+        for settings, named in (({}, "acp.structured_view_agents in aoe's settings"), ({"orchestrator_acp": True}, "turn off the ACP view")):
+            with self.subTest(settings):
+                self.setUp()
+                self.w.settings = settings
+                self.create = (0, "ID: O1\nStructured session lifecycle is managed by the Daemon.\n", "")
+                self.history = '{"seq": 2, "CurrentModeChanged": {"current_mode_id": "default"}}\n'
+                self.idle()
+                self.assertEqual(self.o["failure"]["code"], "mode_not_auto")
+                self.assertIn(named, self.o["failure"]["hint"])
 
     def test_a_late_startup_frame_that_takes_the_mode_back_is_set_to_auto_again(self):
         frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
@@ -1502,7 +1543,7 @@ class NeverRan(Desk):
 
     def structured(self):
         """O1 in the structured view; its history, to add frames to. None: aoe can't read it."""
-        self.o["settings"] = {"acp": True}
+        self.o.update(settings={"acp": True}, acp={"O1": True})
         self.w.settings = {"orchestrator_acp": True}
         self.history = []
 

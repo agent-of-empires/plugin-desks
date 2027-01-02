@@ -81,8 +81,9 @@ gone ends within 75 seconds, after the page actions it was sent, so it keeps nob
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
-notes and events are capped, but an answer and a session's line are never dropped, and of a session's
-statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
+notes and events are capped; an answer, a session's line, its result files, its end and its return do not count toward that, and
+go once they are acknowledged; a call without `ack` clears what was already given twice. Of a session's
+statuses only the latest waits, of a result file written again before it was read only the newest event, and a session's end or return only while it holds. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes), the look for new work and the GitHub watch below.
 
 **The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
@@ -99,7 +100,7 @@ picks work: it says what changed.
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, a session's `PLAN` line, an Idle with no line on why (it counts from the first one not told),
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, a failed check or a change request on a PR that is not the maintainer's own unless the item's `waits` is on checks or the maintainer's login is unknown (the page still says "more queued" for it), a session's `PLAN` line, an Idle with no line on why (it counts from the first one not told),
 and a closed session with nothing left to purge. `changed` waits 2 hours (`HOLD`). When a message is due and only a Running status holds it back,
 the desk reads a structured orchestrator's history at its next listing: an Idle that did not reach it would hold messages without end. An answer and an urgent
 event (a session's question file, a new line in capitals in its state file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
@@ -241,7 +242,7 @@ one at a prompt (the line would answer it; a terminal session not listed as Idle
 on a quota or API error: the event goes as below,
 without `sentTo`. So does one whose line the session does not take, and it wakes the orchestrator.
 
-An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. On the maintainer's own PR, or while the item's `waits` is on checks or the login is unknown, a CI failure that no session got and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more once the desk has it whole, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
@@ -373,9 +374,9 @@ card's copy; it can still be answered, and the file has the card's copy.
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
 batch n or before, and the rest comes again with `again: true` (a note as `(again) ...`) beside
 what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
-went out once again, and clears what went out twice. The line the desk types has the command without
+went out once again, and clears what was already given twice. The line the desk types has the command without
 an `ack`, and names the last batch for a session that got one: only the orchestrator knows whether it read that reply. A message typed on the page before version 8,
-when it had a box, is a `message` event until acknowledged, and is never dropped either.
+when it had a box, is a `message` event, kept in the same way.
 
 **Two names for a command.** `<prefix>.<command>` is a starter's own, as its brief says.
 `desk.<command>` takes the desk's id in its params (`"desk": "build"`) and is the same command with

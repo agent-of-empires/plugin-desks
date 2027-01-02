@@ -142,14 +142,18 @@ def aoe_app_dir():
 
 
 def aoe_bin(ppid=None, env=None):
-    """The aoe CLI: AOE_BIN, else the daemon's own binary (the worker's parent), else the one on PATH."""
+    """The aoe CLI, by its absolute path: AOE_BIN, else the daemon's own binary (the worker's parent), else the one on PATH.
+    The daemon can know itself by the folder of its version, which an update deletes: when PATH finds the same program, its path there."""
     env = os.environ if env is None else env
     if env.get("AOE_BIN"):
-        return env["AOE_BIN"]
-    args = parent_args(ppid)
-    if args and args[0].startswith("/") and os.path.basename(args[0]) == "aoe" and os.access(args[0], os.X_OK):
+        found = shutil.which(env["AOE_BIN"])
+        return os.path.abspath(found) if found else env["AOE_BIN"]
+    args, found = parent_args(ppid), shutil.which("aoe")
+    found = found and os.path.abspath(found)
+    if args and args[0].startswith("/") and os.path.basename(args[0]) == "aoe" and os.access(args[0], os.X_OK) \
+            and not (found and os.path.samefile(found, args[0])):
         return args[0]
-    return shutil.which("aoe") or "aoe"
+    return found or "aoe"
 
 
 def is_repo(path):
