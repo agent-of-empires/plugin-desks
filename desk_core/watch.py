@@ -441,10 +441,11 @@ def notice(repo, n, new, file=None):
 
 
 def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
-    """One github event. A change request and a failed check wake at once only on the maintainer's own PR or while the item
-    waits on checks. `sent`: the session that already has it, so only a change request still wakes.
+    """One github event. A change request and a failed check wake at once only on the maintainer's own PR, one read while their login
+    was unknown ("me") or while the item waits on checks. `sent`: the session that already has it, so only a change request still wakes.
     `failed`: its session did not take it, so it wakes."""
-    ours = bool(watch_of(it, repo, n).get("mine")) or on_checks(it)
+    st = watch_of(it, repo, n)
+    ours = bool(st.get("mine") or not st.get("me")) or on_checks(it)
     changes = any(x.get("state") == "CHANGES_REQUESTED" and x["what"] == "review" for x in new)
     result = any((x["what"], x.get("state")) == ("ci", "failure") or (on_checks(it) and x["what"] in RESULTS) for x in new)
     urgent = failed or ours and (changes or result and not sent)

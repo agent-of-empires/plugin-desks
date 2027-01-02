@@ -385,6 +385,21 @@ class Watch(Watched):
                         self.poll()
                     self.assertEqual([c.kwargs for c in event.call_args_list], [{"wake": at_once, "urgent": at_once}])
 
+    def test_while_the_login_is_unknown_every_pr_counts_as_an_own_one(self):
+        for author, later in (("alice", True), ("dave", False)):
+            with self.subTest(author=author):
+                self.setUp()
+                self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": author}}
+                self.w.cfg["maintainer"] = ""
+                self.poll()
+                with mock.patch.object(self.w, "event") as event:
+                    self.gh.routes[f"{P}/commits/h1/check-runs?per_page=100"] = checks(("test", "completed", "failure"))
+                    self.poll()
+                    self.w.cfg["maintainer"] = "alice"
+                    self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(2, "carol", "CHANGES_REQUESTED")]
+                    self.poll()
+                self.assertEqual([c.kwargs["urgent"] for c in event.call_args_list], [True, later])
+
     def test_urgency_follows_what_is_new(self):
         self.poll()
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "dave", "Nice.")]
