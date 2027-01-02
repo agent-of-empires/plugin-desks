@@ -2,7 +2,7 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, Unplug } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, MessageSquare, Pencil, Undo2, Unplug } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
@@ -62,7 +62,7 @@ import { useBeside, useHover, usePhone, useRoom } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
-import { Panes } from "./Panes";
+import { Panes, PanesSheet } from "./Panes";
 import { Pictures } from "./Pictures";
 import { FIELD, Button, Chip, CutText, Fold, Msg, Note, ShortLink, ShowAll, Switch, TooLong } from "./ui";
 import { Diff } from "./RulesHistory";
@@ -115,7 +115,7 @@ const DOT = "not-first:before:mr-2 not-first:before:font-normal not-first:before
 const contextKey = (s: Item) => `${s.key}:context`;
 /** One quiet line under the title: the PR, else the issue; the stage and how the item ended; how long its card waits.
  *  `context`: with the button that opens the item's context, where nothing else shows it. */
-function Facts({ d, s, c, context }: { d: Desk; s: Item; c: Item; context: boolean }) {
+function Facts({ d, s, c, context, panes }: { d: Desk; s: Item; c: Item; context: boolean; panes?: () => void }) {
   const open = (s.state || "open") === "open";
   const stage = stageLabel(d.s.payload, c.stage || s.stage);
   const word = open && stage ? "" : stateWord(s);
@@ -135,16 +135,31 @@ function Facts({ d, s, c, context }: { d: Desk; s: Item; c: Item; context: boole
       {stage && <span data-stage className={clsx(DOT, "font-medium text-text-primary")}>{stage}</span>}
       {word && word !== stage && <span data-state={s.state || "open"} className={DOT}>{word}</span>}
       {waits && <span data-waits-for className={DOT}>{deskTitle(d.s.payload)} asked · waiting {age(waits)}</span>}
-      {context && (
-        <button
-          type="button"
-          aria-expanded={shown}
-          onClick={() => d.dispatch({ type: "toggle", key, open: !shown })}
-          className="ml-auto inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:-mr-2 tap:min-h-11"
-        >
-          Context
-          <ChevronRight size={14} aria-hidden className={clsx("transition-transform", shown ? "-rotate-90" : "rotate-90")} />
-        </button>
+      {(context || (panes && !!arr(c.panes).length)) && (
+        <span className="ml-auto flex items-center gap-1">
+          {panes && !!arr(c.panes).length && (
+            <button
+              type="button"
+              data-open-panes
+              onClick={panes}
+              className="-mr-2 inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11"
+            >
+              <Maximize2 size={13} aria-hidden />
+              Session panes
+            </button>
+          )}
+          {context && (
+            <button
+              type="button"
+              aria-expanded={shown}
+              onClick={() => d.dispatch({ type: "toggle", key, open: !shown })}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:-mr-2 tap:min-h-11"
+            >
+              Context
+              <ChevronRight size={14} aria-hidden className={clsx("transition-transform", shown ? "-rotate-90" : "rotate-90")} />
+            </button>
+          )}
+        </span>
       )}
     </div>
   );
@@ -322,7 +337,7 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
 
 /** The issue of an item with a PR, whose link the line under the title has, unless where it came from links it already. */
 const issueOf = ({ context: x, prUrl, url }: Item) => (prUrl && !(x?.origin && x.originUrl === url) ? url : undefined);
-const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || arr(c.context?.sessions).length || c.due || c.waits || issueOf(c) || c.panes?.length);
+const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || arr(c.context?.sessions).length || c.due || c.waits || issueOf(c));
 
 /** The context where no column beside the card has it: once it is opened, or with nothing else there to read. */
 const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
@@ -377,7 +392,6 @@ function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) 
           </Labeled>
         )}
       </dl>
-      <Panes d={d} c={c} className="mt-3 border-t border-surface-700/70 pt-3" />
     </section>
   );
 }
@@ -1109,6 +1123,50 @@ function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }
   );
 }
 
+/** The side of a wide card whose item has session panes: the panes take the whole height, and About swaps in the
+ *  item's context, updates and history. */
+function SideView({ d, F, read }: { d: Desk; F: Item; read: boolean }) {
+  const [about, setAbout] = useState(false);
+  if (!about)
+    return (
+      <Panes
+        d={d}
+        c={F}
+        className="min-h-0 flex-1"
+        trailing={
+          <button
+            type="button"
+            data-panes-about
+            onClick={() => setAbout(true)}
+            className="flex-none cursor-pointer rounded-md px-2 py-0.5 text-xs font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 tap:px-3"
+          >
+            About
+          </button>
+        }
+      />
+    );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-none items-center gap-2 border-b border-surface-700/70 pb-1.5">
+        <h4 className="m-0 min-w-0 flex-1 text-note font-medium">About</h4>
+        <button
+          type="button"
+          data-open-panes
+          onClick={() => setAbout(false)}
+          className="flex-none cursor-pointer rounded-md px-2 py-0.5 text-xs font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 tap:px-3"
+        >
+          Session panes
+        </button>
+      </div>
+      <div className="scroll-box min-h-0 flex-1 pt-2">
+        <Context d={d} c={F} />
+        {!read && <Updates d={d} c={F} />}
+        <History d={d} c={F} />
+      </div>
+    </div>
+  );
+}
+
 /** The card on a desktop: what it is, what it asks with the buttons in view over it, and beside that, where there is
  *  room, what there is to know about the item. Each side scrolls on its own. */
 function WideCard({ d, s }: { d: Desk; s: Item }) {
@@ -1116,6 +1174,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
   const all = useRef<HTMLElement>(null);
   const room = useRoom(all, 46);
   const left = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
+  const [sheet, setSheet] = useState<string | null>(null);
   const news = !!F && updatesOf(F).length > 0;
   // with no card to answer, the updates are what there is to read
   const read = !asks && !sent && news;
@@ -1125,7 +1184,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
       <About d={d} />
       <header className="flex-none border-b border-surface-700 px-5 pt-2.5 pb-1.5">
         <h3 title={titleOf(s)} tabIndex={-1} className="m-0 line-clamp-3 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
-        <Facts d={d} s={s} c={c} context={!beside && folds} />
+        <Facts d={d} s={s} c={c} context={!beside && folds} panes={!beside && F ? () => setSheet(s.key) : undefined} />
       </header>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -1147,28 +1206,38 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
           </div>
         </div>
         {beside && (
-          <Beside box={`${d.s.desk}:about`} what={s.key}>
-            <Context d={d} c={F} />
-            {!read && <Updates d={d} c={F} />}
-            <History d={d} c={F} />
+          <Beside box={`${d.s.desk}:about`} what={s.key} fill={F?.panes?.length ? true : false}>
+            {F && arr(F.panes).length ? (
+              <SideView d={d} F={F} read={read} />
+            ) : (
+              <>
+                <Context d={d} c={F} />
+                {!read && <Updates d={d} c={F} />}
+                <History d={d} c={F} />
+              </>
+            )}
           </Beside>
         )}
       </div>
       <FootBar d={d} s={s} c={c} full={!!F} />
+      {sheet === s.key && <PanesSheet d={d} c={F || s} onClose={() => setSheet(null)} />}
     </article>
   );
 }
 
 /** The side of a wide card, which comes and goes with the room and the whole item: its own component, so that its scroll
  *  position is kept from when it shows. */
-function Beside({ box, what, children }: { box: string; what: string; children: ReactNode }) {
+function Beside({ box, what, fill, children }: { box: string; what: string; fill?: boolean; children: ReactNode }) {
   const ref = useScroll<HTMLElement>(box, what);
   return (
     <aside
       ref={ref}
       data-aside
       aria-label="About the item"
-      className="scroll-box min-h-0 w-[clamp(17rem,34cqw,27rem)] flex-none border-l border-surface-700 px-4 pt-1 pb-4"
+      className={clsx(
+        "min-h-0 w-[clamp(17rem,34cqw,27rem)] flex-none border-l border-surface-700 px-4 pb-4",
+        fill ? "flex flex-col pt-3" : "scroll-box pt-1",
+      )}
     >
       {children}
     </aside>
@@ -1202,12 +1271,13 @@ function partsOf(d: Desk, s: Item) {
 function PhoneCard({ d, s }: { d: Desk; s: Item }) {
   const { F, c, shown, cut, asks, sent, msg, folds, context } = partsOf(d, s);
   const ref = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
+  const [sheet, setSheet] = useState<string | null>(null);
   return (
     <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 pt-4 pointer-fine:[scrollbar-gutter:stable] max-sm:px-4">
       <article aria-label={`${refOf(s)} ${titleOf(s)}`} className="flex flex-col pb-4">
         <header>
           <h3 tabIndex={-1} className="m-0 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
-          <Facts d={d} s={s} c={c} context={folds} />
+          <Facts d={d} s={s} c={c} context={folds} panes={F ? () => setSheet(s.key) : undefined} />
           <Notes d={d} s={s} c={c} />
         </header>
         {F && context && <Context d={d} c={F} className={OPENED} />}
@@ -1223,6 +1293,7 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
         {F && <Updates d={d} c={F} />}
         {F && <History d={d} c={F} />}
       </article>
+      {sheet === s.key && <PanesSheet d={d} c={F || s} onClose={() => setSheet(null)} />}
     </div>
   );
 }

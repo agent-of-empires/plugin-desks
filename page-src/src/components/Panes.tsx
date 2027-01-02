@@ -3,10 +3,11 @@
 // Plugin-owned panes: the page bridge can open a session in aoe's split pane, but not embed its side panels.
 // Diff and terminal first, then agent status and the item's GitHub/Linear links; only the panes of this item show.
 import clsx from "clsx";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Item, PaneId, SessionPanes } from "../types";
 import type { Desk } from "../useDesk";
-import { ShortLink } from "./ui";
+import { refOf, titleOf } from "../model";
+import { Button, ShortLink } from "./ui";
 
 const TITLE: Record<PaneId, string> = { diff: "Diff", terminal: "Terminal", agent: "Agent", links: "Links" };
 const REFRESH_MS = 10_000; // session state and terminal lines change without an item update: ask again this often
@@ -15,14 +16,14 @@ const ROLE: Record<string, string> = { work: "Work session", review: "Review ses
 function DiffPane({ d }: { d: NonNullable<SessionPanes["panes"]>["diff"] }) {
   if (!d) return null;
   return (
-    <div data-pane="diff">
-      <p data-pane-note className="m-0 pb-1.5 text-xs text-text-secondary">
+    <div data-pane="diff" className="flex min-h-0 flex-1 flex-col">
+      <p data-pane-note className="m-0 flex-none pb-1.5 text-xs text-text-secondary">
         <span className="font-mono">{d.branch}</span> against <span className="font-mono">{d.base}</span>
       </p>
       {d.text ? (
         <pre
           aria-label="Diff"
-          className="m-0 max-h-72 overflow-auto rounded-md border border-surface-700 bg-surface-950 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="scroll-box m-0 min-h-0 flex-1 overflow-auto rounded-md border border-surface-700 bg-surface-950 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {d.text.split("\n").map((l, i) => (
             <div
@@ -41,7 +42,7 @@ function DiffPane({ d }: { d: NonNullable<SessionPanes["panes"]>["diff"] }) {
       ) : (
         <p className="m-0 text-note text-text-secondary">No changes on {d.branch} yet.</p>
       )}
-      {d.note && <p className="m-0 pt-1.5 text-xs text-text-secondary">{d.note}</p>}
+      {d.note && <p className="m-0 flex-none pt-1.5 text-xs text-text-secondary">{d.note}</p>}
     </div>
   );
 }
@@ -49,22 +50,22 @@ function DiffPane({ d }: { d: NonNullable<SessionPanes["panes"]>["diff"] }) {
 function TerminalPane({ t }: { t: NonNullable<SessionPanes["panes"]>["terminal"] }) {
   if (!t) return null;
   return (
-    <div data-pane="terminal">
-      <p data-pane-note className="m-0 pb-1.5 text-xs text-text-secondary">
+    <div data-pane="terminal" className="flex min-h-0 flex-1 flex-col">
+      <p data-pane-note className="m-0 flex-none pb-1.5 text-xs text-text-secondary">
         Session <span className="font-mono">{t.session.slice(0, 8)}</span>
         {t.status ? `: ${t.status}` : ""}
       </p>
       {t.text ? (
         <pre
           aria-label="Terminal"
-          className="m-0 max-h-72 overflow-auto rounded-md border border-surface-700 bg-surface-950 px-2 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="scroll-box m-0 min-h-0 flex-1 overflow-auto rounded-md border border-surface-700 bg-surface-950 px-2 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {t.text}
         </pre>
       ) : (
         <p className="m-0 text-note text-text-secondary">{t.note || "The terminal shows nothing yet."}</p>
       )}
-      {t.text && t.note && <p className="m-0 pt-1.5 text-xs text-text-secondary">{t.note}</p>}
+      {t.text && t.note && <p className="m-0 flex-none pt-1.5 text-xs text-text-secondary">{t.note}</p>}
     </div>
   );
 }
@@ -106,7 +107,7 @@ function LinksPane({ l, repo }: { l: NonNullable<SessionPanes["panes"]>["links"]
   );
 }
 
-export function Panes({ d, c, className }: { d: Desk; c: Item; className?: string }) {
+export function Panes({ d, c, className, trailing }: { d: Desk; c: Item; className?: string; trailing?: ReactNode }) {
   const avail = c.panes || [];
   const count = avail.length;
   // the answer to the request for this card: its signature keeps an old card's answer and error from showing
@@ -164,8 +165,9 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-pane-tab="${shown[to]}"]`)?.focus();
   };
   return (
-    <section aria-label="Session panes" data-panes className={clsx("min-w-0", className)}>
-      <div role="tablist" aria-label="Session panes" onKeyDown={step} className="flex flex-wrap gap-1 border-b border-surface-700/70 pb-1.5">
+    <section aria-label="Session panes" data-panes className={clsx("flex min-h-0 min-w-0 flex-col", className)}>
+      <div className="flex flex-none items-center gap-2 border-b border-surface-700/70 pb-1.5">
+        <div role="tablist" aria-label="Session panes" onKeyDown={step} className="flex min-w-0 flex-1 flex-wrap gap-1">
         {shown.map((id) => (
           <button
             key={id}
@@ -185,15 +187,17 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
             {TITLE[id]}
           </button>
         ))}
+        </div>
+        {trailing}
       </div>
       {failed && (
-        <p role="alert" className="m-0 pt-1.5 text-xs text-status-error-text">
+        <p role="alert" className="m-0 flex-none pt-1.5 text-xs text-status-error-text">
           {failed}
         </p>
       )}
-      {!data && !failed && !ro && connected && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
+      {!data && !failed && !ro && connected && <p className="m-0 flex-none pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
       {active && (
-        <div role="tabpanel" id={`pane-${c.key}-${active}`} aria-labelledby={`pane-tab-${c.key}-${active}`} className="min-w-0 pt-2">
+        <div role="tabpanel" id={`pane-${c.key}-${active}`} aria-labelledby={`pane-tab-${c.key}-${active}`} className="scroll-box flex min-h-0 flex-1 flex-col pt-2">
           {active === "diff" && <DiffPane d={panes.diff} />}
           {active === "terminal" && <TerminalPane t={panes.terminal} />}
           {active === "agent" && <AgentPane a={panes.agent} />}
@@ -201,5 +205,35 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
         </div>
       )}
     </section>
+  );
+}
+
+/** The panes on a card too narrow for a column beside it: the whole frame, over the card, until closed. */
+export function PanesSheet({ d, c, onClose }: { d: Desk; c: Item; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Session panes"
+      data-panes-sheet
+      className="fixed inset-0 z-50 flex flex-col bg-page px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,var(--safe-bottom))] tap:px-3"
+    >
+      <div className="flex flex-none items-center gap-2 pb-2">
+        <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">
+          Session panes · {refOf(c)} {titleOf(c)}
+        </h2>
+        <Button small onClick={onClose} autoFocus>
+          Close
+        </Button>
+      </div>
+      <Panes d={d} c={c} className="min-h-0 flex-1" />
+    </div>
   );
 }

@@ -579,9 +579,11 @@ open it again. The page never opens a pane by itself; only while the pane shows 
 The bridge cannot pick a session's panes: aoe draws the session's own side panels in the split pane, and the page only asks for the session.
 
 **The card's session panes.** Because the bridge cannot embed a session's side panels in the page, the desk draws its
-own panes in the open card's context area (`page-src/src/components/Panes.tsx`): *Diff* from `git diff` of the item
+own panes (`page-src/src/components/Panes.tsx`): *Diff* from `git diff` of the item
 branch against its base, *Terminal* from the last lines of the session's pane (`aoe session capture`), *Agent* from the
-desk's session records, and *Links* (GitHub issue and PR, any origin link, the PR status line). `desk_core/panes.py`
+desk's session records, and *Links* (GitHub issue and PR, any origin link, the PR status line). On a wide card they
+fill the height of the context column beside the card (the *About* button in the tab row swaps in the context,
+updates and history); on a narrow card they open in a full-frame sheet over it. `desk_core/panes.py`
 builds them with a short cache. The focused item's payload names the panes it has in `panes`; the page asks for them
 with the worker request `desks.panes {desk, key}` only when that list is not empty. The terminal view's card
 (`desk_core/view.py`) shows the first lines of the diff and the last eight terminal lines as sections, with a note that
