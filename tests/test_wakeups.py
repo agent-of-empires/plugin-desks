@@ -264,7 +264,8 @@ class QuietGithub(Awake, Watched):
         self.tick(15)  # the first look has nothing to compare with, nor has the first read of #12
         self.read()
 
-    def test_bots_wait_20_minutes_and_a_bots_change_request_does_not(self):
+    def test_bots_wait_20_minutes_and_a_bots_change_request_on_an_own_pr_does_not(self):
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "coderabbit[bot]", "Summary")]
         self.assertEqual(self.tick(6), [])
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(2, "coderabbit[bot]", "APPROVED")]
