@@ -52,13 +52,13 @@ def due(w):
 
 
 def read_loose(w):
-    """The maintainer's open PRs, in the repositories this desk knows, that no live item of any desk names. Only a
-    desk that has followed one of their PRs looks: another (a review desk) has none to keep. One seen at two looks
+    """The maintainer's open PRs, in the repositories this desk has items in, that no live item of any desk names. Only
+    a desk that has followed one of their PRs looks: another (a review desk) has none to keep. One seen at two looks
     in a row is told once, as `loose_prs`; what is left stays in the state command."""
     items = list(w.store.items.values())
-    if low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
+    repos = {r.lower() for r in (it.get("repo") for it in items) if r}
+    if not repos or low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
         return
-    repos = {r.lower() for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in items)] if r}
     q = json.dumps(f"is:pr is:open archived:false sort:updated author:{w.maintainer}")
     try:
         rows = w.gh.graphql(f"query{{search(type:ISSUE,first:100,query:{q}){{nodes{{... on PullRequest"

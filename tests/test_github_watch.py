@@ -937,6 +937,19 @@ class LoosePrs(Watched):
         self.run_("item.end", key="w1", **{"as": "done", "why": "merged"})
         self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [12, 13], "its item ended before it did")
 
+    def test_the_list_holds_only_prs_in_the_repositories_this_desks_items_are_in(self):
+        self.gh.mine = [(REPO, 13), ("acme/other", 9)]
+        self.w.projects.append({"name": "other", "path": "/o", "repo": "acme/other"})
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.poll()
+        for _ in range(2):
+            look.read_loose(self.w)
+        self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13], "a project's repository, not this desk's item's")
+        self.w.store.items["w2"] = {"key": "w2", "title": "Other work", "state": "active", "stage": "new", "repo": "acme/other"}
+        for _ in range(2):
+            look.read_loose(self.w)
+        self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13, 9])
+
 
 class Quotes(Watched):
     def test_a_drafted_reply_quotes_the_comment_it_answers_until_the_page_needs_the_room(self):

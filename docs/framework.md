@@ -270,7 +270,7 @@ A reviewer with nothing left open, who did not approve and was not asked again a
 once as `not_asked_again` and stays in the PR's line. A request to a whole team does not count: not every gh login may see one.
 
 **Open PRs on no item.** (`look.read_loose`) At each refresh a desk that has followed one of the maintainer's PRs searches for their open ones
-(one GraphQL point) in the repositories it knows. One that no live item of any desk names, at two looks in a row, is told once as `loose_prs`;
+(one GraphQL point) in the repositories its items are in. One that no live item of any desk names, at two looks in a row, is told once as `loose_prs`;
 `<prefix>.state` lists them all as `loosePrs`, and so do the page and the terminal, under the list.
 
 The desk merges nothing.
