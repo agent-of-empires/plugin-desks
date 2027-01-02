@@ -303,7 +303,7 @@ def for_page(f):
 
 def record(h):
     """A closed card's record for the page: its answer in a line."""
-    out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "closed", "closedAt") if h.get(k)}
+    out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "why", "closed", "closedAt") if h.get(k)}
     if h.get("replies") and not is_review(h):
         out["replies"] = len(h["replies"])
     a = h.get("answer")

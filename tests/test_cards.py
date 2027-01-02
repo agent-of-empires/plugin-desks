@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from unittest import mock
 
-from desk_core import card as cards
+from desk_core import card as cards, state, view
 from desk_core.errors import CommandError
 from desk_core.rpc import HostError
 from tests.base import CONTEXT, Case, answers, ask
@@ -53,10 +53,13 @@ class Shape(Case):
         self.assertIn("is not a session of", self.run_("card.put", key=key, body="b", session="S9")["error"])
 
     def test_card_drop_withdraws_it_into_the_record(self):
-        key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
+        key = self.run_("card.put", title="t", body="b", buttons=["Go"], rec="Go", why="All checks pass.", **CONTEXT)["key"]
         self.assertTrue(self.run_("card.drop", key=key)["ok"])
         it = self.item(key)
         self.assertEqual((it["card"], it["state"], it["history"][0]["closed"]), (None, "active", "withdrawn"))
+        rec = state.full(it)["history"][0]  # with what it showed, in both views
+        self.assertEqual(rec["why"], "All checks pass.")
+        self.assertIn({"text": "Why it recommends this: All checks pass.", "style": "dim"}, view.record(rec))
 
 
 class Answer(Case):

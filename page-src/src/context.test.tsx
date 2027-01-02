@@ -81,7 +81,7 @@ describe("the item's context", () => {
     await user.click(main.getByRole("button", { name: "Context" }));
     const article = main.getByRole("article");
     const md = [...article.querySelectorAll("[data-body] .draft-md, [data-context] .draft-md")];
-    expect(md.length).toBe(4); // the body is its first paragraph and the rest
+    expect(md.length).toBe(3);
     for (const el of md) {
       expect(el.querySelectorAll("button, input, select, form, iframe, svg, img, script, style, [style], [onclick], [tabindex]")).toHaveLength(0);
     }

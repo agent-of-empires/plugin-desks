@@ -86,7 +86,7 @@ function CardBar({ d }: { d: Desk }) {
             <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
               <span aria-label={`${at + 1} of ${q.length}`}>{at >= 0 ? `${at + 1}/${q.length}` : ""}</span>
             </span>
-            {full && <ReplyButtons key={draftKey(full)} d={d} c={full} className={tight} />}
+            {full && <ReplyButtons key={`${d.s.desk}:${draftKey(full)}`} d={d} c={full} className={tight} />}
             {it && !d.ro && (
               <Button small aria-label={`Ask the ${desk.name}`} onClick={ask} className={tight}>
                 Ask

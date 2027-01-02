@@ -471,6 +471,6 @@ def record(card, closed, at, answer=None, taken=None):
     """A closed card as the item's history keeps it: what it showed, what was answered and when,
     and what the orchestrator reported doing (while it was open, and after)."""
     return {"n": card.get("n"), "at": card.get("at"), "body": card.get("body") or "",
-            **{k: card[k] for k in ("questions", "buttons", "session", "replies", "head", "outdated", "rewritten") if card.get(k)},
+            **{k: card[k] for k in ("questions", "buttons", "why", "session", "replies", "head", "outdated", "rewritten") if card.get(k)},
             **({"answer": answer} if answer else {}), **({"takenAt": taken} if taken else {}),
             "closed": closed, "closedAt": at, "reports": list(card.get("reports") or [])}

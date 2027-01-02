@@ -763,7 +763,9 @@ class App:
             view = self.cards.get(self.open) if self.reading else self.list
             self.go({"page": view["page"]} if view and view.get("page") else {})
         elif key == "enter":
-            if self.clock() - self.onto >= AGAIN:  # the second press of a double one answers nothing
+            if self.clock() - self.onto < AGAIN:  # the second press of a double one, or the key held down, answers nothing
+                self.onto = self.clock()
+            else:
                 self.go(pane.target() or {})
         elif key == "ask":
             self.ask()

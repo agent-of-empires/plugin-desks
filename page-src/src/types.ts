@@ -129,6 +129,7 @@ export interface HistoryRecord {
   body?: string;
   questions?: FormQuestion[];
   buttons?: CardButton[];
+  why?: string;
   /** how many drafted replies it showed */
   replies?: number;
   /** `label`: the one whose press gave it, for several cards at once */

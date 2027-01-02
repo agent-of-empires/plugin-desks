@@ -385,16 +385,6 @@ export function watchAttention(w: PrWatch | undefined): boolean {
   return w.moves.some((m) => m.state === "CHANGES_REQUESTED" && !m.you && !m.headMoved && !m.youPosted);
 }
 
-/** A card's first paragraph, which asks, and the rest. Text that starts with anything but words has none. */
-export function leadOf(text: string): [string, string] {
-  const t = text.trim();
-  const end = t.search(/\n\s*\n/);
-  const lead = end < 0 ? t : t.slice(0, end);
-  return /^(?![-+>] |\d+[.)] |\*\s)[\p{L}\p{N}*_"“'(¿¡]/u.test(lead) && lead.length <= LEAD_MAX ? [lead, t.slice(lead.length)] : ["", t];
-}
-/** Longer than this it is no question, and reads better in the size of the text. */
-const LEAD_MAX = 240;
-
 /** A question's answer as typed so far. */
 export const answerOf = (forms: Record<string, Record<string, FormAnswer>>, dk: string, qid: string): FormAnswer =>
   forms[dk]?.[qid] || { picks: [], other: "" };
@@ -565,7 +555,7 @@ export interface DeskState {
   drafts: Record<string, string>;
   /** a card's answers as typed, per draftKey, by question id */
   forms: Record<string, Record<string, FormAnswer>>;
-  /** the question being answered on a card, per draftKey: it shows until the next one is asked for */
+  /** the question that shows on a card, per draftKey; "" shows all the answers */
   question: Record<string, string>;
   /** a card's drafted replies as edited, per draftKey, by reply number */
   edits: ReplyDrafts;
@@ -767,7 +757,7 @@ export type Action =
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
   | { type: "toggle"; key: string; open: boolean }
-  | { type: "question"; key: string; id?: string }
+  | { type: "question"; key: string; id: string }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "draft"; key: string; text: string; desk?: string }
   /** a desk was added with these: the agent and model chosen for it go, unless others were chosen meanwhile */
@@ -1423,7 +1413,7 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, edits: { ...s.edits, [a.key]: mine } };
     }
     case "question":
-      return { ...s, question: a.id ? { ...s.question, [a.key]: a.id } : without(s.question, a.key) };
+      return { ...s, question: { ...s.question, [a.key]: a.id } };
     case "toggle":
       return { ...s, open: a.open ? { ...s.open, [a.key]: true } : without(s.open, a.key) };
     case "msg":

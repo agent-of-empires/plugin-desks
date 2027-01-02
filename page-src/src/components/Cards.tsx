@@ -4,7 +4,8 @@
 import clsx from "clsx";
 import { Check, ChevronLeft, ChevronRight, MessageSquare, Mic, Pencil, Undo2, Unplug } from "lucide-react";
 import { flushSync } from "react-dom";
-import { useEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, useRef, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { visual } from "../gallery";
 import { goesTo, webUrl } from "../links";
 import {
   asksOf,
@@ -28,7 +29,6 @@ import {
   dueText,
   ELSE,
   historyLine,
-  leadOf,
   inAll,
   msgOf,
   ownQueue,
@@ -209,26 +209,22 @@ function Body({ d, k, text, most, what, className = "mt-3 text-sm" }: {
   );
 }
 
+/** Why the orchestrator recommends its button. */
+const Reason = ({ text, className }: { text: string; className?: string }) => (
+  <p data-why className={clsx("flex gap-2 text-note text-text-secondary", className)}>
+    <Check size={15} aria-hidden className="mt-0.5 flex-none text-accent-500" />
+    <span className="sr-only">Why it recommends this: </span>
+    {text}
+  </p>
+);
+
 /** The card's own text, always whole: the card scrolls, and its answer bar stays in view. Its first paragraph is what it
  *  asks, with the reason for the recommended button under it; that button itself is the filled one. */
 function CardText({ d, k, text, why }: { d: Desk; k: string; text: string; why?: string }) {
-  const [lead, rest] = leadOf(text);
   if (!text.trim() && !why) return null;
   return (
     <div data-body className="card-brief mt-3 text-sm select-text">
-      {lead && (
-        <div data-lead className="mb-2.5 text-title leading-snug font-medium">
-          <Markdown text={lead} />
-        </div>
-      )}
-      {why && (
-        <p data-why className="m-0 mb-3 flex gap-2 text-note text-text-secondary">
-          <Check size={15} aria-hidden className="mt-0.5 flex-none text-accent-500" />
-          <span className="sr-only">Why it recommends this: </span>
-          {why}
-        </p>
-      )}
-      {rest.trim() && <Markdown text={rest} folds={foldsOf(d, `${k}:body`)} />}
+      <Markdown text={text} folds={foldsOf(d, `${k}:body`)} ask={why ? <Reason text={why} className="my-3!" /> : null} />
     </div>
   );
 }
@@ -665,6 +661,7 @@ const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10r
 
 /** Where a reply to the card is written, and whether its box shows: always when there is nothing else to answer with,
  *  else once it was asked for or has something in it. */
+/** `put` keeps the words on the desk they were written on: the sheet stays open when a link opens another one. */
 function useReply(d: Desk, c: Item) {
   const dk = draftKey(c);
   const field = `draft:${dk}`;
@@ -683,7 +680,7 @@ function useReply(d: Desk, c: Item) {
     text,
     shows: only || !!d.s.open[key] || !!text || any || speech.busy,
     show: (open: boolean) => d.dispatch({ type: "toggle", key, open }),
-    put: (v: string) => d.dispatch({ type: "draft", key: dk, text: v }),
+    put: (v: string) => d.dispatch({ type: "draft", key: dk, text: v, desk: d.s.desk }),
     hints: [titleOf(c), c.repo || ""].filter(Boolean),
     hint: only ? "Write your reply" : arr(c.card?.questions).length ? "Add a note (optional)" : "Reply in your own words (optional)",
   };
@@ -749,17 +746,27 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const off = !!st.busy[k] || ro || !st.connected;
   const { field, speech, attach, any, only, text: reply, shows, show, put, hints, hint } = useReply(d, c);
   const line = "max-w-[46rem] short:basis-full";
-  // the question that shows: the one being answered, else the first without an answer, and after the last one all of them
+  // the question that shows: the one gone to, else the first without an answer, and after the last one all of them
   const [moving, setMoving] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const left = unanswered(c, st.forms);
   const at = qs.findIndex((q) => q.id === (st.question[dk] ?? left[0]?.id));
   const step = qs.length < 2 ? 0 : at < 0 ? qs.length : at;
-  const onward = () => {
-    setMoving(false);
-    d.dispatch({ type: "question", key: dk });
+  const form = useRef<HTMLDivElement>(null);
+  /** To a question, or to all the answers. The focus goes along, unless a reply is being written. */
+  const go = (id: string) => {
+    const on = document.activeElement;
+    const along = on === document.body || (!!form.current?.closest("[data-answer-bar]")?.contains(on) && !on?.matches("[data-reply]"));
+    flushSync(() => {
+      setMoving(false);
+      d.dispatch({ type: "question", key: dk, id });
+    });
+    const to = form.current;
+    if (along) (to?.querySelector<HTMLElement>("input:checked") || to?.querySelector<HTMLElement>("input, button"))?.focus({ preventScroll: true });
   };
+  // one may be passed over: the last step shows it as open
+  const onward = () => go(qs.find((q, i) => i > step && left.includes(q))?.id ?? "");
   const picked = () => {
     if (qs.length < 2) return;
     setMoving(true);
@@ -787,8 +794,8 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           </p>
         )}
         {qs.length > 0 && (
-          <div data-form className={clsx("grid gap-1.5", line)}>
-            {qs.length > 1 && (
+          <div ref={form} data-form className={clsx("grid gap-1.5", line)}>
+            {qs.length > 1 && !ro && (
               <p data-form-at className="m-0 flex items-center gap-2.5 text-note text-text-secondary tabular-nums">
                 {step < qs.length ? `${step + 1} of ${qs.length}` : "Your answers"}
                 <span aria-hidden className="flex flex-1 gap-1">
@@ -798,7 +805,10 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
                 </span>
               </p>
             )}
-            {step < qs.length ? (
+            {ro ? (
+              // nothing to go through: all there is to read
+              qs.map((q) => <FormQ key={q.id} d={d} k={dk} q={q} off picked={picked} />)
+            ) : step < qs.length ? (
               <FormQ key={qs[step].id} d={d} k={dk} q={qs[step]} off={off} picked={picked} />
             ) : (
               <ul data-answers className="m-0 list-none p-0">
@@ -810,11 +820,15 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
                         type="button"
                         data-change={q.id}
                         disabled={off}
-                        onClick={() => d.dispatch({ type: "question", key: dk, id: q.id })}
+                        onClick={() => go(q.id)}
                         className="flex w-full min-h-9 cursor-pointer items-center gap-3 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11"
                       >
                         <span className="w-20 flex-none text-note text-text-secondary">{q.header}</span>
-                        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{[...a.picks, ...(a.otherOn && a.other.trim() ? [a.other.trim()] : [])].join(", ")}</span>
+                        {answered(a) ? (
+                          <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{[...a.picks, ...(a.otherOn && a.other.trim() ? [a.other.trim()] : [])].join(", ")}</span>
+                        ) : (
+                          <span className="min-w-0 flex-1 text-status-warning">No answer yet</span>
+                        )}
                         <Pencil size={13} aria-hidden className="flex-none text-text-secondary" />
                         <span className="sr-only">Change</span>
                       </button>
@@ -839,7 +853,8 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
             onKeyDown={(e) => {
               if (e.key !== "Escape" || only || reply || any) return;
               e.stopPropagation();
-              show(false);
+              flushSync(() => show(false));
+              document.querySelector<HTMLElement>("[data-write]")?.focus();
             }}
             value={reply}
             rows={1}
@@ -859,13 +874,13 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           </div>
         )}
         <LeftOver d={d} c={c} off={off || speech.busy} className={line} />
-        <Actions d={d} c={c} q={qs.length > 1 && !moving ? qs[step] : undefined} moving={moving} next={onward} />
+        <Actions d={d} c={c} q={qs.length > 1 ? qs[step] : undefined} moving={moving} next={onward} />
       </AnswerBar>
     </section>
   );
 }
 
-/** The way to the next question, or what sends all answers; the named buttons (and, once a reply is typed, a button that
+/** The way to the next question, or after the last one what sends the answers; the named buttons (and, once a reply is typed, a button that
  *  sends it alone); or Send. Ctrl+Enter presses the filled button (App.tsx). `q`: the question that shows, of several. */
 function Actions({ d, c, q, moving, next }: { d: Desk; c: Item; q?: FormQuestion; moving: boolean; next: () => void }) {
   const { s: st, ro } = d;
@@ -885,9 +900,6 @@ function Actions({ d, c, q, moving, next }: { d: Desk; c: Item; q?: FormQuestion
   const keys = useHover();
   const edits = replyEdits(c, st.edits);
   const repliesOk = !("msg" in edits);
-  // words alone may go too, whatever is still without an answer
-  const mine = q && answerOf(st.forms, draftKey(c), q.id);
-  const sends = !q && !moving ? true : !!reply.trim();
   const btn = (label: string, main: boolean, id: string, button?: string, enabled = true) => (
     <Button
       key={id}
@@ -906,24 +918,24 @@ function Actions({ d, c, q, moving, next }: { d: Desk; c: Item; q?: FormQuestion
   return (
     <>
       <div data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 empty:hidden short:landscape:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
-        {qs.length > 0
-          ? sends && btn(!all ? "Send" : qs.length > 1 ? `Send ${qs.length} answers` : "Send the answer", true, "submit", undefined, ok)
+        {q ? (
+          // another button for each: the second press of a double one passes nothing over (AnswerBar.tsx)
+          <Button key={q.id} main={answered(answerOf(st.forms, draftKey(c), q.id))} data-next data-primary disabled={!!busy || ro || moving} onClick={next} className="phone:flex-1">
+            Next
+          </Button>
+        ) : qs.length > 0
+          ? // words alone may go too, whatever is still without an answer
+            btn(!all ? "Send" : qs.length > 1 ? `Send ${qs.length} answers` : "Send the answer", true, "submit", undefined, ok)
           : bs.length
             ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk && !tooMany(reply)))
             : btn("Send", true, "submit", undefined, ok)}
-        {/* there before the first word of an own answer, so that its box stays where it is */}
-        {q && mine && (q.multi || mine.otherOn || answered(mine)) && (
-          <Button main={!sends} data-next data-primary={!sends || undefined} disabled={off || !answered(mine)} onClick={next} className="phone:flex-1">
-            Next
-          </Button>
-        )}
         {bs.length > 0 && (reply.trim() || any) && btn("Send reply only", false, "submit", undefined, ok)}
         {"msg" in edits && !off && (
           <p data-replies-left className="m-0 text-note text-text-secondary">
             {edits.msg}
           </p>
         )}
-        {qs.length > 0 && sends && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SEND_KEYS}</kbd>}
+        {qs.length > 0 && !q && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SEND_KEYS}</kbd>}
       </div>
       {/* the pressed button shows it; a line here would move the bar */}
       <p role="status" data-click-status className="sr-only">
@@ -1062,6 +1074,7 @@ function Round({ d, k, h, went }: { d: Desk; k: string; h: HistoryRecord; went?:
               {q.text}
             </p>
           ))}
+          {h.why && <Reason text={h.why} className="m-0" />}
           {h.replies ? (
             <p data-record-replies className="m-0 text-text-secondary">
               With {h.replies === 1 ? "1 drafted reply" : `${h.replies} drafted replies`}.
@@ -1231,7 +1244,7 @@ function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }
           <div className="flex h-8 items-center justify-end gap-1.5 tap:h-11">
             {/* where the list stands beside the card, its rows are the way to another one */}
             {onAll && folded && <Place d={d} k={s.key} className="mr-auto flex" />}
-            {full && <ReplyButtons key={draftKey(c)} d={d} c={c} />}
+            {full && <ReplyButtons key={`${d.s.desk}:${draftKey(c)}`} d={d} c={c} />}
             {full && !d.ro && (
               <Button small aria-label={`Ask about this ${what}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>
                 <MessageSquare size={14} aria-hidden />
@@ -1289,7 +1302,11 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
   const room = useRoom(all, 46);
   const column = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   const notes = !!F && (hasContext(F) || arr(F.history).length > 0 || (updatesOf(F).length > 0 && !read));
-  const split = room && !!shown?.media;
+  const pics = d.pictures;
+  useSyncExternalStore(pics.subscribe, pics.version);
+  const items = pics.media(s.key, shown?.n, d.s.payload?.media);
+  // a file that is gone, or is no picture, has no column of its own
+  const split = room && !!shown?.media && (!items.length || items.some(visual));
   return (
     <article ref={all} aria-label={`${refOf(s)} ${titleOf(s)}`} className="@container flex min-h-0 flex-1 flex-col">
       <About d={d} />

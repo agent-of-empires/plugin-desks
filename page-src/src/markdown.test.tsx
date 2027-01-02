@@ -248,3 +248,24 @@ describe("the body sanitizer", () => {
     expect(hasFolds("the details are")).toBe(false);
   });
 });
+
+describe("the question of a card", () => {
+  const asked = (text: string) => {
+    const { container } = render(<Markdown text={text} ask={<i>why</i>} />);
+    return container.querySelector(".draft-md")!;
+  };
+  it("is the first paragraph, with the reason after it, in one text with the rest", () => {
+    const q = asked("Shall I follow [the plan][p]?\n\nIt has three steps.\n\n[p]: https://example.com/plan");
+    expect([...q.children].map((x) => [x.tagName, x.hasAttribute("data-lead")])).toEqual([["P", true], ["I", false], ["P", false]]);
+    expect(q.querySelector("[data-lead] a")!.getAttribute("href")).toBe("https://example.com/plan");
+    const code = asked("Run this on your Mac:\n```\nbrew update\n\nbrew upgrade\n```\nThen press Done.");
+    expect([code.querySelector("[data-lead]")!.textContent, code.querySelector("pre")!.textContent]).toEqual(["Run this on your Mac:", "brew update\n\nbrew upgrade\n"]);
+    expect(asked("Read the log:\n<details><summary>CI</summary>\n\nAll green.\n\n</details>").querySelector("details")!.textContent).toContain("All green.");
+  });
+  it("is none where the text starts with something else, or is long: the reason is over it", () => {
+    for (const text of ["- a list\n- of two", "A long story. ".repeat(20), ""]) {
+      const q = asked(text);
+      expect([q.querySelector("[data-lead]"), q.firstElementChild!.tagName]).toEqual([null, "I"]);
+    }
+  });
+});

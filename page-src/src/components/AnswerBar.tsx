@@ -33,7 +33,7 @@ export function AnswerBar({ children }: { children: ReactNode }) {
       // a question with its options gets more of it than a reply, which then grows into what the question leaves
       const form = el.querySelector<HTMLElement>("[data-form]");
       const most = Math.max(112, pane.clientHeight * (form ? 0.65 : 0.45));
-      el.style.maxHeight = phone ? "" : `${most}px`;
+      el.style.maxHeight = `${phone ? pane.clientHeight : most}px`;
       el.style.setProperty("--bar-most", phone ? "" : `${most - (form ? form.offsetHeight + 12 : 0)}px`);
       line();
     };
@@ -59,11 +59,11 @@ export function AnswerBar({ children }: { children: ReactNode }) {
         }}
         className={clsx(
           // under the boxes that open from the list, which has a layer of its own (z-10)
-          "sticky bottom-0 z-5 order-last -mx-5 mt-auto grid gap-2 border-t bg-surface-900 px-5",
+          "sticky bottom-0 z-5 order-last -mx-5 mt-auto grid flex-none gap-2 overflow-y-auto border-t bg-surface-900 px-5",
           phone
             ? "border-transparent py-2 data-held:border-surface-700 max-sm:-mx-4 max-sm:px-4 short:flex short:flex-wrap short:items-start short:gap-y-1"
             : // in a low window it scrolls, under its buttons (scroll-pb: what is scrolled to stays clear of them)
-              "scroll-pb-14 overflow-y-auto border-surface-700 pt-2.5 has-[[data-actions]:empty]:pb-2.5",
+              "scroll-pb-14 border-surface-700 pt-2.5 has-[[data-actions]:empty]:pb-2.5",
         )}
       >
         {children}

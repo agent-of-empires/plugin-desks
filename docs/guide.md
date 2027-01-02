@@ -252,8 +252,8 @@ Long lines wrap on the page and are copied as one line. A block with other marku
 drag over the text.
 
 **Answering on the page.** The choices stay at the lower edge while the card scrolls. Several questions come one at a time: a pick
-goes on to the next, a question that takes several has *Next*, and after the last one all your answers show, each to be changed with a
-press. Only *Send* sends them. *Reply*, in the bar under the card, opens a box for your own words, and the microphone beside it takes them
+goes on to the next, as *Next* does, and after the last one all your answers show, each to be changed with a press, and which questions
+are still open. Only *Send*, there, sends them. *Reply*, in the bar under the card, opens a box for your own words, and the microphone beside it takes them
 spoken; they go with a choice, or alone. A card with nothing to choose has the box open. A card always shows its whole text: scroll to read on.
 
 **Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
@@ -344,8 +344,8 @@ Under each desk are its cards and its jobs, as on **All**. What waits, is queued
 
 **Labels** are at the top of the list. In one, `Enter` ticks a card, or opens it on the line under it.
 
-**Answer a card.** `Enter` marks an option and goes on to the next question without an answer, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
-leaves a draft out. Beside *Send the answer* stands how many questions have one. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
+**Answer a card.** `Enter` marks an option, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
+leaves a draft out. Where a question takes one answer, a pick goes on to the next one that is open; where it takes several, it stays. Beside *Send the answer* stands how many questions have one. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
 seconds the orchestrator does not hear of it, and `u` takes it back with no confirm; until the orchestrator has read it,
 the card has *Undo*.
 

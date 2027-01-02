@@ -1105,7 +1105,7 @@ describe("the card", () => {
     expect(within(q1).getByText("Recommended")).toBeTruthy();
     expect(ask.querySelectorAll("[data-question]")).toHaveLength(1);
     expect(within(ask).getByText("1 of 3")).toBeTruthy();
-    expect(actionButtons()).toEqual([]); // the pick itself goes on
+    expect(actionButtons().map((b) => b.textContent)).toEqual(["Next"]);
     expect((await replyBox()).placeholder).toBe("Add a note (optional)");
   });
 
@@ -1118,12 +1118,11 @@ describe("the card", () => {
     const next = () => main().queryByRole("button", { name: "Next" }) as HTMLButtonElement | null;
     const own = () => main().queryByRole("textbox", { name: "Who: your own answer" });
     await t.user.click(option("q2", "Other"));
-    expect([document.activeElement === own(), next()!.disabled]).toEqual([true, true]);
+    expect([document.activeElement === own(), q()]).toEqual([true, "q2"]);
     await t.user.keyboard("Me");
     await t.user.click(next()!);
     expect(q()).toBe("q3");
     // any of these: it waits for Next
-    expect(next()!.disabled).toBe(true);
     await t.user.click(option("q3", "e2e"));
     await t.user.click(option("q3", "lint"));
     await t.user.click(next()!);
@@ -1142,10 +1141,34 @@ describe("the card", () => {
     ]);
   });
 
+  it("with keys alone, from the first question to Send: the focus goes along, and a note sends nothing before the last step", async () => {
+    const t = await openCard("w1");
+    const q = () => document.querySelector("[data-question]")?.getAttribute("data-question");
+    const held = () => document.activeElement?.closest("[data-question], [data-change]");
+    option("q1", "Push now").focus();
+    await t.user.keyboard(" ");
+    await t.user.type(await replyBox(), "Thanks{Control>}{Enter}{/Control}"); // goes on, and sends nothing
+    expect([sent(t.calls, "answer"), q()]).toEqual([[], "q2"]);
+    await t.user.click(main().getByRole("heading", { level: 3 }));
+    option("q2", "The session").focus();
+    await t.user.keyboard(" ");
+    main().getByRole("button", { name: "Next" }).focus();
+    await t.user.keyboard("{Enter}");
+    expect([q(), held()?.getAttribute("data-question")]).toEqual(["q3", "q3"]);
+    // one may be passed over: it shows as open at the end
+    main().getByRole("button", { name: "Next" }).focus();
+    await t.user.keyboard("{Enter}");
+    expect([q(), held()?.getAttribute("data-change")]).toEqual([undefined, "q1"]);
+    expect([...document.querySelectorAll("[data-change]")].map((x) => x.textContent)).toEqual(["PushPush nowChange", "WhoThe sessionChange", "ChecksNo answer yetChange"]);
+    await t.user.keyboard("{Enter}"); // Change, and back
+    expect([q(), (document.activeElement as HTMLInputElement).checked]).toEqual(["q1", true]);
+  });
+
   it("a reply alone sends, with the questions answered so far", async () => {
     const t = await openCard("w1");
     await t.user.click(option("q1", "Not yet"));
     await t.user.type(await replyBox(), "Wait for the demo");
+    for (const _ of ["q2", "q3"]) await t.user.click(await main().findByRole("button", { name: "Next" }));
     await t.user.click(main().getByRole("button", { name: "Send" }));
     expect(sent(t.calls, "answer")).toEqual([{ key: "w1", card: 2, answers: { q1: { picks: ["Not yet"] } }, text: "Wait for the demo" }]);
   });

@@ -4,6 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { kindsData } from "../harness/cardKinds";
 import { FULL } from "../harness/fixtures";
+import { PICTURES } from "../harness/pictures";
 import { actions, loaded, open, openReply, pageFrame, pick, tap, toReply, writeReply } from "./harness";
 import { iphone, keysOf } from "./iphone";
 
@@ -166,3 +167,73 @@ for (const [name, size] of [["a sideways phone", { width: 844, height: 390, touc
     await main.getByRole("button", { name: "Send 3 answers" }).click();
     await expect(frame.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   });
+
+test("a small phone: a long question with a note can be read from its start", async ({ page }) => {
+  const data = kindsData();
+  const q = data.full.three.card!.questions![0];
+  q.text = "Why it matters, in many words. ".repeat(10).trim();
+  q.options = ["One", "Two", "Three", "Four"].map((label) => ({ label, text: "What it means, and what it costs, in a line or two of its own." }));
+  const { frame } = await open(page, { width: 320, height: 460, touch: true, link: "three", data });
+  const main = await loaded(frame);
+  await writeReply(main, "A note.");
+  const pane = main.locator(".scroll-box");
+  await pane.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await main.locator("[data-answer-bar]").evaluate((e) => (e.scrollTop = 0));
+  const [top, start] = [(await pane.boundingBox())!.y, (await main.locator("[data-form-at]").boundingBox())!.y];
+  expect(start).toBeGreaterThanOrEqual(top);
+  await main.locator("[data-next]").scrollIntoViewIfNeeded();
+  await expect(main.locator("[data-next]")).toBeInViewport({ ratio: 1 });
+});
+
+test("a page that only reads shows every question", async ({ page }) => {
+  const data = kindsData();
+  data.payload.focus = structuredClone(data.full.three); // it asks for none itself
+  const { frame } = await open(page, { ...DESKTOP, link: "three", data, readOnly: true });
+  await expect((await loaded(frame)).locator("[data-question]")).toHaveCount(3);
+});
+
+test("desktop: a card whose only picture is gone is one column", async ({ page }) => {
+  const data = kindsData();
+  const media = { key: "pics", items: [{ kind: "file" as const, name: "gone.png", why: "its file is gone" }] };
+  const { frame } = await open(page, { ...DESKTOP, link: "pics", data, extra: { media: { pics: media } } });
+  const main = await loaded(frame);
+  await expect(main.getByText("its file is gone")).toBeVisible();
+  const [body, card] = [(await main.locator("[data-body]").boundingBox())!, (await main.locator("article").boundingBox())!];
+  expect(body.x - card.x).toBeLessThan(40);
+});
+
+test("phone: a reply stays with its card when a link opens another desk's card of the same key and number", async ({ page }) => {
+  const other = { ...structuredClone(FULL.w2), title: "Another desk's card" };
+  const { frame } = await open(page, { width: 390, height: 844, link: "w2" });
+  const main = await loaded(frame);
+  await page.evaluate((o) => {
+    const { payload, full } = (window as unknown as { __HARNESS: { review: { payload: { items: unknown[] }; full: Record<string, unknown> } } }).__HARNESS.review;
+    full.w2 = o;
+    payload.items.unshift(o);
+  }, other);
+  const follow = (to: string) => page.evaluate((link) => (window as unknown as { __push(e: string, d: unknown): void }).__push("link", { link }), to);
+  await main.locator("[data-write]").click();
+  const box = frame.locator("[data-sheet]").getByRole("textbox");
+  await box.fill("Only for the");
+  await follow("review.w2");
+  await expect(main.getByRole("heading", { level: 3 })).toHaveText("Another desk's card");
+  await box.fill("Only for the first desk.");
+  await frame.locator("[data-sheet]").getByRole("button", { name: "Done" }).click();
+  await expect(main.locator("[data-reply]")).toHaveCount(0);
+  await follow("build.w2");
+  await expect(main.locator("[data-reply]")).toHaveValue("Only for the first desk.");
+});
+
+test("a low wide window: the files under a picture scroll", async ({ page }) => {
+  const data = kindsData();
+  const file = (i: number) => ({ kind: "file" as const, name: `log-${i}.txt`, caption: "What this log shows, in many words. ".repeat(5).trim() });
+  const media = { ...PICTURES, key: "pics", items: [PICTURES.items[0], file(1), file(2), file(3)] };
+  const { frame } = await open(page, { width: 1440, height: 420, link: "pics", data, extra: { media: { pics: media } } });
+  const main = await loaded(frame);
+  await expect(main.locator("[data-media-item] img")).toBeVisible();
+  const [last, foot] = [main.locator("[data-media-item=file]").last(), main.locator("footer")];
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 0.9 });
+  expect((await last.boundingBox())!.y).toBeLessThan((await foot.boundingBox())!.y);
+  expect((await main.locator("[data-pictures]").boundingBox())!.height).toBeGreaterThan(60);
+});

@@ -2,7 +2,7 @@
 // still there after the page is loaded anew. The worker's side is played by harness/host.html.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { actions, card, loaded, open, openReply, type Opts, pageFrame, SHOTS, tap, toReply, uploads, writeReply } from "./harness";
+import { actions, card, loaded, open, openReply, type Opts, pageFrame, SHOTS, tap, toReply, toSend, uploads, writeReply } from "./harness";
 import { SIDEWAYS, UPRIGHT } from "./iphone";
 
 const WORDS = "The button overlaps the title on my phone. Can you fix it?";
@@ -380,6 +380,7 @@ test("desktop: a picture pasted or dropped goes with the answer; removing by key
   await expect(x).toBeFocused();
   await reply.fill("Like this?");
   await shot(page, "attach-reply-1440");
+  await toSend(main);
   await main.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => actions(page, "answer")).toEqual([{ key: "w1", card: 2, text: "Like this?", files: [expect.stringMatching(/^[0-9a-f]{32}$/)] }]);
   expect(errors).toEqual([]);

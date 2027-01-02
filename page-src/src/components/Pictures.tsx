@@ -146,7 +146,7 @@ export function Pictures({ d, k, card, fill }: { d: Desk; k: string; card?: Card
         </div>
       )}
       {rest.length > 0 && (
-        <ul className="m-0 flex-none list-none space-y-2 px-5 py-2 max-sm:px-4">
+        <ul className={clsx("m-0 flex-none list-none space-y-2 px-5 py-2 max-sm:px-4", fill && "max-h-2/5 overflow-y-auto")}>
           {rest.map(({ m, i }) => {
             const Icon = ICON[m.kind] || FileIcon;
             return (

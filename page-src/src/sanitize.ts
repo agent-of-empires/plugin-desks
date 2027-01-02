@@ -117,5 +117,21 @@ function settle() {
 export const REMARK = [remarkGfm, remarkBreaks];
 export const REHYPE = [taskBoxes, rehypeRaw, [rehypeSanitize, SCHEMA], settle] as const;
 
+/** A question, or a paragraph of its size: longer, it reads better in the size of the text. */
+const LEAD_MAX = 240;
+const words = (n: El): string => n.value ?? (n.children || []).map(words).join("");
+/** After all else, for a card: marks a first paragraph that asks, and makes a place for the reason after it, or over a
+ *  text that starts otherwise. The body stays one text, so links, code and folds in it stay whole. */
+function lead() {
+  return (tree: El) => {
+    const all = (tree.children ||= []);
+    const i = all.findIndex((c) => c.type !== "text" || c.value?.trim());
+    const asks = all[i]?.tagName === "p" && words(all[i]).trim().length <= LEAD_MAX;
+    if (asks) all[i].properties = { ...all[i].properties, dataLead: "" };
+    all.splice(asks ? i + 1 : 0, 0, { type: "element", tagName: "hr", properties: { dataReason: "" }, children: [] });
+  };
+}
+export const REHYPE_CARD = [...REHYPE, lead] as const;
+
 /** Whether a body has folds of its own, so the page shows it whole. */
 export const hasFolds = (text: string) => /<details[\s>]/i.test(text);

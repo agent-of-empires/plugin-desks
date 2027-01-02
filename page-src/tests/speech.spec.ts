@@ -1,7 +1,7 @@
 // Dictation: aoe records and the page writes what it hears into the text box whose microphone was pressed. The test
 // plays the Speech server (__heard in harness/host.html).
 import { expect, test, type Page } from "@playwright/test";
-import { actions, card, loaded, open, openReply, SHOTS, tap, toReply, writeReply } from "./harness";
+import { actions, card, loaded, open, openReply, SHOTS, tap, toReply, toSend, writeReply } from "./harness";
 import type { Item } from "../src/types";
 import { UPRIGHT } from "./iphone";
 
@@ -25,6 +25,7 @@ async function shot(page: Page, name: string) {
 test("desktop: a reply is spoken into its box, and its buttons wait for the final text", async ({ page }) => {
   const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w1", extra: { speech: {} } });
   const main = await loaded(frame);
+  await toSend(main);
   const reply = await openReply(main);
   const send = main.getByRole("button", { name: "Send", exact: true });
   await shot(page, "speech-desktop-reply");
@@ -56,6 +57,7 @@ test("desktop: a held answer has the dictated words, Undo brings them back, and 
     await heard(page, "done", words);
   };
   const send = main.getByRole("button", { name: "Send", exact: true });
+  await toSend(main);
   await dictate("Tests first.");
   await send.click();
   await frame.locator("[data-given]").getByRole("button", { name: "Undo" }).click({ delay: 450 });

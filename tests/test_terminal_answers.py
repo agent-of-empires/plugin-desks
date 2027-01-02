@@ -168,7 +168,8 @@ class Answer(unittest.TestCase):
         self.type("\r")
         at = lambda: self.app.right.target()
         self.assertEqual((self.app.draft(TO).picks, at()["q"], at()["label"]), ({"q1": ["One"]}, "q2", "Unit"))
-        self.type("\r", wait=0.1)  # the second press of a double one
+        for _ in range(8):
+            self.type("\r", wait=0.1)  # the second press of a double one, or the key held down
         self.assertNotIn("q2", self.app.draft(TO).picks)
         self.type("\r")
         self.assertEqual((self.app.draft(TO).picks["q2"], at()["label"]), (["Unit"], "Unit"))  # more of these may be picked

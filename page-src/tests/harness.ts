@@ -248,6 +248,15 @@ export async function pick(main: Locator, id: string, ...labels: string[]) {
   await main.page().waitForTimeout(450);
 }
 
+/** Past the questions that are left, to the step that sends. */
+export async function toSend(main: Locator) {
+  const next = main.locator("[data-next]");
+  while (await next.count()) {
+    await next.click();
+    await main.page().waitForTimeout(450); // so soon after, a press would be the second one of a double click
+  }
+}
+
 /** The card's session, opened from the one button for it: in the context, which has a button where there is no room beside the card. */
 export async function openSession(main: Locator) {
   const context = main.getByRole("button", { name: "Context" });

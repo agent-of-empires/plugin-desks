@@ -1,7 +1,7 @@
 import { createContext, useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { ImagesCtx, goesTo, webUrl } from "../links";
-import { REHYPE, REMARK, TONES } from "../sanitize";
+import { REHYPE, REHYPE_CARD, REMARK, TONES } from "../sanitize";
 import type { MediaItem } from "../types";
 import { toCopy, useCopy } from "../useCopy";
 import { CopyMark } from "./ui";
@@ -79,6 +79,9 @@ function Block({ text, children }: { text: string; children: ReactNode }) {
     </div>
   );
 }
+
+/** What stands after the question of a card. */
+const ReasonCtx = createContext<ReactNode>(null);
 
 const InLinkCtx = createContext(false);
 /** Opens a picture of the text in the viewer. */
@@ -161,6 +164,8 @@ function Anchor({ href, text, image, children }: { href?: string; text: string; 
 
 // one set for every body, so a fold keeps its element (and focus) across renders
 const COMPONENTS: Components = {
+  p: ({ node, children }) => (node?.properties?.dataLead === "" ? <p data-lead className="text-title leading-snug font-medium">{children}</p> : <p>{children}</p>),
+  hr: ({ node }) => (node?.properties?.dataReason === "" ? <ReasonCtx.Consumer>{(reason) => reason}</ReasonCtx.Consumer> : <hr />),
   a: ({ href, node, children }) => (
       <Anchor href={href} text={textOf(node as Node)} image={hasImage(node as Node)}>
         {children}
@@ -195,8 +200,9 @@ const COMPONENTS: Components = {
 /** What the viewer needs only for a card's attached media. */
 const NO_MEDIA = { pics: { get: () => null, retry: () => {} }, readOnly: false, playing: false, setPlaying: () => {}, original: false, setZoomed: () => {} };
 
-/** A body as GitHub will render it: GFM, single newlines as breaks, and the HTML SCHEMA allows. */
-export function Markdown({ text, folds, cut = false }: { text: string; folds?: Folds; cut?: boolean }) {
+/** A body as GitHub will render it: GFM, single newlines as breaks, and the HTML SCHEMA allows. `ask`: it is a card's,
+ *  whose first paragraph asks; this stands after it. */
+export function Markdown({ text, folds, cut = false, ask }: { text: string; folds?: Folds; cut?: boolean; ask?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const from = useRef<HTMLElement>(null);
   const [shown, setShown] = useState<{ items: MediaItem[]; at: number } | null>(null);
@@ -210,9 +216,11 @@ export function Markdown({ text, folds, cut = false }: { text: string; folds?: F
       <OpenCtx value={open}>
         <div ref={box} className="draft-md">
           <WholeCtx value={!cut}>
-            <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE as never} components={COMPONENTS}>
-              {text}
-            </ReactMarkdown>
+            <ReasonCtx value={ask}>
+              <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={(ask === undefined ? REHYPE : REHYPE_CARD) as never} components={COMPONENTS}>
+                {text}
+              </ReactMarkdown>
+            </ReasonCtx>
           </WholeCtx>
         </div>
       </OpenCtx>

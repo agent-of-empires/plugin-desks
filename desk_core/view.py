@@ -481,7 +481,7 @@ def ask(w, it, c, page):
     shows = [r for m in (it.get("card") or {}).get("media") or [] for r in picture(w, it, m)]
     out = [{"title": "Pictures and video", "rows": shows}, {"rows": [*first, *text_rows(c.get("body"))]}]
     if c.get("why"):
-        out.append({"rows": [{"text": f"Why it recommends this: {c['why']}", "style": "dim"}]})
+        out.append({"rows": reason(c)})
     if c.get("diff"):
         out.append({"title": "Change", "rows": [*places.diff_rows(c["diff"]), {"text": "Not in use until you approve it. Any agent on this "
                     "machine can propose a change: approve only one you want.", "style": "dim"}]})
@@ -573,9 +573,13 @@ def update(x):
     return [{"text": f"{when(x.get('at'))} {you}{r['text']}".strip()} if i == 0 else r for i, r in enumerate(text_rows(x["text"]))]
 
 
+def reason(c):
+    return [{"text": f"Why it recommends this: {c['why']}", "style": "dim"}] if c.get("why") else []
+
+
 def record(h):
     out = [{"text": " · ".join(x for x in (f"Card {h.get('n')}", when(h.get("at")), CLOSED.get(h.get("closed"))) if x), "style": "head", "round": h.get("n")},
-           *text_rows(h.get("body"))]
+           *text_rows(h.get("body")), *reason(h)]
     out += [{"text": f"{q['header']}: {q['text']}"} for q in h.get("questions") or []]
     if h.get("answer"):
         out += [{"text": answered(h["answer"])}, *answer_rows(h["answer"])]
