@@ -34,7 +34,7 @@ from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
-from .orchestrator import ADDRESS, Orchestrator, clip, folder_name
+from .orchestrator import ADDRESS, Orchestrator, clip, folder_name, has_view_flags, view_argv
 from .rpc import HostError, log
 from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, latest, left_status, message, ordered, own_words, status_line, words_id
 from .store import HISTORY_MAX, Store, write_json, write_text
@@ -51,6 +51,7 @@ LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
 LINE_GAP = 60  # seconds between two looks at what a session writes, after one that woke the orchestrator
 DEFAULT_PROFILE_RETRY = 300  # seconds before aoe is asked again for a default profile it could not name
+NAME = "NAME"  # in a suggested `aoe add` of the structured view that no agent is chosen for: aoe refuses it as it stands
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
@@ -626,7 +627,7 @@ class Worker:
             how = f"low, {left} requests left" if left < QUOTA_FLOOR else "used up"
             raise CommandError(f"Not started: GitHub quota {how} until {watch.iso_at(until)}.")
 
-    def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None):
+    def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None, flags=False):
         """What the desk owns of a start: the item, the project, the branch and base, the brief
         written, and the attach params. How the session is started (profile, sandbox, agent,
         model, any aoe add flag) is the orchestrator's choice, from the desk instructions; the
@@ -639,15 +640,15 @@ class Worker:
                 **({"branch": branch} if branch else {}), **({"base": base} if branch and base else {}),
                 "brief": str(path),
                 "attach": {"key": item["key"], "session": "<id>", "role": role, "brief": slug},
-                "suggestion": self.suggest_add(project, title, branch=branch, base=base, opts=opts)}
+                "suggestion": self.suggest_add(project, title, branch=branch, base=base, opts=opts, flags=flags)}
 
     def sandboxed(self, opts):
         """Whether a start with these options is in a sandbox: as it says, else as the desk suggests."""
         return self.cfg["sandbox"] if opts.get("sandbox") is None else opts["sandbox"]
 
-    def view(self, s=None):
-        """"acp" or "terminal": the view of a session started with the settings `s`, else with the ones set now."""
-        return "acp" if (orch_settings(self.settings) if s is None else s).get("acp") else "terminal"
+    def view(self):
+        """"acp" or "terminal": the view that the settings ask for now."""
+        return "acp" if orch_settings(self.settings).get("acp") else "terminal"
 
     def effective_orch_settings(self):
         """The normalized orchestrator settings for this desk: global defaults plus its own agent/model override."""
@@ -671,15 +672,20 @@ class Worker:
         """What the orchestrator is started with: the effective settings."""
         return self.effective_orch_settings()
 
-    def suggest_add(self, project, title, branch=None, base=None, opts=None):
-        """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
+    def view_flags(self):
+        """Whether aoe has its view flags (has_view_flags), with the state lock given up: look again at what may have changed."""
+        with self.lock.released():
+            return has_view_flags(self.cfg)
+
+    def suggest_add(self, project, title, branch=None, base=None, opts=None, flags=False):
+        """An example `aoe add` for a start, marked as one: the orchestrator builds its own. flags: view_flags, of the aoe it names."""
         opts = opts or {}
         sandbox = self.sandboxed(opts)
         tool = opts.get("tool") or opts.get("agent")
         acp = self.view() == "acp"
-        add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, "--structured-view" if acp else "--terminal-view",
-               *(["--tool", tool] if tool else []),
+        tool = tool or (NAME if acp and not flags else None)
+        add = [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
+               "-t", title, "-g", self.desk.group, *view_argv(acp, tool, flags), *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
                # never -y; only a named claude gets its mode flag, which another agent refuses
@@ -689,11 +695,12 @@ class Worker:
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
                          "agent, model, any aoe add flag; one on the host has --no-sandbox in place of -s, since without "
                          "either aoe's default decides), then attach it with the profile you used and whether "
-                         "it is sandboxed")}
+                         "it is sandboxed" + (f'; {NAME} stands for the agent, the same in --tool and --agent' if tool == NAME else ""))}
 
     # plumbing -------------------------------------------------------------------------------
     def make_orch(self):
         o = Orchestrator(self.store.data["orch"], self.call, self.cfg, self.spawn, desk=self.desk)
+        o.view_flags = self.view_flags
         o.paused = lambda: self.paused() or self.retired()  # no message to the orchestrator and no new one
         o.waits_for_list = lambda: self.host.listing.holds(self)
         o.missing = lambda sid: self.host.listing.missing(self, sid)
@@ -898,6 +905,13 @@ class Worker:
         self.host.attachments.saved(self)
         return True
 
+    def no_room(self):
+        """Why a command that needs room is refused now, or "". The orchestrator then hears when there is room again."""
+        why = self.host.no_room(w=self)
+        if why:
+            self.orch.st["refused"] = True
+        return why and f'{why} Send it again once a "room" event says that the desk can save'
+
     def refusal(self, params, who, what="Nothing changed"):
         return self.host.refusal(params, who, what, self)
 
@@ -913,9 +927,8 @@ class Worker:
         t0 = time.monotonic()
         with self.lock:
             self.orch.seen()
-            if name.split(".", 1)[1] in commands.NEED_ROOM and (why := self.host.no_room(w=self)):
-                self.orch.st["refused"] = True
-                out = {"ok": False, "error": f"{why} Send it again once a \"room\" event says that the desk can save"}
+            if name.split(".", 1)[1] in commands.NEED_ROOM and (why := self.no_room()):
+                out = {"ok": False, "error": why}
             else:
                 out = commands.run(self, name, {} if params is None else params)
             saved = self.save()
@@ -2063,8 +2076,8 @@ class Worker:
         return None if st["kind"] == "error" and self.orch.retrying() else {**st, "line": ADDRESS.sub("…", st["line"])}
 
     def orch_view(self):
-        """The view the running orchestrator was started in, from the settings it was started with."""
-        return self.view(self.store.data["orch"].get("settings") or {})
+        """The view the running orchestrator is in."""
+        return "acp" if self.orch.structured() else "terminal"
 
     def orch_stopped(self):
         """Whether a quota, an API error or a sign-in holds the orchestrator up, read afresh from its pane or history. Also when

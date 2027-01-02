@@ -9,6 +9,7 @@ from unittest import mock
 from desk_core import definition, designer, orchestrator, roster
 from desk_core.rpc import HostError
 from desk_core.store import Store
+from tests.helpers import while_asked
 from tests.test_desks import Desks
 
 FORM = {"name": "Release desk", "purpose": "A release every other week; ask me before it tags.", "icon": "rocket"}
@@ -87,6 +88,14 @@ class Beside(Designs):
     def redo(self):
         """The page's Start over, as the thread of the page's actions runs it."""
         self.host.handle("design.redo", {"n": 1, "origin": "dashboard", "by": "tab.1"})
+
+    def test_one_dropped_while_aoe_is_asked_for_its_flags_starts_nothing(self):
+        x = {"n": 9, "title": "Notes", "form": {}, "notes": []}
+        designer = self.host.designer
+        designer.designs.append(x)
+        with self.host.lock, while_asked(self.host.lock, lambda: designer.designs.remove(x)) as asked:
+            designer.create(x)
+        self.assertEqual((asked, self.ran), ([True], []))
 
     def test_a_design_started_over_while_its_line_goes_still_briefs_the_new_session(self):
         def redo():
@@ -182,8 +191,8 @@ class Draft(Designs):
         self.assertEqual((page["designs"], page["acks"]["tab.1"]), ([{"n": 1, "title": "Release desk", "icon": "rocket", "state": "starting"}], "manage"))
         ((argv, _),) = self.ran
         self.assertEqual(argv[1:] if argv[1] == "add" else argv[3:], [
-            "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--no-sandbox", "--tool", "claude",
-            "--extra-args", "--permission-mode auto --model opus", "-l"])
+            "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--no-sandbox", "--tool", "claude",
+            "--model", "opus", "--extra-args", "--permission-mode auto --model opus", "-l"])
         self.ended()
         self.assertEqual(self.designs(), [(1, "working")])
         at = self.aoe / "artifacts" / "D1"

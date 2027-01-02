@@ -1,9 +1,12 @@
 """Shared test fixtures: a fake GitHub (no network, no gh) and object builders."""
 import base64
+import contextlib
 import json
 import os
 import random
 import struct
+import subprocess
+import threading
 import zlib
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -53,6 +56,42 @@ class FakeGh:
 
     def get_cached(self, path, etag=None):  # the GitHub watch's reads: nothing there
         return 200, self.get(path), None
+
+
+def an_aoe(path, *flags):
+    """A stand-in for the aoe CLI at `path`, whose `add --help` lists `flags`."""
+    path.write_text("#!/bin/sh\n" + "".join(f"echo '      {f}'\n" for f in flags))
+    path.chmod(0o755)
+    return str(path)
+
+
+@contextlib.contextmanager
+def while_asked(lock, do):
+    """While aoe is asked for its view flags, another thread has the state lock and runs `do`. Yields how often that was."""
+    run, asked = subprocess.run, []
+
+    def other():
+        if lock.lock.acquire(timeout=5):
+            lock.lock.release()
+            with lock:
+                do()
+            asked.append(True)
+
+    def ask(argv, *a, **kw):
+        if argv[-1] != "--help":
+            return run(argv, *a, **kw)
+        t = threading.Thread(target=other)
+        t.start()
+        t.join()
+        return subprocess.CompletedProcess(argv, 0, "      --structured-view\n      --terminal-view\n", "")
+    with mock.patch("subprocess.run", ask):
+        yield asked
+
+
+def aoe_add(argv, answer):
+    """(code, out, err) of an `aoe add`, with the line that aoe 1.32.0 ends with for a session in the structured view."""
+    code, out, err = answer
+    return code, f"{out}\nStructured session lifecycle is managed by the Daemon.\n" if code == 0 and "--agent" in argv else out, err
 
 
 def by_terminal(host, params):
