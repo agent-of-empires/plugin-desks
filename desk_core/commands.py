@@ -74,22 +74,22 @@ def events(w, p):
                                "that reply once more")
         ack = int(ack)
     closed = w.host.dreams.closed(w)  # this gives up the lock: everything else is after it
-    mark = w.mark()
-    w.orch.acknowledge(ack)
-    out = w.orch.take()
-    read = [(it["answer"].get("by"), it) for it in w.answered() if not it["answer"].get("holdUntil")]
-    answers = [w.take_answer(it) for _, it in read]
-    for (by, it), a in zip(read, answers):  # one press on cards that share a label
-        if rest := by and [x["key"] for b, x in read if b == by and x is not it]:
-            a["with"] = rest[:WITH_MAX]
-    rest = [e for e in out["events"] if e.get("type") not in ("answer", "dream")]
-    res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
-                                         "changes": out["changes"]})}
-    res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
-                      for x in w.to_purge()]  # as things stand now, not kept with the batch
-    res["events"] += [] if closed else w.host.dreams.question(w)  # the last, and never again
-    if why := w.kept(mark):  # read only once that is saved: else a restart would give the same answers again, as new ones
-        raise CommandError(w.refused(why))
+    with w.whole() as done:  # read only once that is saved: else a restart would give the same answers again, as new ones
+        w.orch.acknowledge(ack)
+        out = w.orch.take()
+        read = [(it["answer"].get("by"), it) for it in w.answered() if not it["answer"].get("holdUntil")]
+        answers = [w.take_answer(it) for _, it in read]
+        for (by, it), a in zip(read, answers):  # one press on cards that share a label
+            if rest := by and [x["key"] for b, x in read if b == by and x is not it]:
+                a["with"] = rest[:WITH_MAX]
+        rest = [e for e in out["events"] if e.get("type") not in ("answer", "dream")]
+        res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
+                                             "changes": out["changes"]})}
+        res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
+                          for x in w.to_purge()]  # as things stand now, not kept with the batch
+        res["events"] += [] if closed else w.host.dreams.question(w)  # the last, and never again
+    if done.why:
+        raise CommandError(w.refused(done.why))
     for a in answers:
         if not a.get("label"):  # a press on a label sends nothing of the card's own reply
             w.host.attachments.sent(f"reply {w.desk.id} {a['key']}@{a['card']}")
@@ -1034,6 +1034,8 @@ def instructions_put(w, p):
 
 # refused while the disk is almost full; the others read, or make room
 NEED_ROOM = {"view.set", "item.put", "item.update", "card.put", "session.plan", "session.attach", "instructions.put"}
+# saved by the time they answer, as a whole
+SAVED = {"events"}
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 from desk_core import commands, dream
+from desk_core.store import Store
 from tests.base import Case
 from tests.test_desks import Desks
 
@@ -426,6 +427,25 @@ class Night(Desks):
         for i, pr in enumerate((first, second)):
             self.wrote((i, 0, "dana", f"Please split this up, part {i}."), pr=pr)
         self.tick(hours=24)
+
+    def test_an_approval_that_ends_the_open_question_is_read_with_one_save(self):
+        self.review_night()
+        self.assertTrue(self.w.store.data["dream"]["asked"])
+        key = self.w.propose_rules(RULES, "No more reviews.")["key"]
+        self.w.handle("answer", {"key": key, "card": 1, "button": "Approve", "diff": True, "origin": "dashboard"})
+        Case.hold_ends(self.w)
+        real = self.w.store.save
+
+        def save():  # the disk is full once the reply is made
+            if any(x["kind"] == "answers" for x in self.w.orch.st["sent"]):
+                raise OSError(28, "No space left on device")
+            real()
+        with mock.patch.object(self.w.store, "save", save):
+            self.assertIn("the disk is full", commands.run(self.w, "build.events", {})["error"])
+        for data in (self.w.store.data, Store(self.w.store.path).data):  # here, and after a restart
+            self.assertEqual(data["items"][key]["answer"]["button"], "Approve")
+            self.assertTrue(data["dream"]["asked"])
+        self.assertEqual([a["key"] for a in commands.run(self.w, "build.events", {})["answers"]], [key])
 
     def test_the_switch_reaches_desks_that_are_off_or_removed(self):
         away = {"off": lambda: self.set("build", False), "removed": lambda: self.host.handle("desk.remove", {"desk": "build", "origin": "dashboard"})}

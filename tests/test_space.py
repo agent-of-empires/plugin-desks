@@ -125,10 +125,10 @@ class Space(Desks):
             at = self.w.store.items[self.key]["answer"]["at"]
             self.assertEqual(self.host.act({"method": "undo", "desk": "build", "key": self.key, "at": at}), {"ok": False, "error": UNCHANGED}, "in the terminal")
             self.assertEqual(json.dumps(self.w.store.data), before)
-        self.restart()
-        self.w = self.host.workers["build"]
+            self.assertEqual(self.w.msgs[self.key][0], UNCHANGED)
         self.assertEqual(self.w.store.items[self.key]["answer"]["button"], "Start")
-        self.assertEqual(self.act("undo", key=self.key), "")
+        self.assertEqual(self.saved()["items"][self.key]["answer"]["button"], "Start")  # so has a restart
+        self.assertEqual(self.act("undo", key=self.key), "", "the old refusal is gone")
         self.assertEqual((self.saved()["items"][self.key]["answer"], self.saved()["items"][self.key]["state"]), (None, "open"))
 
     def test_an_undo_of_several_counts_on_the_desks_that_could_save_it_and_can_be_pressed_again(self):
@@ -144,6 +144,46 @@ class Space(Desks):
         self.assertEqual((self.saved()["items"][self.key]["answer"]["by"], self.host.labels.public()["left"]), ("p.1", 1))
         self.act("undo", "all", at="p.1")
         self.assertEqual((self.host.labels.said["back"], self.saved()["items"][self.key]["answer"]), (1, None))
+
+    def test_an_undo_of_several_says_why_for_each_desk(self):
+        other, notes = self.put_card("notes", "Second"), self.host.workers["notes"]
+        self.act("answer", "all", label="x", by="p.1", button="Start", cards=[["build", self.key, 1], ["notes", other, 1]])
+        with self.full(), mock.patch.object(notes.store, "save", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+            self.act("undo", "all", at="p.1")
+        denied = "Nothing changed: the desk can't save right now (Permission denied). Try again later."
+        self.assertEqual(self.host.labels.said["note"], f"Nothing taken back. Not First: {UNCHANGED} Not Second: {denied}")
+
+    def test_what_is_taken_back_leaves_the_queue_its_own_events(self):
+        self.act("answer", key=self.key, card=1, button="Start")
+        self.w.event({"type": "message", "text": "Hi"}, wake=None)
+        (before,) = self.w.orch.st["events"]  # as a message on its way holds it, to mark it told
+        with self.full():
+            self.act("undo", key=self.key)
+            self.run_("events")
+        self.assertIs(self.w.orch.st["events"][0], before)
+
+    def test_a_reply_that_is_saved_says_nothing_of_the_disk(self):
+        self.given()
+        real, times = self.w.store.save, []
+
+        def once():
+            times.append(1)
+            if len(times) > 1:
+                raise FULL
+            real()
+        with mock.patch.object(self.w.store, "save", once):
+            out = self.run_("events")
+        self.assertEqual((out["ok"], "notSaved" in out), (True, False))
+
+    def test_a_question_refused_to_the_orchestrator_is_called_again_after_a_restart(self):
+        self.act("ask", key=self.key, text="Why?")
+        for ev in self.w.orch.st["events"]:
+            ev["told"] = True
+        self.w.save()
+        with self.full():
+            self.assertFalse(self.run_("events")["ok"])
+        self.restart()
+        self.assertEqual([ev["type"] for ev in self.host.workers["build"].orch.unread()], ["question"])
 
     def test_events_hands_out_nothing_that_is_not_saved_and_then_all_of_it_as_new(self):
         self.given()
@@ -161,7 +201,7 @@ class Space(Desks):
         self.w.save()
         self.restart()
         self.w = self.host.workers["build"]
-        self.assertEqual([ev["type"] for ev in self.w.orch.unread()], ["answer"], "called again")
+        self.assertEqual([ev["type"] for ev in self.w.orch.unread()], ["answer", "question"], "called again")
         out = self.run_("events")
         self.assertEqual([(a["key"], a["button"], a["text"]) for a in out["answers"]], [(self.key, "Start", "Now")])
         self.assertEqual((out["notes"], [e["text"] for e in out["events"] if e["type"] == "question"]), (["a note"], ["Why?"]))
