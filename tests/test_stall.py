@@ -261,6 +261,30 @@ class AcpStall(Case):
             self.assertEqual(s["lastStatus"], now)
         self.assertEqual(self.told(), ["Idle"])
 
+    def test_an_event_while_the_desk_asks_wins_over_the_answer(self):
+        for during in ("sessions.list", "probe"):  # both give up the lock
+            for answer, to, events in (("Running", "Idle", ["Idle"]), ("Idle", "Running", [])):
+                with self.subTest(during=during, answer=answer, to=to):
+                    s = self.saved(answer)
+                    self.shown(answer)
+                    s["acp"], self.asked = during != "probe", False
+                    call, run = self.w.call, self.w.run_aoe
+
+                    def change(now):
+                        if self.asked and now:
+                            self.asked = False
+                            self.w.handle("session.status.changed", {"session_id": "S1", "to": to, "at": "2026-12-15T12:00:01Z"})
+
+                    def calls(m, p=None, **kw):
+                        change(m == during)
+                        self.asked = self.asked or m == "sessions.status.list"
+                        return call(m, p, **kw)
+                    self.w.call = calls
+                    self.w.run_aoe = lambda args, timeout=60: change(during == "probe" and "status" in args) or run(args, timeout)
+                    self.w.start()
+                    self.w.sync_sessions()
+                    self.assertEqual((s["lastStatus"], self.told()), (to, events))
+
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()
         self.acp()

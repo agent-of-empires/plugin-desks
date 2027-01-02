@@ -2499,6 +2499,8 @@ class Worker:
                     self.orch.nudge()
         self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
+            if row.get("at") and sid in self.heard:
+                continue  # an event came while the desk asked
             if row.get("live"):
                 self.heard[sid] = row.get("at")
             self.session_status(sid, status, row)
@@ -2517,7 +2519,7 @@ class Worker:
         for sid in [sid for sid in ask if shown.get(sid)]:
             acp = self.is_acp(sid, self.profile_of(sid))
             if acp is False:
-                self.heard[sid] = None  # a terminal one: the listing has its status
+                self.heard.setdefault(sid, None)  # a terminal one: the listing has its status
             else:  # without an answer on the view its stored status is not believed either: the next listing asks again
                 out[sid] = {"status": shown[sid] if acp else None, "live": True, "at": ts(got["at"])}
         return out
