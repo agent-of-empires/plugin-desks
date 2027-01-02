@@ -328,6 +328,20 @@ class Details(unittest.TestCase):
         self.assertNotIn("cut", tight["focus"]["card"])
         self.assertLessEqual(state.size(tight), limit)
 
+    def test_pane_names_stay_when_row_trims_bring_a_large_desk_under_the_limit(self):
+        from desk_core import state
+        items = {"w1": {"key": "w1", "title": "Focus", "state": "open", "feed": [], "history": []}}
+        for i in range(250):
+            items[f"w{i + 2}"] = {"key": f"w{i + 2}", "title": f"Item {i} " + "t" * 100, "state": "open",
+                                  "note": "n" * 300, "feed": [], "history": []}
+        data = {"items": items, "orch": {"order": list(items.keys())}, "sessions": {}}
+        names = ["diff", "terminal", "agent", "links"]
+        self.assertGreater(state.size(state.build(data, focus_key="w1", limit=10_000_000, panes=names)), 64_512)
+        out = state.build(data, focus_key="w1", limit=64_512, panes=names)
+        self.assertTrue(any(len(s.get("note", "")) == 80 for s in out["items"]), "the rows were not trimmed")
+        self.assertEqual(out["focus"]["panes"], names)
+        self.assertLessEqual(state.size(out), 64_512)
+
 
 class Request(unittest.TestCase):
     """desks.panes through the host, as the page asks it."""

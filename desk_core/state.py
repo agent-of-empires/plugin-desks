@@ -412,10 +412,7 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         if latest and size({**payload, "latest": latest}) <= limit:
             payload["latest"] = latest
         return payload
-    if payload.get("focus"):  # pane names are optional: drop them before trimming rows or card text
-        payload["focus"].pop("panes", None)
-    for d in (payload.get("details") or {}).values():
-        d.pop("panes", None)
+    held = hold_panes(payload)  # pane names are optional: drop them before trimming, and put back what fits after
     payload["items"] = short(payload["items"])
     if size(payload) > limit:  # the last-answer marker is optional: drop it before dropping rows
         for s in payload["items"]:
@@ -472,7 +469,33 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
                  "closedAt": it.get("closedAt") or None}
                 for it in order if group_of(it, desk) == "done" and it["key"] not in kept]
         payload["omittedDoneRev"] = omitted_done_rev(rows)
+    restore_panes(payload, held, limit)
     return payload
+
+
+def hold_panes(payload):
+    """The pane names removed from the payload before trimming: {focus: names, details: {key: names}}."""
+    held = {}
+    f = payload.get("focus")
+    if f and "panes" in f:
+        held["focus"] = f.pop("panes")
+    for k, d in (payload.get("details") or {}).items():
+        if "panes" in d:
+            held.setdefault("details", {})[k] = d.pop("panes")
+    return held
+
+
+def restore_panes(payload, held, limit):
+    """Put back the pane names the trims left room for, the focused item first, then its details."""
+    if not held:
+        return
+    f = payload.get("focus")
+    if "focus" in held and f and "cut" not in f and size({**payload, "focus": {**f, "panes": held["focus"]}}) <= limit:
+        f["panes"] = held["focus"]
+    for k, names in (held.get("details") or {}).items():
+        d = (payload.get("details") or {}).get(k)
+        if d and size({**payload, "details": {**payload["details"], k: {**d, "panes": names}}}) <= limit:
+            d["panes"] = names
 
 
 def omitted_done_rev(rows):
