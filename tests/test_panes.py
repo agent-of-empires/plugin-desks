@@ -328,6 +328,29 @@ class Details(unittest.TestCase):
         self.assertNotIn("cut", tight["focus"]["card"])
         self.assertLessEqual(state.size(tight), limit)
 
+    def test_a_large_desk_keeps_the_pane_names_through_the_row_trims(self):
+        from desk_core import state
+        items = {f"k{i}": {"key": f"k{i}", "title": f"Done {i} " + "t" * 150, "state": "done", "stage": "done",
+                           "note": "n" * 250, "result": f"r{i} " + "r" * 350, "feed": [], "history": [],
+                           "updatedAt": "1"} for i in range(239)}
+        items["k244"] = {"key": "k244", "title": "Open", "state": "open", "feed": [], "history": [],
+                         "updatedAt": "2"}
+        data = {"items": items, "orch": {"order": ["k244", *[f"k{i}" for i in range(239)]]}, "sessions": {}}
+        names = ["diff", "terminal", "agent", "links"]
+        out = state.build(data, focus_key="k244", limit=64_512, panes=names)
+        self.assertGreater(out["omitted"], 0)
+        self.assertLessEqual(state.size(out), 64_512)
+        self.assertEqual(out["focus"]["panes"], names)
+
+    def test_a_small_desk_still_carries_the_pane_names(self):
+        from desk_core import state
+        items = {k: {"key": k, "title": k, "state": "open", "feed": [], "history": []} for k in ("w1", "w2")}
+        data = {"items": items, "orch": {"order": ["w1", "w2"]}, "sessions": {}}
+        names = ["diff", "terminal"]
+        out = state.build(data, focus_key="w1", panes=names, avail=lambda it: ["diff"])
+        self.assertEqual(out["focus"]["panes"], names)
+        self.assertEqual(out["details"]["w2"]["panes"], ["diff"])
+
 
 class Request(unittest.TestCase):
     """desks.panes through the host, as the page asks it."""

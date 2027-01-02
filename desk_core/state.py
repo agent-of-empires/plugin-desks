@@ -412,10 +412,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         if latest and size({**payload, "latest": latest}) <= limit:
             payload["latest"] = latest
         return payload
-    if payload.get("focus"):  # pane names are optional: drop them before trimming rows or card text
-        payload["focus"].pop("panes", None)
-    for d in (payload.get("details") or {}).values():
-        d.pop("panes", None)
     payload["items"] = short(payload["items"])
     if size(payload) > limit:  # the last-answer marker is optional: drop it before dropping rows
         for s in payload["items"]:
@@ -427,6 +423,11 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["omittedDone"] += sum(s.get("group") == "done" for s in payload["items"] if s["key"] not in kept)
         payload["items"] = keep
     reserve_omitted_done_rev(payload)
+    if size(payload) > limit:  # pane names are optional: drop them only once the rows cannot make room
+        if payload.get("focus"):
+            payload["focus"].pop("panes", None)
+        for d in (payload.get("details") or {}).values():
+            d.pop("panes", None)
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
     f = payload["focus"]
     if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before dropping rows
