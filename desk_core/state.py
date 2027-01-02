@@ -474,28 +474,19 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
 
 
 def hold_panes(payload):
-    """The pane names removed from the payload before trimming: {focus: names, details: {key: names}}."""
+    """The focused item's pane names, removed from the payload before trimming: {focus: names}."""
     held = {}
     f = payload.get("focus")
     if f and "panes" in f:
         held["focus"] = f.pop("panes")
-    for k, d in (payload.get("details") or {}).items():
-        if "panes" in d:
-            held.setdefault("details", {})[k] = d.pop("panes")
     return held
 
 
 def restore_panes(payload, held, limit):
-    """Put back the pane names the trims left room for, the focused item first, then its details."""
-    if not held:
-        return
+    """Put back the focused item's pane names when the trims left room for them."""
     f = payload.get("focus")
     if "focus" in held and f and "cut" not in f and size({**payload, "focus": {**f, "panes": held["focus"]}}) <= limit:
         f["panes"] = held["focus"]
-    for k, names in (held.get("details") or {}).items():
-        d = (payload.get("details") or {}).get(k)
-        if d and size({**payload, "details": {**payload["details"], k: {**d, "panes": names}}}) <= limit:
-            d["panes"] = names
 
 
 def omitted_done_rev(rows):
