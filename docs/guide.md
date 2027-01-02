@@ -593,7 +593,7 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed), looks at the checks every minute while an item waits on them, and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
-  wakes it at once on your own PRs or while the item waits on checks, and comes with its next message on other people's. When your desk instructions let a work session act on such news by itself, the orchestrator can name
+  wakes it at once on your own PRs, while the item waits on checks or while the desk does not know your GitHub login, and else comes with its next message. When your desk instructions let a work session act on such news by itself, the orchestrator can name
   it on the item. On the item's own open PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
   a short notice with the link (never the comment's text) for a change request, a commented review or a review comment
   from a bot or someone with a role in the repository (owner, member or collaborator), a comment from a person with such

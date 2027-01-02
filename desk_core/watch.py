@@ -449,10 +449,12 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
     changes = any(x.get("state") == "CHANGES_REQUESTED" and x["what"] == "review" for x in new)
     result = any((x["what"], x.get("state")) == ("ci", "failure") or (on_checks(it) and x["what"] in RESULTS) for x in new)
     urgent = failed or ours and (changes or result and not sent)
+    wake = urgent if sent else urgent or not all(rides(x, ours) for x in new)
+    shown = not (wake or sent or all(rides(x, True) for x in new))  # quiet only as the PR is someone else's: the page still shows it waits
     w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
-             **({"session": it["session"]} if it.get("session") else {}), **({"sentTo": sent} if sent else {}),
+             **({"session": it["session"]} if it.get("session") else {}), **({"sentTo": sent} if sent else {}), **({"shown": True} if shown else {}),
              "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
-            wake=urgent if sent else urgent or not all(rides(x, ours) for x in new), urgent=urgent)
+            wake=wake, urgent=urgent)
 
 
 # what of a new thing others wrote or named: a PR names its own checks, and each result says which are still open (standing)

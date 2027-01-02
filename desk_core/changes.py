@@ -108,7 +108,7 @@ CHANGES = [
     (67, """\
 - With fewer than 1,500 of GitHub's requests left in the hour, the desk reads only the PRs of items with an open card ("onlyCards" under "github" in {P}.state says until when) and what you ask for with "fresh", so ask only for a merge or for the maintainer; with fewer than 300, or after a refusal, none ("readsWait"). What waits is read later, and nothing is lost.""", None),
     (69, """\
-- A CI failure and a change request wake you at once only on the maintainer's own PRs, and on any PR of an item that waits on checks. On other people's PRs they come with the next message, or after 20 minutes.""", None),
+- A CI failure and a change request wake you at once only on the maintainer's own PRs, and on any PR of an item that waits on checks or while the desk does not know the maintainer's login. On other people's PRs they come with the next message, or after 20 minutes.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
