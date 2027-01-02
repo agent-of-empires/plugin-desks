@@ -269,6 +269,27 @@ class AcpStall(Case):
         self.w.sync_sessions()
         self.assertEqual([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"], ["Idle"])
 
+    def test_one_in_another_profile_that_went_on_while_the_desk_was_off_is_told_once(self):
+        self.aoe["other"] = [{"id": "S1", "title": "t", "tool": "claude"}]
+        self.started(profile="other")
+        s, told = self.w.store.data["sessions"]["S1"], lambda: [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
+        s.update(acp=True, lastStatus="Idle")
+        for shown, events in (("running", ["Running"]), ("running", []), ("idle", ["Idle"]), ("running", [])):  # the last is a turn like any other
+            self.aoe_status["S1"] = shown
+            self.w.sync_sessions()
+            self.assertEqual((s["lastStatus"], told()), (shown.title(), events))
+
+    def test_a_stored_status_never_replaces_a_structured_sessions_live_one(self):
+        self.started()
+        self.listed[0]["status"] = "Idle"
+        s = self.w.store.data["sessions"]["S1"]
+        s.update(acp=True, lastStatus="Running", profile="main")  # the plugin's own, which aoe can't confirm now
+        self.w.cfg["profile"], run = "", self.w.run_aoe
+        self.w.run_aoe = lambda args, timeout=60: (1, "", "no") if args[:2] == ["profile", "list"] or "main" in args else run(args, timeout)
+        self.w.sync_sessions()
+        self.assertTrue(self.w.foreign("main"))
+        self.assertEqual(s["lastStatus"], "Running")
+
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()
         self.acp()
