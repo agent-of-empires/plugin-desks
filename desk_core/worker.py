@@ -225,6 +225,7 @@ class Worker:
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
+        self.heard = {}  # session id -> since this start its status was learned: when aoe answered (an event up to then is older news), or None
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
@@ -1003,7 +1004,9 @@ class Worker:
             elif sid:
                 if self.orch.creating and sid not in self.store.data["sessions"]:
                     self.early[sid] = to
-                self.session_status(sid, to, params)
+                at = self.heard.setdefault(sid, None)
+                if not (at and params.get("at") and ts(params["at"]) <= at):
+                    self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
         elif method in ("focus", "answer", "undo", "ask"):
@@ -2105,7 +2108,7 @@ class Worker:
         """Whether a work session is a structured (ACP) one. Neither sessions.list nor aoe session show names the
         view, and `aoe acp status` exits 0 for any id, so the probe reads its JSON: a structured session has a
         `highest_seq` above 0 (a terminal one, or one with no events yet, says 0). Only a yes is kept
-        per session; a 0, a failed call or a text not understood is asked again at the next check, which then reads
+        per session; a 0, a failed call or a text not understood (both None) is asked again at the next check, which then reads
         the pane as before."""
         known = self.acp_known.get((prof, sid))
         if known is None and (self.store.data["sessions"].get(sid) or {}).get("acp"):
@@ -2113,10 +2116,12 @@ class Worker:
         if known is None:
             code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
             try:
-                seq = json.loads(out)["highest_seq"] if code == 0 else 0
+                seq = json.loads(out)["highest_seq"] if code == 0 else None
             except (ValueError, KeyError, TypeError):
-                seq = 0
-            if not isinstance(seq, int) or seq <= 0:
+                seq = None
+            if not isinstance(seq, int):
+                return None
+            if seq <= 0:
                 return False
             known = self.acp_known[(prof, sid)] = True
             if rec := self.store.data["sessions"].get(sid):
@@ -2416,7 +2421,7 @@ class Worker:
                 except ValueError:
                     st = None
                 if st:
-                    row["status"] = SHOW_STATUS.get(str(st).lower(), str(st)[:1].upper() + str(st)[1:])
+                    row.update(status=SHOW_STATUS.get(str(st).lower(), str(st)[:1].upper() + str(st)[1:]), live=True)
             out_rows.append(row)
         return out_rows
 
@@ -2458,6 +2463,7 @@ class Worker:
 
     def sync_sessions(self):
         self.last_sync = time.time()
+        live = self.live_statuses()  # first, as it can take a while
         # as it was before the listing: a session added while aoe lists is not one that is gone
         o = self.store.data["orch"]
         listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(self.store.data["sessions"])}
@@ -2472,13 +2478,13 @@ class Worker:
         pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")
+            s = {**s, **live.get(sid, {})}
             if s.get("trashed"):
                 continue
             if sid in data["sessions"] and not s.get("stale"):
                 data["sessions"][sid]["worktree"] = aoe_worktree(s)
-            # sessions.list reads the disk, and aoe never stores a structured session's live status there:
-            # only session.status.changed tells it
-            if sid in data["sessions"] and s.get("status") and not self.structured_row(sid, o):
+            # sessions.list reads the disk, and aoe never stores a structured session's live status there
+            if sid in data["sessions"] and s.get("status") and (s.get("live") or not self.structured_row(sid, o)):
                 pending.append((sid, s["status"], s))
             if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
                 self.orch_status(s["status"])
@@ -2495,7 +2501,30 @@ class Worker:
                     self.orch.nudge()
         self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
+            if row.get("at") and sid in self.heard:
+                continue  # an event came while the desk asked
+            if row.get("live"):
+                self.heard[sid] = row.get("at")
             self.session_status(sid, status, row)
+
+    def live_statuses(self):
+        """What a listing lacks: the live status of each structured session of the plugin's own profile not heard of since the
+        start, as {session id: fields of its row}. aoe's events tell only a change, and none from while the desk was away."""
+        ask = [sid for sid, s in list(self.store.data["sessions"].items())
+               if sid not in self.heard and self.session_is_live(s) and not self.foreign(self.profile_of(sid))]
+        try:
+            got = ask and self.call("sessions.status.list", {}) or {}
+        except HostError as e:
+            log(f"sessions.status.list: {e}")
+            return {}
+        shown, out = {r.get("session_id"): r.get("status") for r in got.get("sessions") or []}, {}
+        for sid in [sid for sid in ask if shown.get(sid)]:
+            acp = self.is_acp(sid, self.profile_of(sid))
+            if acp is False:
+                self.heard.setdefault(sid, None)  # a terminal one: the listing has its status
+            else:  # without an answer on the view its stored status is not believed either: the next listing asks again
+                out[sid] = {"status": shown[sid] if acp else None, "live": True, "at": ts(got["at"])}
+        return out
 
     def structured_row(self, sid, o):
         """Whether sid is a structured session by what is known: the ACP orchestrator, a work session

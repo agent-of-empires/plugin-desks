@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 
+from desk_core.rpc import HostError
 from desk_core.stall import acp_status, scan, scan_acp, scan_rate_limit
 from desk_core.store import Store
 from desk_core.worker import Worker
@@ -194,6 +195,95 @@ class AcpStall(Case):
         self.assertEqual((ev["stall"], ev["capture"]), ("error", "aoe acp history S1 --last 20"))
         self.assertTrue(self.history_calls())
         self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
+
+    def shown(self, status, probe=0):
+        """aoe shows S1 with this status now, None: it can't say; probe: the exit code of its answer on the view."""
+        self.acp(status=probe)
+        run, self.aoe_status["S1"] = self.w.run_aoe, (status or "").lower()
+        self.w.run_aoe = lambda args, timeout=60: (1, "", "no") if "show" in args and not status else run(args, timeout)
+        if status:
+            self.refuse.clear()
+        else:
+            self.refuse["sessions.status.list"] = HostError({"message": "no"})
+        self.live = {"at": "2026-12-15T12:00:00.5Z", "sessions": [{"session_id": "S1", "status": status}]}
+
+    def saved(self, status, profile=None):
+        self.setUp()
+        self.aoe["other"] = []
+        self.started(profile=profile)
+        if not profile:
+            self.listed[0]["status"] = "Idle"  # what aoe stored once, which says nothing
+        call = self.w.call
+        self.w.call = lambda m, p=None, **kw: {**call(m, p, **kw), **(self.live if m == "sessions.status.list" else {})}
+        s = self.w.store.data["sessions"]["S1"]
+        s["lastStatus"] = status
+        self.w.orch.take()
+        return s
+
+    def told(self):
+        return [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
+
+    def test_a_start_learns_the_status_of_a_structured_session_and_asks_until_it_has_it(self):
+        R, I = "Running", "Idle"
+        for saved, looks, events in (
+                (I, [(R, 0)], []), (R, [(I, 0)], [I]), (R, [(R, 0)], []), (R, [("Waiting", 0)], ["Waiting"]),
+                (I, [(None, 0), (R, 0)], []), (R, [(None, 0), (None, 0), (I, 0)], [I]),
+                (I, [(R, 1), (R, 0)], []), (R, [(R, 1), (R, 0)], []), (R, [(I, 1), (I, 0)], [I])):
+            for profile in (None, "other"):
+                with self.subTest(saved=saved, looks=looks, profile=profile):
+                    s = self.saved(saved, profile)
+                    s["acp"] = looks[0][0] is None
+                    self.shown(*looks[0])
+                    self.w.start()
+                    for look in looks[1:]:
+                        self.shown(*look)
+                        self.w.sync_sessions()
+                    self.w.sync_sessions()
+                    self.assertEqual((s["lastStatus"], self.told()), (looks[-1][0], events))
+                    self.assertEqual([m for m, _ in self.calls].count("sessions.status.list"), 0 if profile else len(looks))
+
+    def test_an_event_before_the_answer_counts_and_one_from_before_the_answer_does_not(self):
+        s = self.saved("Running")
+        s["acp"] = True
+        change = lambda to, at: self.w.handle("session.status.changed", {"session_id": "S1", "to": to, "at": at})
+        self.shown(None)
+        self.w.start()
+        change("Waiting", "2026-12-15T11:59:00Z")
+        self.shown("Running")
+        self.w.sync_sessions()
+        self.assertEqual((s["lastStatus"], self.told()), ("Waiting", ["Waiting"]))
+        s = self.saved("Idle")
+        s["acp"] = True
+        self.shown("Running")
+        self.w.start()
+        for at, now in (("2026-12-15T12:00:00.123456789+00:00", "Running"), ("2026-12-15T12:00:00.500+00:00", "Running"), ("2026-12-15T12:00:01Z", "Idle")):
+            change("Idle", at)
+            self.assertEqual(s["lastStatus"], now)
+        self.assertEqual(self.told(), ["Idle"])
+
+    def test_an_event_while_the_desk_asks_wins_over_the_answer(self):
+        for during in ("sessions.list", "probe"):  # both give up the lock
+            for answer, to, events in (("Running", "Idle", ["Idle"]), ("Idle", "Running", [])):
+                with self.subTest(during=during, answer=answer, to=to):
+                    s = self.saved(answer)
+                    self.shown(answer)
+                    s["acp"], self.asked = during != "probe", False
+                    call, run = self.w.call, self.w.run_aoe
+
+                    def change(now):
+                        if self.asked and now:
+                            self.asked = False
+                            self.w.handle("session.status.changed", {"session_id": "S1", "to": to, "at": "2026-12-15T12:00:01Z"})
+
+                    def calls(m, p=None, **kw):
+                        change(m == during)
+                        self.asked = self.asked or m == "sessions.status.list"
+                        return call(m, p, **kw)
+                    self.w.call = calls
+                    self.w.run_aoe = lambda args, timeout=60: change(during == "probe" and "status" in args) or run(args, timeout)
+                    self.w.start()
+                    self.w.sync_sessions()
+                    self.assertEqual((s["lastStatus"], self.told()), (to, events))
 
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()
