@@ -485,7 +485,9 @@ def hold_panes(payload):
 def restore_panes(payload, held, limit):
     """Put back the focused item's pane names when the trims left room for them."""
     f = payload.get("focus")
-    if "focus" in held and f and "cut" not in f and size({**payload, "focus": {**f, "panes": held["focus"]}}) <= limit:
+    # when add_media's fallback left size() over the limit, count as it did: the host's compact bytes
+    room = compact if size(payload) > limit else size
+    if "focus" in held and f and "cut" not in f and room({**payload, "focus": {**f, "panes": held["focus"]}}) <= limit:
         f["panes"] = held["focus"]
 
 
