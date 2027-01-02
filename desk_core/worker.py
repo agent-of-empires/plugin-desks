@@ -51,6 +51,7 @@ LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
 LINE_GAP = 60  # seconds between two looks at what a session writes, after one that woke the orchestrator
 DEFAULT_PROFILE_RETRY = 300  # seconds before aoe is asked again for a default profile it could not name
+NAME = "NAME"  # in a suggested `aoe add` of the structured view that no agent is chosen for: aoe refuses it as it stands
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
@@ -645,9 +646,9 @@ class Worker:
         """Whether a start with these options is in a sandbox: as it says, else as the desk suggests."""
         return self.cfg["sandbox"] if opts.get("sandbox") is None else opts["sandbox"]
 
-    def view(self, s=None):
-        """"acp" or "terminal": the view of a session started with the settings `s`, else with the ones set now."""
-        return "acp" if (orch_settings(self.settings) if s is None else s).get("acp") else "terminal"
+    def view(self):
+        """"acp" or "terminal": the view that the settings ask for now."""
+        return "acp" if orch_settings(self.settings).get("acp") else "terminal"
 
     def effective_orch_settings(self):
         """The normalized orchestrator settings for this desk: global defaults plus its own agent/model override."""
@@ -677,9 +678,9 @@ class Worker:
         sandbox = self.sandboxed(opts)
         tool = opts.get("tool") or opts.get("agent")
         acp = self.view() == "acp"
+        tool = tool or (NAME if acp else None)
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, "--structured-view" if acp else "--terminal-view",
-               *(["--tool", tool] if tool else []),
+               "-t", title, "-g", self.desk.group, *(["--tool", tool] if tool else []), *(["--agent", tool] if acp else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
                # never -y; only a named claude gets its mode flag, which another agent refuses
@@ -689,7 +690,7 @@ class Worker:
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
                          "agent, model, any aoe add flag; one on the host has --no-sandbox in place of -s, since without "
                          "either aoe's default decides), then attach it with the profile you used and whether "
-                         "it is sandboxed")}
+                         "it is sandboxed" + (f'; {NAME} stands for the agent, the same in --tool and --agent' if tool == NAME else ""))}
 
     # plumbing -------------------------------------------------------------------------------
     def make_orch(self):
@@ -2063,8 +2064,8 @@ class Worker:
         return None if st["kind"] == "error" and self.orch.retrying() else {**st, "line": ADDRESS.sub("…", st["line"])}
 
     def orch_view(self):
-        """The view the running orchestrator was started in, from the settings it was started with."""
-        return self.view(self.store.data["orch"].get("settings") or {})
+        """The view the running orchestrator is in."""
+        return "acp" if self.orch.structured() else "terminal"
 
     def orch_stopped(self):
         """Whether a quota, an API error or a sign-in holds the orchestrator up, read afresh from its pane or history. Also when

@@ -16,7 +16,7 @@ from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
 from desk_core.worker import Worker
-from tests.helpers import REPO, FakeGh, page_of
+from tests.helpers import FakeGh, REPO, aoe_add, page_of
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -257,7 +257,7 @@ class Settings(unittest.TestCase):
                 return {"value": self.values.get(p["key"]), "scope": "global", "revision": 1}
             return {}
         self.w.call = call
-        self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(0, f"ID: O{len(self.spawned)}", ""))
+        self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*aoe_add(argv, (0, f"ID: O{len(self.spawned)}", ""))))
         self.w.orch = self.w.make_orch()
         self.w.projects_read = True
         self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO}]
@@ -272,18 +272,23 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
-                                    "--no-sandbox", "--tool", "claude", "--extra-args", "--permission-mode auto --model opus", "-l"])
+        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk",
+                                    "--no-sandbox", "--tool", "claude", "--model", "opus", "--extra-args", "--permission-mode auto --model opus", "-l"])
 
     def test_add_argv_structured_when_acp_setting_on(self):
         self.values = {"orchestrator_acp": True, "orchestrator_model": "opus"}
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
-                                    "--no-sandbox", "--tool", "claude", "--model", "opus", "-l"])
+        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk",
+                                    "--no-sandbox", "--tool", "claude", "--agent", "claude", "--model", "opus", "-l"])
         self.assertEqual(self.w.view(), "acp")
-        self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
+        named = self.w.suggest_add("/p", "T", branch="b", opts={"tool": "codex"})
+        self.assertIn("--tool codex --agent codex", named["aoe add"])
+        self.assertNotIn("NAME", named["note"])
+        open_ = self.w.suggest_add("/p", "T", branch="b")  # no agent chosen: aoe refuses the line until one stands there
+        self.assertIn("--tool NAME --agent NAME", open_["aoe add"])
+        self.assertIn("NAME stands for the agent", open_["note"])
         self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b", opts={"tool": "claude"})["aoe add"])
 
     def test_the_view_is_the_setting_and_a_desk_s_own_from_before_is_only_kept(self):
@@ -293,12 +298,11 @@ class Settings(unittest.TestCase):
         self.assertEqual(Store(self.w.store.path).data["view"], "acp")  # for a return to the version before
         self.w.read_settings()
         self.assertEqual(self.w.view(), "terminal")
-        self.assertIn("--terminal-view", self.w.suggest_add("/p", "T")["aoe add"])
+        self.assertNotIn("--agent", self.w.suggest_add("/p", "T")["aoe add"])
         self.values = {"orchestrator_acp": True}
         self.w.read_settings()
         self.assertEqual(self.w.view(), "acp")
-        self.assertIn("--structured-view", self.w.suggest_add("/p", "T")["aoe add"])
-        self.assertEqual(self.w.view({}), "terminal")  # a running orchestrator's own settings decide
+        self.assertIn("--agent", self.w.suggest_add("/p", "T")["aoe add"])
 
     def test_a_view_change_replaces_only_an_idle_orchestrator(self):
         self.w.read_settings()
@@ -310,7 +314,7 @@ class Settings(unittest.TestCase):
         self.w.handle("session.status.changed", {"session_id": "O1", "to": "Idle"})
         self.w.orch.ensure()
         self.assertEqual(len(self.spawned), 2)
-        self.assertIn("--structured-view", self.spawned[1])
+        self.assertIn("--agent", self.spawned[1])
         self.assertEqual(self.w.orch_view(), "acp")
 
     def test_add_argv_default_stays_terminal(self):
@@ -319,12 +323,11 @@ class Settings(unittest.TestCase):
                 self.values = {"orchestrator_acp": acp}
                 self.w.read_settings()
                 self.assertEqual(self.w.view(), "terminal")
-                self.assertNotIn("--structured-view", self.w.suggest_add("/p", "T")["aoe add"])
+                self.assertNotIn("--agent", self.w.suggest_add("/p", "T")["aoe add"])
         from desk_core.orchestrator import add_argv
         self.assertEqual(orch_settings({"orchestrator_acp": False}), {})
-        argv = add_argv(self.w.cfg, {}, "/h", "T", "G")
-        self.assertIn("--terminal-view", argv)
-        self.assertNotIn("--structured-view", argv)
+        for s in ({}, {"acp": True}):  # aoe drops both flags
+            self.assertFalse({"--terminal-view", "--structured-view"} & set(add_argv(self.w.cfg, s, "/h", "T", "G")))
 
     def test_a_change_event_rereads_and_replaces_the_idle_session(self):
         self.w.read_settings()

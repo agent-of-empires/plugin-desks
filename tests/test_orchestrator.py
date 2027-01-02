@@ -19,7 +19,7 @@ from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import Store
 from desk_core.worker import Worker
-from tests.helpers import REPO, FakeGh
+from tests.helpers import FakeGh, REPO, aoe_add
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
 
@@ -54,7 +54,7 @@ class Desk(unittest.TestCase):
                 return {"sessions": [{"id": self.o["session"], "status": "Idle"}] if self.o["session"] else []}
             return {}
         self.w.call = call
-        self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*self.create))
+        self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*aoe_add(argv, self.create)))
         self.w.run_aoe = lambda args, timeout=60: (0, '{"status": "running"}', "")  # its pane shows no prompt
         self.w.orch = self.w.make_orch()
         self.w.orch.claude_projects = Path(self.tmp.name) / "claude-projects"  # never the real ~/.claude
@@ -135,7 +135,7 @@ class Create(Desk):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv, ["/no/such/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
-                                "Build desk", "--terminal-view", "--no-sandbox", "--tool", "claude", "--extra-args",
+                                "Build desk", "--no-sandbox", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()
@@ -145,7 +145,7 @@ class Create(Desk):
 
     def test_another_agent_gets_no_claude_flags(self):
         self.w.settings = {"orchestrator_agent": "codex", "orchestrator_model": "gpt-5"}
-        self.assertEqual(self.w.orch.argv()[-4:], ["codex", "--extra-args", "--model gpt-5", "-l"])
+        self.assertEqual(self.w.orch.argv()[-6:], ["codex", "--model", "gpt-5", "--extra-args", "--model gpt-5", "-l"])
 
     def test_the_orchestrator_is_titled_by_its_desk(self):
         self.assertEqual(self.w.orch.title(), "Build orchestrator")
@@ -311,7 +311,7 @@ class Create(Desk):
             seen = json.dumps([self.w.store.data, self.w.payload(60000), self.w.host.desk_row("build"), str(log.mock_calls), str(self.calls)], default=str)
             self.assertNotRegex(seen, "FAKE|login.example")
         # the log on the card has neither the command nor what an agent's pane shows
-        self.o.update({"session": "O1", "settings": {"acp": True}})
+        self.o.update({"session": "O1", "acp": True})
         self.w.run_aoe = lambda args, timeout=60: (0, "[notice] Authentication required: open https://login.example/device?code=FAKE\n" if "history" in args else "", "")
         self.w.check_stall("O1", orch=True)
         step = self.w.setup_step()
@@ -438,7 +438,7 @@ class Create(Desk):
         self.w.settings = {"orchestrator_acp": True}
         self.w.orch.ensure()
         self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
-        self.assertIn("--structured-view", self.w.orch.argv())
+        self.assertIn("--agent", self.w.orch.argv())
 
     def test_a_create_in_flight_is_not_doubled(self):
         pending = []
@@ -779,6 +779,24 @@ class Mode(Desk):
                 self.w.run_aoe = run
                 self.w.sync_sessions()
                 self.assertEqual((self.o["session"], self.w.orch.host_status, self.o["modeSet"], self.sent()), ("N1", None, False, []))
+
+    def test_the_view_is_the_one_aoe_opened_not_the_one_asked_for(self):
+        self.w.settings = {}  # the terminal; but structured is aoe's own default view
+        self.create = (0, "✓ Added session: Build orchestrator\n  ID:      O1\nStructured session lifecycle is managed by the Daemon.\n", "")
+        self.history = '{"seq": 2, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
+        self.w.orch.refresh()
+        self.assertNotIn("--agent", self.spawned[0])
+        self.assertEqual((self.w.orch_view(), self.o["modeSet"], self.sent()), ("acp", False, []))
+        self.status("Idle")
+        self.assertEqual((self.o["modeSet"], self.o["briefed"]), (True, True))
+        self.assertIn("set-option", self.aoe_calls[0])
+        self.assertFalse([a for a in self.aoe_calls if "capture" in a])  # it has no pane
+        self.o["settings"], self.create = {"acp": True}, (0, "  ID:      O2\n(session started without local attachment)\n", "")
+        self.status("Idle")  # the setting changed: replaced, by one that aoe opened in the terminal
+        self.assertEqual((self.o["session"], self.w.orch_view(), self.o["modeSet"]), ("O2", "terminal", True))
+        del self.o["acp"]  # one from before, started with a view flag
+        self.o["settings"] = {"acp": True}
+        self.assertEqual(self.w.orch_view(), "acp")
 
     def test_a_late_startup_frame_that_takes_the_mode_back_is_set_to_auto_again(self):
         frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
@@ -1502,7 +1520,7 @@ class NeverRan(Desk):
 
     def structured(self):
         """O1 in the structured view; its history, to add frames to. None: aoe can't read it."""
-        self.o["settings"] = {"acp": True}
+        self.o.update(settings={"acp": True}, acp=True)
         self.w.settings = {"orchestrator_acp": True}
         self.history = []
 

@@ -55,6 +55,12 @@ class FakeGh:
         return 200, self.get(path), None
 
 
+def aoe_add(argv, answer):
+    """(code, out, err) of an `aoe add`, with the line that aoe 1.32.0 ends with for a session in the structured view."""
+    code, out, err = answer
+    return code, f"{out}\nStructured session lifecycle is managed by the Daemon.\n" if code == 0 and "--agent" in argv else out, err
+
+
 def by_terminal(host, params):
     """What the terminal view sends, signed as it does."""
     with mock.patch.dict(os.environ, DESK_DATA_DIR=str(host.root)):

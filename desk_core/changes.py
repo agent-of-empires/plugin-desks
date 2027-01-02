@@ -107,6 +107,8 @@ CHANGES = [
 - Each live session of an item has that item's PRs as files in its own folder, as the desk last read them: desk-prs/<owner>.<repo>-<number>.json, with every review and comment whole, the checks and the time of the read. Tell your sessions to read that before they ask gh what is on a PR; a merge, a push and a reply go by GitHub itself.""", None),
     (67, """\
 - With fewer than 1,500 of GitHub's requests left in the hour, the desk reads only the PRs of items with an open card ("onlyCards" under "github" in {P}.state says until when) and what you ask for with "fresh", so ask only for a merge or for the maintainer; with fewer than 300, or after a refusal, none ("readsWait"). What waits is read later, and nothing is lost.""", None),
+    (68, """\
+- Never pass --structured-view or --terminal-view to aoe add any more, also where the desk instructions or your memory name them: newer versions of aoe refuse them. For the structured view give --agent the name that --tool has; the plan's `aoe add` line has it when the maintainer's setting asks for that view. Without --agent aoe's own default view counts, so a session can open in the structured view unasked: when `aoe add` prints "Structured session", use its "history" line in place of "capture", and an approval in it waits for the maintainer.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
