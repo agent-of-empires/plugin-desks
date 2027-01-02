@@ -221,16 +221,20 @@ class AcpStall(Case):
                 self.w.start()
                 self.assertEqual((s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]), (now, told))
 
-    def test_a_start_reads_a_session_of_another_profile_too(self):
+    def test_the_listing_tells_the_status_of_a_structured_session_in_another_profile(self):
         self.aoe["other"] = [{"id": "S1", "title": "t", "tool": "claude"}]
         self.started(profile="other")
-        self.aoe_status["S1"] = "idle"
         self.acp()
         s = self.w.store.data["sessions"]["S1"]
-        s["lastStatus"] = "Running"
-        self.w.acp_known[("other", "S1")] = True  # so the listing leaves it alone
+        s["acp"] = self.w.acp_known[("other", "S1")] = True
+        self.aoe_status["S1"] = "running"
         self.w.start()
-        self.assertEqual(s["lastStatus"], "Idle")
+        self.assertEqual(s["lastStatus"], "Running")
+        self.w.orch.take()
+        self.aoe_status["S1"] = "idle"  # aoe sends no event for it
+        self.w.sync_sessions()
+        self.w.sync_sessions()
+        self.assertEqual([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"], ["Idle"])
 
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()

@@ -2466,9 +2466,9 @@ class Worker:
                 continue
             if sid in data["sessions"] and not s.get("stale"):
                 data["sessions"][sid]["worktree"] = aoe_worktree(s)
-            # sessions.list reads the disk, and aoe never stores a structured session's live status there:
-            # only session.status.changed tells it
-            if sid in data["sessions"] and s.get("status") and not self.structured_row(sid, o):
+            # sessions.list reads the disk, and aoe never stores a structured session's live status there: only
+            # session.status.changed tells it. Another profile has no such event, but its rows have the live status
+            if sid in data["sessions"] and s.get("status") and (self.foreign(self.profile_of(sid)) or not self.structured_row(sid, o)):
                 pending.append((sid, s["status"], s))
             if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
                 self.orch_status(s["status"])
@@ -2488,18 +2488,14 @@ class Worker:
             self.session_status(sid, status, row)
 
     def read_statuses(self):
-        """Once after a start: the status of each structured work session, as aoe shows it now. Its events tell only a change,
-        and none from while the desk was away. One that comes meanwhile is a later job, so it counts."""
-        tracked, shown = self.store.data["sessions"], {}
+        """Once after a start: the status of each structured work session of the plugin's own profile, as aoe shows it now. Its
+        events tell only a change, and none from while the desk was away. One that comes meanwhile is a later job, so it counts."""
         try:
-            shown = {r.get("session_id"): r.get("status") for r in (self.call("sessions.status.list", {}) or {}).get("sessions") or []}
+            rows = (self.call("sessions.status.list", {}) or {}).get("sessions") or []
         except HostError as e:
-            log(f"sessions.status.list: {e}")
-        for p in {self.profile_of(sid) for sid in tracked}:  # that call has only the plugin's own profile
-            if self.foreign(p):
-                shown.update({r["id"]: r.get("status") for r in self.profile_rows(p) or []})
-        for sid, status in shown.items():
-            s = tracked.get(sid)
+            return log(f"sessions.status.list: {e}")
+        for sid, status in [(r.get("session_id"), r.get("status")) for r in rows]:
+            s = self.store.data["sessions"].get(sid)
             if s and status and self.session_is_live(s) and self.is_acp(sid, self.profile_of(sid)):  # known as one before the next listing
                 self.session_status(sid, status)
 
