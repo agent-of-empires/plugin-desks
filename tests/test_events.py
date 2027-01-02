@@ -18,15 +18,15 @@ FULL = OSError(28, "No space left on device")
 
 
 class Queue(Case):
-    def file_event(self, i):
-        self.w.event({"type": "session_file", "key": "w1", "session": "S1", "file": f"f{i}"})
+    def pr_event(self, i):
+        self.w.event({"type": "github", "key": "w1", "pr": i})
 
     def test_an_answer_is_read_however_many_events_came_after_it(self):
         self.started()
         self.run_("card.put", key="w1", body="Merge?", buttons=["Merge", "No"])
         self.answer(button="Merge")
         for i in range(MAX_EVENTS + 10):
-            self.file_event(i)
+            self.pr_event(i)
         self.assertEqual(sum(e["type"] == "answer" for e in self.w.store.data["orch"]["events"]), 1)  # still counted
         out = self.run_("events")
         self.assertEqual([(a["key"], a["button"]) for a in out["answers"]], [("w1", "Merge")])
@@ -49,8 +49,8 @@ class Queue(Case):
 
     def test_the_oldest_events_make_room(self):
         for i in range(MAX_EVENTS + 10):
-            self.file_event(i)
-        self.assertEqual([e["file"] for e in self.run_("events")["events"]], [f"f{i}" for i in range(10, MAX_EVENTS + 10)])
+            self.pr_event(i)
+        self.assertEqual([e["pr"] for e in self.run_("events")["events"]], list(range(10, MAX_EVENTS + 10)))
 
     def test_only_a_sessions_latest_status_waits(self):
         for sid, st in (("S1", "Idle"), ("S2", "Idle"), ("S1", "Waiting"), ("S1", "Error")):
@@ -60,13 +60,34 @@ class Queue(Case):
 
     def test_what_is_told_once_is_never_dropped_to_make_room(self):
         once = ["due", "wait_old"]
-        for kind in [*once, *["session_file"] * 60]:
+        for kind in [*once, *["github"] * 60]:
             self.w.event({"type": kind})
         self.assertEqual([e["type"] for e in self.w.store.data["orch"]["events"]][:len(once)], once)
         for _ in range(60):
             for kind in once:
                 self.w.event({"type": kind, "key": "w1", "session": "S1"})
         self.assertEqual(sum(e["type"] in once for e in self.w.orch.take()["events"]), 2 * len(once), "one for each thing they are about")
+
+    def test_what_a_session_left_waits_until_it_is_read_once_for_each_file(self):
+        left = [{"type": "session_file", "key": k, "session": s, "file": f} for k, s in (("w1", "S1"), ("w2", "S2")) for f in ("plan", "done")]
+        left += [{"type": "session_closed", "key": k, "session": s} for k, s in (("w1", "S1"), ("w2", "S2"))]
+
+        def write(times):
+            for _ in range(times):
+                for e in left:
+                    self.w.event(e)
+            for i in range(MAX_EVENTS + 10):
+                self.pr_event(i)
+
+        def told(out):
+            return [{k: v for k, v in e.items() if k not in ("at", "again")} for e in out["events"] if e["type"] != "github"]
+        write(10)
+        self.assertEqual(told(self.run_("events")), left)
+        for _ in range(3):  # the reply got lost, and they write on
+            write(1)
+            self.assertEqual(told(self.run_("events", ack=0)), left)
+        self.assertEqual(len(self.w.store.data["orch"]["sent"]), len(left) + MAX_EVENTS)
+        self.assertEqual(told(self.run_("events", ack=4)), [])
 
 
 class Batches(Case):
@@ -166,7 +187,7 @@ class Batches(Case):
 
     def test_what_is_kept_for_an_orchestrator_that_never_acknowledges_is_bounded(self):
         for i in range(3 * MAX_EVENTS):
-            self.w.event({"type": "session_file", "session": "S1", "file": f"f{i}"})
+            self.w.event({"type": "github", "key": "w1", "pr": i})
             self.run_("events", ack=0)
         self.assertEqual(len(self.w.store.data["orch"]["sent"]), MAX_EVENTS)
 

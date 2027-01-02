@@ -426,13 +426,14 @@ def headline(evs):
 # events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
 # the store by that version; "session_line": one a session, event joins them)
 ONCE = ("due", "wait_old", "dream")
-KEPT = (*URGENT, "message", "question", "broadcast", "session_line", *ONCE)
+RESULTS = ("session_file", "session_closed")  # a session's result and its end, kept until they are read too
+KEPT = (*URGENT, "message", "question", "broadcast", "session_line", *ONCE, *RESULTS)
 
 
 def about(e):
-    """What an event of ONCE is about: the next one on it takes its place, so that they are never more than there are
-    items."""
-    return [e.get(k) for k in ("type", "key")]
+    """What an event of ONCE or RESULTS is about: the next one on it takes its place, so that they are never more than
+    there are items, or sessions and their result files (the event only names the file)."""
+    return [e.get(k) for k in ("type", "key", *(("session", "file") if e.get("type") in RESULTS else ()))]
 
 
 def kept(e):
@@ -535,7 +536,7 @@ class Orchestrator:
             evs = [e for e in evs if e not in same]
             if "quiet" in ev:  # the wait counts from the first one it was not told
                 ev["quiet"] = min([ev["quiet"], *(e.get("quiet", "") for e in same if not e.get("told"))])
-        if ev.get("type") in ONCE:
+        if ev.get("type") in (*ONCE, *RESULTS):
             evs = [e for e in evs if about(e) != about(ev)]
         self.st["events"] = capped([*evs, ev])
         if wake is True:
@@ -563,7 +564,9 @@ class Orchestrator:
         """The events reply: `new` ({kind: [entries]}) and what it has not acknowledged, marked again."""
         if any(new.values()):
             self.st["batch"] += 1
-            self.st["sent"] = capped(self.st["sent"] + [{"batch": self.st["batch"], "kind": k, "entry": e}
+            newer = [about(e) for e in new.get("events", ()) if e.get("type") in RESULTS]
+            sent = [x for x in self.st["sent"] if x["kind"] != "events" or about(x["entry"]) not in newer]
+            self.st["sent"] = capped(sent + [{"batch": self.st["batch"], "kind": k, "entry": e}
                                                         for k, entries in new.items() for e in entries],
                                      keep=lambda x: x["kind"] in ("answers", "changes")
                                      or x["kind"] == "events" and kept(x["entry"]))

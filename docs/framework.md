@@ -81,8 +81,8 @@ gone ends within 75 seconds, after the page actions it was sent, so it keeps nob
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
-notes and events are capped, but an answer and a session's line are never dropped, and of a session's
-statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
+notes and events are capped, but an answer, a session's line, its result files and its end are never dropped. Of a session's
+statuses only the latest waits, and of a result file written again before it was read only the newest event. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes), the look for new work and the GitHub watch below.
 
 **The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
