@@ -29,7 +29,7 @@ from . import attachments, card as cards
 from . import commands, dream, due, folder as folders, look, media, panes, requests, roster, rules, space, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
-                     aoe_app_dir, aoe_bin, aoe_profile, aoe_word, is_repo, orch_effective, orch_overrides, orch_settings,
+                     aoe_app_dir, aoe_bin, aoe_profile, is_repo, orch_effective, orch_overrides, orch_settings,
                      orch_value_ok, repo_from_remote, plain_folder)
 from .desk import File
 from .errors import CommandError
@@ -684,7 +684,7 @@ class Worker:
         tool = opts.get("tool") or opts.get("agent")
         acp = self.view() == "acp"
         tool = tool or (NAME if acp and not flags else None)
-        add = [aoe_word(self.cfg.get("aoe") or aoe_bin()), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
+        add = [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
                "-t", title, "-g", self.desk.group, *view_argv(acp, tool, flags), *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
@@ -905,6 +905,13 @@ class Worker:
         self.host.attachments.saved(self)
         return True
 
+    def no_room(self):
+        """Why a command that needs room is refused now, or "". The orchestrator then hears when there is room again."""
+        why = self.host.no_room(w=self)
+        if why:
+            self.orch.st["refused"] = True
+        return why and f'{why} Send it again once a "room" event says that the desk can save'
+
     def refusal(self, params, who, what="Nothing changed"):
         return self.host.refusal(params, who, what, self)
 
@@ -920,9 +927,8 @@ class Worker:
         t0 = time.monotonic()
         with self.lock:
             self.orch.seen()
-            if name.split(".", 1)[1] in commands.NEED_ROOM and (why := self.host.no_room(w=self)):
-                self.orch.st["refused"] = True
-                out = {"ok": False, "error": f"{why} Send it again once a \"room\" event says that the desk can save"}
+            if name.split(".", 1)[1] in commands.NEED_ROOM and (why := self.no_room()):
+                out = {"ok": False, "error": why}
             else:
                 out = commands.run(self, name, {} if params is None else params)
             saved = self.save()

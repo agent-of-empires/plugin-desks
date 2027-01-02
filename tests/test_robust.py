@@ -3,6 +3,7 @@ odd host errors, nothing to watch, a blocked orchestrator, and its session setti
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from desks.build import DESK
-from desk_core import commands, places
+from desk_core import commands, config, places
 from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
@@ -331,16 +332,23 @@ class Settings(unittest.TestCase):
         for s in ({}, {"acp": True}):
             self.assertFalse({"--terminal-view", "--structured-view"} & set(add_argv(self.w.cfg, s, "/h", "T", "G", False)))
 
-    def test_the_plan_s_line_runs_the_aoe_whose_flags_it_has(self):
-        new, old = Path(self.tmp.name) / "new", Path(self.tmp.name) / "old"
-        for d in (new, old):
-            d.mkdir()
-        an_aoe(new / "aoe", "--agent <AGENT>")
-        self.w.cfg["aoe"] = an_aoe(old / "aoe", "--structured-view", "--terminal-view")  # the daemon's own
-        line = lambda: self.w.suggest_add("/p", "T")["aoe add"].split()
-        for path, first in ((new, str(old / "aoe")), (old, "aoe"), (self.tmp.name, str(old / "aoe"))):  # the last has none
-            with self.subTest(path), mock.patch.dict(os.environ, {"PATH": str(path)}):
-                self.assertEqual(line()[:2], [first, "add"])
+    def test_a_plan_names_the_asked_aoe_by_the_path_that_an_update_keeps(self):
+        root = Path(self.tmp.name)
+        for d in ("1", "2", "other", "bin", "none"):
+            (root / d).mkdir()
+        daemon, link = an_aoe(root / "1" / "aoe", "--structured-view", "--terminal-view"), root / "bin" / "aoe"
+        an_aoe(root / "other" / "aoe", "--agent <AGENT>")
+        link.symlink_to(daemon)
+        for path, named in (("other", daemon), ("none", daemon), ("bin", str(link))):  # the link, not the folder of its version
+            with self.subTest(path), mock.patch.dict(os.environ, {"PATH": str(root / path)}), \
+                    mock.patch("desk_core.config.parent_args", return_value=[daemon, "serve"]):
+                self.w.cfg["aoe"] = config.aoe_bin(env={})
+                self.assertEqual(shlex.split(self.w.suggest_add("/p", "T")["aoe add"])[:2], [named, "add"])
+                self.assertTrue(self.w.view_flags())
+        link.unlink()
+        link.symlink_to(an_aoe(root / "2" / "aoe", "--agent <AGENT>"))  # updated, and the old version deleted
+        os.remove(daemon)
+        self.assertFalse(self.w.view_flags())
 
     def test_the_view_flags_go_to_an_aoe_that_has_them_also_when_it_is_updated_meanwhile(self):
         aoe = Path(self.tmp.name) / "aoe"

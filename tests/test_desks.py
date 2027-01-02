@@ -2,6 +2,7 @@
 off), the update from the on settings to definitions, a desk that is off (no orchestrator, its
 commands refuse, its page says so) or held back by a damaged definition, two desks side by side, the
 home pane's count across desks and the shared disk floor."""
+import errno
 import io
 import json
 import os
@@ -525,6 +526,20 @@ class Asked(Desks):
                 self.assertIn(why, out["error"])
                 self.assertEqual(list(self.w.store.path.parent.glob("briefs/*")), [])
             self.w.store.data["paused"] = None
+
+    def test_a_plan_is_refused_when_the_desk_can_t_be_saved_any_more_since_aoe_was_asked(self):
+        self.w.store.data["instructions"] = "Test rules."
+        plan = {"key": self.key(), "role": "work", "project": self.tmp.name}
+        with mock.patch.object(self.w.store, "save") as save:
+            def fails():
+                save.side_effect = OSError(errno.EIO, "I/O error")
+                self.w.save()
+            with while_asked(self.host.lock, fails) as asked:
+                out = self.w.provider_call("provider.build.session.plan", plan)
+        self.assertEqual((asked, out["ok"]), ([True], False))
+        self.assertIn('a "room" event says', out["error"])
+        self.assertEqual(list(self.w.store.path.parent.glob("briefs/*")), [])
+        self.assertTrue(self.w.orch.st["refused"])  # so that the event comes
 
     def key(self):
         return self.w.provider_call("provider.build.item.put", {"title": "Look", "stage": "researching"})["key"]

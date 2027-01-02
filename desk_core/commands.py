@@ -766,6 +766,8 @@ def session_plan(w, p):
             w.host.sandbox_disk.refresh(wait=sandbox_disk.WAIT)
     if w.retired():
         raise CommandError(TURNED_OFF)
+    if why := w.no_room():
+        raise CommandError(why)
     if w.setting_up():
         raise CommandError(SETTING_UP)
     item = live_item(w, p)
