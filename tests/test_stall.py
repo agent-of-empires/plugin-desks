@@ -201,9 +201,13 @@ class AcpStall(Case):
         self.acp()
         s, call = self.w.store.data["sessions"]["S1"], self.w.call
         shown = [{"session_id": "other", "status": "Running"}, {"session_id": "S1", "status": "Idle"}]
+        works = [{"session_id": "S1", "status": "Running"}]
         for held, answer, view, now, told in (
                 ("Running", shown, 0, "Idle", ["Idle"]),
                 ("Idle", shown, 0, "Idle", []),
+                ("Idle", works, 0, "Running", ["Running"]),
+                ("Running", works, 0, "Running", []),
+                (None, works, 0, "Running", []),
                 ("Running", HostError({"message": "no"}), 0, "Running", []),
                 ("Running", shown, 1, "Running", [])):  # a terminal session: the listing says it
             with self.subTest(held=held, answer=answer, view=view):
@@ -220,6 +224,35 @@ class AcpStall(Case):
                 self.w.orch.take()
                 self.w.start()
                 self.assertEqual((s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]), (now, told))
+
+    def test_a_status_event_older_than_the_read_at_the_start_changes_nothing(self):
+        self.started()
+        self.acp()
+        s, item = self.w.store.data["sessions"]["S1"], self.item()
+        s["lastStatus"], stage = "Idle", item["stage"]
+        self.w.call = lambda m, p=None, **kw: {"at": "2026-12-15T12:00:00.5+00:00", "sessions": [{"session_id": "S1", "status": "Running"}]}
+        self.w.read_statuses()
+        for at, to, now in (("2026-12-15T12:00:00.123456789+00:00", "Idle", "Running"), ("2026-12-15T12:00:00.500+00:00", "Idle", "Running"),
+                            ("2026-12-15T12:00:01Z", "Waiting", "Waiting")):
+            self.w.handle("session.status.changed", {"session_id": "S1", "to": to, "at": at})
+            self.assertEqual(s["lastStatus"], now)
+        self.assertEqual([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"], ["Waiting"])
+        self.assertEqual(item["stage"], stage)
+
+    def test_a_session_left_behind_while_the_start_reads_stays_stopped(self):
+        self.started()
+        self.acp()
+        s, run = self.w.store.data["sessions"]["S1"], self.w.run_aoe
+        s["lastStatus"] = "Running"
+
+        def left(args, timeout=60):  # new orchestrators are started while aoe is asked for its view
+            self.w.host.listing.away.add("S1")
+            self.w.session_status("S1", "Stopped")
+            return run(args, timeout)
+        self.w.run_aoe = left
+        self.w.call = lambda m, p=None, **kw: {"at": "2026-12-15T12:00:00Z", "sessions": [{"session_id": "S1", "status": "Running"}]}
+        self.w.read_statuses()
+        self.assertEqual(s["lastStatus"], "Stopped")
 
     def test_the_listing_tells_the_status_of_a_structured_session_in_another_profile(self):
         self.aoe["other"] = [{"id": "S1", "title": "t", "tool": "claude"}]

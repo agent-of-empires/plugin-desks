@@ -224,6 +224,7 @@ class Worker:
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
+        self.read_at = {}  # session id -> when aoe gave the status read at the start: an event up to then is older news
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
@@ -992,7 +993,8 @@ class Worker:
             elif sid:
                 if self.orch.creating and sid not in self.store.data["sessions"]:
                     self.early[sid] = to
-                self.session_status(sid, to, params)
+                if not (sid in self.read_at and params.get("at") and ts(params["at"]) <= self.read_at[sid]):
+                    self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
         elif method in ("focus", "answer", "undo", "ask"):
@@ -2489,15 +2491,21 @@ class Worker:
 
     def read_statuses(self):
         """Once after a start: the status of each structured work session of the plugin's own profile, as aoe shows it now. Its
-        events tell only a change, and none from while the desk was away. One that comes meanwhile is a later job, so it counts."""
+        events tell only a change, and none from while the desk was away. One that comes meanwhile is a later job, and counts if it is newer."""
         try:
-            rows = (self.call("sessions.status.list", {}) or {}).get("sessions") or []
+            got = self.call("sessions.status.list", {}) or {}
         except HostError as e:
             return log(f"sessions.status.list: {e}")
-        for sid, status in [(r.get("session_id"), r.get("status")) for r in rows]:
-            s = self.store.data["sessions"].get(sid)
-            if s and status and self.session_is_live(s) and self.is_acp(sid, self.profile_of(sid)):  # known as one before the next listing
-                self.session_status(sid, status)
+        for sid, status in [(r.get("session_id"), r.get("status")) for r in got.get("sessions") or []]:
+            if sid not in self.store.data["sessions"] or not status or not self.is_acp(sid, self.profile_of(sid)):
+                continue
+            s = self.store.data["sessions"].get(sid)  # both calls give up the lock: what the session is now
+            if not s or not self.session_is_live(s) or sid in self.host.listing.away:
+                continue
+            was, self.read_at[sid] = s.get("lastStatus"), ts(got["at"])
+            self.session_status(sid, status)
+            if status == WORKS and was not in (None, WORKS):  # it went on while the desk was away
+                self.event({"type": "session_status", "session": sid, "status": status, "key": s.get("key")}, wake=False)
 
     def structured_row(self, sid, o):
         """Whether sid is a structured session by what is known: the ACP orchestrator, a work session
