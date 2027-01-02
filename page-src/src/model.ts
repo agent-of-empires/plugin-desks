@@ -756,7 +756,7 @@ export type Action =
   | { type: "reread"; n: number }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
-  | { type: "toggle"; key: string; open: boolean }
+  | { type: "toggle"; key: string; open: boolean; desk?: string }
   | { type: "question"; key: string; id: string }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "draft"; key: string; text: string; desk?: string }
@@ -1169,7 +1169,7 @@ function holdsOf(was: DeskState["holds"], bodies: Record<string, unknown>, now: 
 }
 
 export function reducer(s: DeskState, a: Action): DeskState {
-  if ((a.type === "msg" || a.type === "busy" || a.type === "draft" || a.type === "added") && a.desk && a.desk !== s.desk) {
+  if ((a.type === "msg" || a.type === "busy" || a.type === "draft" || a.type === "toggle" || a.type === "added") && a.desk && a.desk !== s.desk) {
     const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
     return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
   }

@@ -661,7 +661,8 @@ const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10r
 
 /** Where a reply to the card is written, and whether its box shows: always when there is nothing else to answer with,
  *  else once it was asked for or has something in it. */
-/** `put` keeps the words on the desk they were written on: the sheet stays open when a link opens another one. */
+/** `put` keeps the words on the desk they were written on: the sheet stays open when a link opens another one. And the box
+ *  stays once it has had words, also while they are cleared for others. */
 function useReply(d: Desk, c: Item) {
   const dk = draftKey(c);
   const field = `draft:${dk}`;
@@ -679,8 +680,11 @@ function useReply(d: Desk, c: Item) {
     only,
     text,
     shows: only || !!d.s.open[key] || !!text || any || speech.busy,
-    show: (open: boolean) => d.dispatch({ type: "toggle", key, open }),
-    put: (v: string) => d.dispatch({ type: "draft", key: dk, text: v, desk: d.s.desk }),
+    show: (open: boolean) => d.dispatch({ type: "toggle", key, open, desk: d.s.desk }),
+    put: (v: string) => {
+      d.dispatch({ type: "toggle", key, open: true, desk: d.s.desk });
+      d.dispatch({ type: "draft", key: dk, text: v, desk: d.s.desk });
+    },
     hints: [titleOf(c), c.repo || ""].filter(Boolean),
     hint: only ? "Write your reply" : arr(c.card?.questions).length ? "Add a note (optional)" : "Reply in your own words (optional)",
   };
@@ -704,7 +708,10 @@ export function ReplyButtons({ d, c, className }: { d: Desk; c: Item; className?
         box: { placeholder: hint },
         attach,
         keep: put,
-        cancel: () => put(""),
+        cancel: () => {
+          put("");
+          show(false);
+        },
         // the card may have been replaced while the sheet was open
         put: (v) => {
           if (here.current) put(v);
@@ -767,6 +774,11 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   };
   // one may be passed over: the last step shows it as open
   const onward = () => go(qs.find((q, i) => i > step && left.includes(q))?.id ?? "");
+  /** Whoever touches the question again is not done with it. */
+  const stay = () => {
+    clearTimeout(timer.current);
+    setMoving(false);
+  };
   const picked = () => {
     if (qs.length < 2) return;
     setMoving(true);
@@ -794,7 +806,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           </p>
         )}
         {qs.length > 0 && (
-          <div ref={form} data-form className={clsx("grid gap-1.5", line)}>
+          <div ref={form} data-form onPointerDownCapture={stay} onKeyDownCapture={stay} className={clsx("grid gap-1.5", line)}>
             {qs.length > 1 && !ro && (
               <p data-form-at className="m-0 flex items-center gap-2.5 text-note text-text-secondary tabular-nums">
                 {step < qs.length ? `${step + 1} of ${qs.length}` : "Your answers"}
@@ -832,6 +844,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
                         <Pencil size={13} aria-hidden className="flex-none text-text-secondary" />
                         <span className="sr-only">Change</span>
                       </button>
+                      {a.otherOn && <TooLong text={a.other} className="pb-1" />}
                     </li>
                   );
                 })}
@@ -918,7 +931,7 @@ function Actions({ d, c, q, moving, next }: { d: Desk; c: Item; q?: FormQuestion
   return (
     <>
       <div data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 empty:hidden short:landscape:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
-        {q ? (
+        {ro && qs.length > 0 ? null : q ? ( // there the questions are only read
           // another button for each: the second press of a double one passes nothing over (AnswerBar.tsx)
           <Button key={q.id} main={answered(answerOf(st.forms, draftKey(c), q.id))} data-next data-primary disabled={!!busy || ro || moving} onClick={next} className="phone:flex-1">
             Next
@@ -935,7 +948,7 @@ function Actions({ d, c, q, moving, next }: { d: Desk; c: Item; q?: FormQuestion
             {edits.msg}
           </p>
         )}
-        {qs.length > 0 && !q && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SEND_KEYS}</kbd>}
+        {qs.length > 0 && !q && !ro && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SEND_KEYS}</kbd>}
       </div>
       {/* the pressed button shows it; a line here would move the bar */}
       <p role="status" data-click-status className="sr-only">

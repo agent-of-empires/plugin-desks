@@ -157,7 +157,9 @@ class SessionState(Case):
         self.w.on_lifecycle({"session_id": "S1", "kind": "archived", "at": "t"})
         rows = panes.agent_of(self.w, self.item())["sessions"]
         self.assertEqual([(r["id"], r["live"]) for r in rows], [("S2", True), ("S1", False)])
-        self.item()["session"] = None  # all of them gone: the pane still tells what there was
+        self.w.on_lifecycle({"session_id": "S2", "kind": "archived", "at": "t"})  # all of them gone: the pane still tells what there was
+        self.assertIsNone(self.item().get("session"))
+        self.assertEqual([(r["id"], r["live"]) for r in panes.agent_of(self.w, self.item())["sessions"]], [("S1", False), ("S2", False)])
         self.assertIn("agent", panes.available(self.w, self.item()))
 
     def test_equal_created_sessions_keep_their_attach_order(self):

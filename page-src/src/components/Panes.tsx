@@ -4,6 +4,7 @@
 // Diff and terminal first, then agent status; only the panes of this item show. Its links are on the card itself.
 import clsx from "clsx";
 import { useEffect, useState, type KeyboardEvent } from "react";
+import { arr } from "../model";
 import type { Item, PaneId, SessionPanes } from "../types";
 import type { Desk } from "../useDesk";
 
@@ -130,6 +131,19 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
     };
   }, [fetch, desk, key, sig, ro, connected, count, c.session, c.card?.n, c.updatedAt]);
   if (!avail.length) return null;
+  // a page that only reads can ask for none of them: it says what each session does, as the desk's rows have it
+  if (ro) {
+    const mine = arr(d.s.payload?.sessions).filter((x) => x.key === key).sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
+    return (
+      <ul className={clsx("m-0 grid list-none gap-1 p-0 text-note text-text-secondary", className)}>
+        {mine.slice(0, 3).map((x) => (
+          <li key={x.id} data-session-state>
+            {ROLE[x.role || ""] || "Session"}: {x.state}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   const mine = res?.sig === sig ? res : null;
   const data = mine?.data || null;
   const failed = mine?.failed || "";
@@ -174,7 +188,7 @@ export function Panes({ d, c, className }: { d: Desk; c: Item; className?: strin
           {failed}
         </p>
       )}
-      {!data && !failed && !ro && connected && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
+      {!data && !failed && connected && <p className="m-0 pt-1.5 text-xs text-text-secondary">Loading the session panes…</p>}
       {active && (
         <div role="tabpanel" id={`pane-${c.key}-${active}`} aria-labelledby={`pane-tab-${c.key}-${active}`} className="min-w-0 pt-2">
           {active === "diff" && <DiffPane d={panes.diff} />}

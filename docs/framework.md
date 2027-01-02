@@ -677,9 +677,9 @@ Of a failed `aoe add` only the desk's own words are kept, by aoe's known errors 
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. `omittedDone` counts the done cards among the `omitted` ones; `omittedDoneRev` is a revision of those omitted rows (key, title, result, closedAt), present when `omittedDone` is above 0, so the page refetches them when their result or close time changes. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
-{about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
-questions?, buttons?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the
-payload would pass its cap, after the item's feed, records and context have made way; a drafted review, and drafts with questions, are never cut), `answer` (while `answered`), `feed` and `history` (records, the
+{about?, origin?, originUrl?, now?}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
+questions?, buttons?, why?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+payload would pass its cap, after `why`, the item's feed, records and context have made way; a drafted review, and drafts with questions, are never cut), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in

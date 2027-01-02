@@ -2,6 +2,7 @@
 shows each editable or skippable, and the answer brings every final text back to the session."""
 import json
 
+from desk_core import state
 from desk_core.state import build
 from tests.base import Case
 
@@ -97,6 +98,17 @@ class Replies(Case):
         # edits on a card with no replies are refused, not dropped
         self.run_("card.put", key="w1", body="plain", buttons=["Ok"])
         self.assertIn("reload the page", self.answer(button="Ok", replies=[{"i": 1, "body": "z"}]))
+
+    def test_a_reason_makes_way_before_a_draft_or_the_text_is_cut(self):
+        it = {"key": "w1", "title": "t", "stage": "review", "state": "open", "updatedAt": "2026-12-10T10:00:00Z",
+              "card": {"n": 1, "body": "Post it?", "buttons": [{"label": "Post", "rec": True}], "replies": [{"i": 1, "pr": 7, "body": "x" * 1000, "kind": "review"}]}}
+        data = {"items": {"w1": it}, "orch": {}}
+        enough = state.size(state.build(data, "w1")) + 5
+        it["card"]["why"] = "All checks pass. " * 10
+        f = state.build(data, "w1", limit=enough)["focus"]
+        self.assertEqual((f["card"].get("cut"), len(f["card"]["replies"][0]["body"]), "why" in f["card"]), (None, 1000, False))
+        self.assertIn("why", state.build(data, "w1")["focus"]["card"])
+        self.assertIn("why", it["card"])
 
     def test_a_too_large_payload_cuts_the_replies_and_the_page_sends_no_answer(self):
         rows = [{"pr": 1, "in_reply_to": i + 1, "body": "w" * 2000} for i in range(12)]

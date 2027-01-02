@@ -33,7 +33,8 @@ export function AnswerBar({ children }: { children: ReactNode }) {
       // a question with its options gets more of it than a reply, which then grows into what the question leaves
       const form = el.querySelector<HTMLElement>("[data-form]");
       const most = Math.max(112, pane.clientHeight * (form ? 0.65 : 0.45));
-      el.style.maxHeight = `${phone ? pane.clientHeight : most}px`;
+      // on a phone it may have all but a few lines, in which the card's own text is read
+      el.style.maxHeight = `${phone ? pane.clientHeight - Math.min(96, pane.clientHeight * 0.3) : most}px`;
       el.style.setProperty("--bar-most", phone ? "" : `${most - (form ? form.offsetHeight + 12 : 0)}px`);
       line();
     };

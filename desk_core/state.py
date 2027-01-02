@@ -361,7 +361,7 @@ def shrink(f):
 
 def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None, panes=None, avail=None):
     """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
-    focused item's feed and records, and last its card's body (the page then sends no answer from it).
+    reason on the focused item's card, its feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media then take what room is left, or can be made without a row or a word of the card going (add_media)."""
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
@@ -411,6 +411,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["omitted"] += 1
         payload["omittedDone"] += row.get("group") == "done"
         reserve_omitted_done_rev(payload)
+    if f and size(payload) > limit:  # optional too: a card cut for it could not be answered
+        (f.get("card") or {}).pop("why", None)
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:

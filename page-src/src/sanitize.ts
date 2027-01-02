@@ -126,7 +126,8 @@ function lead() {
   return (tree: El) => {
     const all = (tree.children ||= []);
     const i = all.findIndex((c) => c.type !== "text" || c.value?.trim());
-    const asks = all[i]?.tagName === "p" && words(all[i]).trim().length <= LEAD_MAX;
+    const long = all[i]?.tagName === "p" ? words(all[i]).trim().length : 0; // none in one that is only a picture
+    const asks = long > 0 && long <= LEAD_MAX;
     if (asks) all[i].properties = { ...all[i].properties, dataLead: "" };
     all.splice(asks ? i + 1 : 0, 0, { type: "element", tagName: "hr", properties: { dataReason: "" }, children: [] });
   };

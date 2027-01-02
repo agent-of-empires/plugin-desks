@@ -206,7 +206,8 @@ The page cannot tell that it was blocked. On a phone sessions open in place of t
 changes on the item's branch against its base), *Terminal* (the last lines of the session's pane) and *Agent* (the item's
 sessions and their status). Only the panes the item has show, and the first with content opens; the arrow keys move between the
 tabs. On a narrow page they open with *Context*. The terminal view shows the diff and the last terminal lines as
-sections of the card, and its Sessions rows cover the other one.
+sections of the card, and its Sessions rows cover the other one. A page that only
+reads shows no panes, but says what each session does, as in *Work session: idle*.
 
 **After an update** of the plugin, an open page loads its new version by itself, within seconds, once it holds nothing you wrote or picked, on
 any desk. An answer you sent counts until the orchestrator read it, so an Undo still has your words. The new version opens where its

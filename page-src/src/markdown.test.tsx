@@ -263,7 +263,7 @@ describe("the question of a card", () => {
     expect(asked("Read the log:\n<details><summary>CI</summary>\n\nAll green.\n\n</details>").querySelector("details")!.textContent).toContain("All green.");
   });
   it("is none where the text starts with something else, or is long: the reason is over it", () => {
-    for (const text of ["- a list\n- of two", "A long story. ".repeat(20), ""]) {
+    for (const text of ["- a list\n- of two", "![The list](https://example.com/a.png)\n\nShall I merge?", "A long story. ".repeat(20), ""]) {
       const q = asked(text);
       expect([q.querySelector("[data-lead]"), q.firstElementChild!.tagName]).toEqual([null, "I"]);
     }

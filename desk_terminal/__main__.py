@@ -119,7 +119,7 @@ class App:
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
         self.at, self.rests, self.lit = None, False, None  # the mouse's cell while it counts; whether it stays there with no button down; what is drawn as under it
         self.grip, self.picked, self.pulled = None, None, 0.0  # (what holds the text the button went down on, its first column and row, that cell); what holds selected text; when it last scrolled by itself
-        self.onto = -AGAIN  # when a pick moved the selection on
+        self.onto = self.pressed = None  # (when a pick moved the selection on, to which line, the cell that was clicked); the cell being clicked
         self.clicks, self.size = (-AGAIN, (0, 0), 0), None  # the last click on plain text: when, where, the how many-th
         self.drafts, self.box = {}, None  # (desk, key) -> what is not sent yet; the open field or confirm
         self.quiet = []  # for the loop to send too, and nobody waits for it: which card is open, which groups
@@ -403,7 +403,10 @@ class App:
             self.at = (x, y) if self.rests else None
             got = self.hit(x, y)
             if not self.drop() and got and held and near(held, (x, y)) and held[2] == got and (isinstance(got, str) or not self.box):
-                self.click(got)
+                if not self.repeats((x, y)):
+                    self.pressed = x, y
+                    self.click(got)
+                    self.pressed = None
                 if grip and got[1] is None:
                     self.again(grip, x, y)
 
@@ -697,6 +700,8 @@ class App:
             return  # nothing asks to confirm: a stray y changes nothing, not even the note
         if key != "quit":
             self.quit_once = False
+        if key != "enter":
+            self.onto = None
         self.note = ""
         if key == "quit":
             if isinstance(self.box, Editor) and self.box.text.strip():
@@ -763,9 +768,7 @@ class App:
             view = self.cards.get(self.open) if self.reading else self.list
             self.go({"page": view["page"]} if view and view.get("page") else {})
         elif key == "enter":
-            if self.clock() - self.onto < AGAIN:  # the second press of a double one, or the key held down, answers nothing
-                self.onto = self.clock()
-            else:
+            if not self.repeats():
                 self.go(pane.target() or {})
         elif key == "ask":
             self.ask()
@@ -956,8 +959,17 @@ class App:
         to = next((i for i, x in enumerate(self.right.lines) if (got := x.get("do") or {}).get("key") == do["key"]
                    and (got.get("act") == "pick" and got["q"] == left[0] if left else got.get("act") == "send")), None)
         if to is not None:
-            self.right.cur, self.onto = to, self.clock()
+            self.right.cur, self.onto = to, (self.clock(), self.right.lines[to].get("id"), self.pressed)
             self.right.reveal()
+
+    def repeats(self, cell=None):
+        """Whether this is the press that made a pick once more, as of a double click or a key held down, now that the selection
+        moved on by itself: it answers nothing. A press elsewhere, or after any other key, counts at once."""
+        at, line, was = self.onto or (-AGAIN, None, None)
+        pane = self.right if self.reading else self.left
+        same = bool(was) and was[1] == cell[1] and near(was, cell) if cell else not was and pane.cur is not None and pane.lines[pane.cur].get("id") == line
+        self.onto = (self.clock(), line, was) if same and self.clock() - at < AGAIN else None
+        return bool(self.onto)
 
     def leave(self):
         """Back to the list; the card beside it shows from its top."""

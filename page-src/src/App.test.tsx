@@ -1167,6 +1167,7 @@ describe("the card", () => {
   it("a reply alone sends, with the questions answered so far", async () => {
     const t = await openCard("w1");
     await t.user.click(option("q1", "Not yet"));
+    await waitFor(() => expect(document.querySelector('[data-question="q2"]')).toBeTruthy());
     await t.user.type(await replyBox(), "Wait for the demo");
     for (const _ of ["q2", "q3"]) await t.user.click(await main().findByRole("button", { name: "Next" }));
     await t.user.click(main().getByRole("button", { name: "Send" }));

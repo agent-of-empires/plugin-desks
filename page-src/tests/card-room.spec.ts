@@ -3,9 +3,9 @@
 // else than it was meant for.
 import { expect, test, type Page } from "@playwright/test";
 import { kindsData } from "../harness/cardKinds";
-import { FULL } from "../harness/fixtures";
+import { FULL, payloadFor } from "../harness/fixtures";
 import { PICTURES } from "../harness/pictures";
-import { actions, loaded, open, openReply, pageFrame, pick, tap, toReply, writeReply } from "./harness";
+import { actions, loaded, open, openReply, pageFrame, pick, tap, toReply, toSend, writeReply } from "./harness";
 import { iphone, keysOf } from "./iphone";
 
 const shot = (page: Page, name: string) => process.env.OUT && page.screenshot({ path: `${process.env.OUT}/${name}.png` });
@@ -183,13 +183,23 @@ test("a small phone: a long question with a note can be read from its start", as
   expect(start).toBeGreaterThanOrEqual(top);
   await main.locator("[data-next]").scrollIntoViewIfNeeded();
   await expect(main.locator("[data-next]")).toBeInViewport({ ratio: 1 });
+  // the card's own text stays readable over it, to its last line
+  await pane.evaluate((e) => (e.scrollTop = 0));
+  const over = async () => (await main.locator("[data-answer-bar]").boundingBox())!.y;
+  expect((await over()) - top).toBeGreaterThan(60);
+  await pane.evaluate((e) => (e.scrollTop = Math.ceil(e.querySelector("[data-body]")!.getBoundingClientRect().bottom - e.querySelector("[data-answer-bar]")!.getBoundingClientRect().top)));
+  const text = (await main.locator("[data-body]").boundingBox())!;
+  expect(text.y + text.height).toBeLessThanOrEqual(await over());
+  expect(text.y + text.height).toBeGreaterThan(top);
 });
 
 test("a page that only reads shows every question", async ({ page }) => {
   const data = kindsData();
   data.payload.focus = structuredClone(data.full.three); // it asks for none itself
   const { frame } = await open(page, { ...DESKTOP, link: "three", data, readOnly: true });
-  await expect((await loaded(frame)).locator("[data-question]")).toHaveCount(3);
+  const main = await loaded(frame);
+  await expect(main.locator("[data-question]")).toHaveCount(3);
+  await expect(main.locator("[data-actions] button")).toHaveCount(0); // and none that is always off
 });
 
 test("desktop: a card whose only picture is gone is one column", async ({ page }) => {
@@ -236,4 +246,68 @@ test("a low wide window: the files under a picture scroll", async ({ page }) => 
   await expect(last).toBeInViewport({ ratio: 0.9 });
   expect((await last.boundingBox())!.y).toBeLessThan((await foot.boundingBox())!.y);
   expect((await main.locator("[data-pictures]").boundingBox())!.height).toBeGreaterThan(60);
+});
+
+const sheetOf = (page: Page) => page.frameLocator("#page").locator("[data-sheet]").getByRole("dialog");
+
+test("phone: a reply that is there is cleared and written anew, and Cancel brings the old one back", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "short", data: kindsData() });
+  const main = await loaded(frame);
+  const box = main.locator("[data-reply]");
+  await writeReply(main, "First words.");
+  await tap(page, box);
+  const field = sheetOf(page).getByRole("textbox");
+  await field.fill("");
+  await field.fill("Other words.");
+  await sheetOf(page).getByRole("button", { name: "Done" }).click();
+  await expect(box).toHaveValue("Other words.");
+  await tap(page, box);
+  await field.fill("");
+  await sheetOf(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(box).toHaveValue("Other words.");
+});
+
+test("phone: Other right after an option keeps its question and takes its words", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "three", data: kindsData() });
+  const main = await loaded(frame);
+  const q = main.locator('[data-question="q1"]');
+  await q.locator('[data-option="Push now"]').evaluate((option) => {
+    const press = (e: Element) => {
+      e.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      e.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    };
+    press(option);
+    setTimeout(() => press(document.querySelector('[data-question="q1"] [data-option="Other"] label')!), 80);
+  });
+  const field = sheetOf(page).getByRole("textbox");
+  await field.fill("After lunch");
+  await page.waitForTimeout(400); // longer than a pick waits
+  await sheetOf(page).getByRole("button", { name: "Done" }).click();
+  await expect(q.getByRole("textbox")).toHaveValue("After lunch");
+});
+
+test("an own answer that is too long says so on the last step too", async ({ page }) => {
+  const { frame } = await open(page, { ...DESKTOP, link: "three", data: kindsData() });
+  const main = await loaded(frame);
+  await main.locator('[data-question="q1"] [data-option="Other"] label').click();
+  await main.locator('[data-question="q1"]').getByRole("textbox").fill("x".repeat(20_007));
+  await toSend(main);
+  await expect(main.getByRole("alert")).toContainText("7 too many");
+  await main.locator('[data-change="q1"]').click();
+  await main.locator('[data-question="q1"]').getByRole("textbox").fill("Shorter.");
+  await toSend(main);
+  await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
+test("a page that only reads says what the card's sessions do, with no Diff and no Terminal", async ({ page }) => {
+  const data = { payload: payloadFor("desk"), full: structuredClone(FULL) };
+  data.full.w1.panes = ["diff", "terminal", "agent"];
+  data.payload.focus = structuredClone(data.full.w1);
+  data.payload.sessions!.push({ id: "sess-r1", key: "w1", role: "review", state: "archived", archived: true });
+  const { frame } = await open(page, { ...DESKTOP, link: "w1", data, readOnly: true });
+  const main = await loaded(frame);
+  await main.getByRole("button", { name: "Context" }).click();
+  await expect(main.locator("[data-session-state]")).toHaveText(["Work session: idle", "Review session: archived"]);
+  await expect(main.getByRole("tab")).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "Context" }).getByText("Loading")).toHaveCount(0);
 });
