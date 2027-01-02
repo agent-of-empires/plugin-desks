@@ -370,6 +370,53 @@ class Watch(Watched):
                          {"pr": 12, "state": "open", "ci": "failure", "approved": 0, "changes": 1})
         self.assertEqual(self.poll(), [])  # nothing new the next time
 
+    def test_a_failure_and_a_change_request_interrupt_only_on_an_own_pr_or_a_wait_for_checks(self):
+        asked, failed = review(2, "carol", "CHANGES_REQUESTED"), checks(("test", "completed", "failure"))
+        for author, waits, at_once in (("dave", False, False), ("alice", False, True), ("dave", True, True)):
+            for path, said in ((f"{P}/pulls/12/reviews?per_page=100", [asked]), (f"{P}/commits/h1/check-runs?per_page=100", failed)):
+                with self.subTest(author=author, waits=waits, path=path):
+                    self.setUp()
+                    self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": author}}
+                    if waits:
+                        self.run_("item.put", key="w1", waits={"for": "CI", "on": "checks"})
+                    self.poll()
+                    self.gh.routes[path] = said
+                    with mock.patch.object(self.w, "event") as event:
+                        self.poll()
+                    self.assertEqual([c.kwargs for c in event.call_args_list], [{"wake": at_once, "urgent": at_once}])
+
+    def test_the_page_shows_a_quiet_failure_or_change_request_waiting_while_the_orchestrator_thinks(self):
+        ci, reviews = f"{P}/commits/h1/check-runs?per_page=100", f"{P}/pulls/12/reviews?per_page=100"
+        for path, said, sign in ((ci, checks(("test", "completed", "failure")), True), (reviews, [review(2, "carol", "CHANGES_REQUESTED")], True),
+                                 (ci, checks(("test", "completed", "success")), False)):
+            with self.subTest(path=path, sign=sign):
+                self.setUp()
+                self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "dave"}}
+                self.poll()
+                self.w.orch.st.update(status="thinking", briefed=True, pendingRefresh=False)
+                self.w.orch.host_status = "Running"
+                self.gh.routes[path] = said
+                with mock.patch.object(self.w.orch, "take", return_value={"events": []}):
+                    self.poll()
+                self.assertEqual((self.w.orch.public()["status"], self.w.orch.public()["queued"], self.w.orch.message()), ("thinking", sign, None))
+                self.assertEqual([set(e) & {"shown", "quiet"} for e in self.run_("events")["events"]], [set()])
+                self.assertFalse(self.w.orch.public()["queued"])
+
+    def test_while_the_login_is_unknown_every_pr_counts_as_an_own_one(self):
+        for author, later in (("alice", True), ("dave", False)):
+            with self.subTest(author=author):
+                self.setUp()
+                self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": author}}
+                self.w.cfg["maintainer"] = ""
+                self.poll()
+                with mock.patch.object(self.w, "event") as event:
+                    self.gh.routes[f"{P}/commits/h1/check-runs?per_page=100"] = checks(("test", "completed", "failure"))
+                    self.poll()
+                    self.w.cfg["maintainer"] = "alice"
+                    self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(2, "carol", "CHANGES_REQUESTED")]
+                    self.poll()
+                self.assertEqual([c.kwargs["urgent"] for c in event.call_args_list], [True, later])
+
     def test_urgency_follows_what_is_new(self):
         self.poll()
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "dave", "Nice.")]

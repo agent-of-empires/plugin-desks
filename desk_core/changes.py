@@ -107,7 +107,9 @@ CHANGES = [
 - Each live session of an item has that item's PRs as files in its own folder, as the desk last read them: desk-prs/<owner>.<repo>-<number>.json, with every review and comment whole, the checks and the time of the read. Tell your sessions to read that before they ask gh what is on a PR; a merge, a push and a reply go by GitHub itself.""", None),
     (67, """\
 - With fewer than 1,500 of GitHub's requests left in the hour, the desk reads only the PRs of items with an open card ("onlyCards" under "github" in {P}.state says until when) and what you ask for with "fresh", so ask only for a merge or for the maintainer; with fewer than 300, or after a refusal, none ("readsWait"). What waits is read later, and nothing is lost.""", None),
-    (68, """\
+    (69, """\
+- A CI failure and a change request wake you at once only on the maintainer's own PRs, and on any PR of an item that waits on checks or while the desk does not know the maintainer's login. On other people's PRs they come with the next message, or after 20 minutes.""", None),
+    (70, """\
 - The view of a session: take what the plan's `aoe add` line has for it, --structured-view or --terminal-view, or --agent, as it stands there (--agent always has the name that --tool has), and add none of them yourself, also where the desk instructions or your memory name them. A newer aoe refuses the first two, and the plan knows which aoe is here. Begin your line with the program that the plan's begins with, by its full path: the `aoe` on your PATH can be another one, which may not know these flags. With none of them aoe's own default view counts, so a session can open in the structured view unasked: when `aoe add` prints "Structured session", the session runs in aoe's default permission mode, not auto: an approval waits for the maintainer in the session. It has no pane: read its "history" line, not "capture".""", None),
 ]
 
