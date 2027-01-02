@@ -247,40 +247,9 @@ def session_state(s):
     return "running"
 
 
-def session_rows(it, sessions):
-    """The item's sessions as rows shown with its context: {id, role?, status?, state?, archived?}.
-    Live sessions come first, oldest first; then the archived ones."""
-    rows = []
-    for sid, s in (sessions or {}).items():
-        if not isinstance(s, dict) or s.get("key") != it.get("key"):
-            continue
-        st = session_state(s)
-        row = {"id": sid, **{k: v for k, v in (("role", s.get("role")), ("status", s.get("lastStatus")), ("state", st)) if v},
-               **({"archived": True} if st == "archived" else {})}
-        rows.append((st == "archived", s.get("created") or "", row))
-    rows.sort(key=lambda x: (x[0], x[1]))
-    return [r for _, _, r in rows]
-
-
-def recent(rows, n=3):
-    """At most n session rows for the card: the newest live rows first, then archived ones to fill; live first."""
-    live = [r for r in rows if not r.get("archived")]
-    archived = [r for r in rows if r.get("archived")]
-    if len(live) >= n:
-        return live[-n:]
-    return live + archived[-(n - len(live)):]
-
-
-def context(it, sessions=None):
-    """The item's context for the top of its card: about, origin (and its link), now, and the
-    aoe status of each of its sessions. None for an item that has none of either."""
-    rows = session_rows(it, sessions)
-    ctx = {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)}
-    if not ctx and not rows:
-        return None
-    if rows:
-        ctx["sessions"] = recent(rows)
-    return ctx
+def context(it):
+    """The item's context for its card: about, origin (and its link) and now. None for an item that has none."""
+    return {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)} or None
 
 
 def is_review(card):
@@ -334,7 +303,7 @@ def for_page(f):
 
 def record(h):
     """A closed card's record for the page: its answer in a line."""
-    out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "closed", "closedAt") if h.get(k)}
+    out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "why", "closed", "closedAt") if h.get(k)}
     if h.get("replies") and not is_review(h):
         out["replies"] = len(h["replies"])
     a = h.get("answer")
@@ -354,13 +323,13 @@ def full(it, sessions=None, desk=None):
     out = summary(it, {}, desk, sessions)
     if links(it)[1]:
         out["prUrl"] = links(it)[1]
-    ctx = context(it, sessions)
+    ctx = context(it)
     if ctx:
         out["context"] = ctx
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "rewritten", "diff") if c.get(k)},
+                       **{k: c[k] for k in ("questions", "buttons", "why", "replies", "outdated", "rewritten", "diff") if c.get(k)},
                        **({"media": len(c["media"])} if c.get("media") else {})}
         if c.get("replies"):
             out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]
@@ -391,8 +360,8 @@ def shrink(f):
 
 
 def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None, panes=None, avail=None):
-    """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
-    focused item's feed and records, and last its card's body (the page then sends no answer from it).
+    """The payload for the page. `latest` goes first when there is no room. Trims, in order: the reason on
+    the focused item's card, summary text, ended items, other summaries, its feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media then take what room is left, or can be made without a row or a word of the card going (add_media)."""
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
@@ -406,14 +375,17 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = for_page(full(items[focus_key], data.get("sessions"), desk))
         if panes:
             payload["focus"]["panes"] = list(panes)
+    f = payload["focus"]
+    if f and size(payload) > limit:  # optional, so it goes before any other word is shortened
+        (f.get("card") or {}).pop("why", None)
     if size(payload) <= limit:
         add_media(payload, media, limit)
         add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk, avail)
         if latest and size({**payload, "latest": latest}) <= limit:
             payload["latest"] = latest
         return payload
-    if payload.get("focus"):  # pane names are optional: drop them before trimming rows or card text
-        payload["focus"].pop("panes", None)
+    if f:  # pane names are optional: drop them before trimming rows or card text
+        f.pop("panes", None)
     for d in (payload.get("details") or {}).values():
         d.pop("panes", None)
     payload["items"] = short(payload["items"])
@@ -428,7 +400,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["items"] = keep
     reserve_omitted_done_rev(payload)
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
-    f = payload["focus"]
     if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before dropping rows
         del f["lastAnswer"]
     while size(payload) > limit and len(payload["items"]) > 1:

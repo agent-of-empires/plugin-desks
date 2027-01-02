@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from unittest import mock
 
-from desk_core import card as cards
+from desk_core import card as cards, state, view
 from desk_core.errors import CommandError
 from desk_core.rpc import HostError
 from tests.base import CONTEXT, Case, answers, ask
@@ -20,6 +20,10 @@ class Shape(Case):
         c = cards.shape({"body": "b", "questions": QS})
         self.assertEqual([o["label"] for o in c["questions"][0]["options"]], ["Two", "One"])
         self.assertTrue(c["questions"][0]["options"][0]["rec"] and c["questions"][1]["multi"])
+        for wrong in ({"buttons": ["Merge"]}, {"questions": [{"header": "A", "question": "B?", "options": ["x", "y"], "rec": "x"}]}):
+            with self.assertRaises(CommandError):  # a reason needs the one button it is for
+                cards.shape({"body": "b", "why": "All checks pass.", **wrong})
+        self.assertEqual(cards.shape({"body": "b", "buttons": ["Merge", "Wait"], "rec": "Merge", "why": "All checks\n pass."})["why"], "All checks pass.")
         c = cards.shape({"body": "b", "buttons": ["Done", "Can't do it"], "rec": "Can't do it"})
         self.assertEqual(c["buttons"], [{"label": "Can't do it", "rec": True}, {"label": "Done"}])
         self.assertEqual(cards.shape({"body": "Anything to add?"}), {"body": "Anything to add?"})
@@ -49,10 +53,13 @@ class Shape(Case):
         self.assertIn("is not a session of", self.run_("card.put", key=key, body="b", session="S9")["error"])
 
     def test_card_drop_withdraws_it_into_the_record(self):
-        key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
+        key = self.run_("card.put", title="t", body="b", buttons=["Go"], rec="Go", why="All checks pass.", **CONTEXT)["key"]
         self.assertTrue(self.run_("card.drop", key=key)["ok"])
         it = self.item(key)
         self.assertEqual((it["card"], it["state"], it["history"][0]["closed"]), (None, "active", "withdrawn"))
+        rec = state.full(it)["history"][0]  # with what it showed, in both views
+        self.assertEqual(rec["why"], "All checks pass.")
+        self.assertIn({"text": "Why it recommends this: All checks pass.", "style": "dim"}, view.record(rec))
 
 
 class Answer(Case):

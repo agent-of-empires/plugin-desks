@@ -73,7 +73,7 @@ test("spoken into a card's reply, taken back with its words, then sent to the or
   const { frame, errors } = await openDesk(page, key);
   const ask = frame.getByRole("region", { name: "Your answer" });
   const reply = ask.getByRole("textbox", { name: /^Reply on / });
-  const mic = ask.getByRole("button", { name: "Dictate" });
+  const mic = frame.getByRole("button", { name: "Dictate a reply" });
   // on a phone the microphone opens the text sheet, which records
   const at = isMobile ? frame.locator("[data-sheet]").getByRole("dialog") : ask;
   await (isMobile ? mic.tap() : mic.click());

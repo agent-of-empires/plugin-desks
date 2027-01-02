@@ -1,7 +1,7 @@
 // The phone layout (390x844 with touch, and frames too short to stack in): the list is the home, a card is its own view with Back.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { card, loaded, open, opened, pageFrame } from "./harness";
+import { card, loaded, open, opened, openSession, pageFrame } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 
@@ -15,31 +15,30 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
   await nav.locator('[data-key="w3"]').click();
   const main = await loaded(frame);
   await expect(nav).toBeHidden();
-  await expect(main.getByText("3 of 7")).toBeVisible(); // of what waits on every desk
+  await expect(main.getByLabel("3 of 7")).toBeVisible(); // of what waits on every desk
   await main.getByRole("button", { name: "Next card" }).click();
   await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w7.title!);
   await main.getByRole("button", { name: "Back to the cards" }).click();
   await expect(nav).toBeVisible();
 });
 
-test("the card's session button opens the session in place of the desk", async ({ page }) => {
+test("a card's session opens in place of the desk", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
-  const session = main.getByRole("button", { name: "Work session" }); // the bar's only: no link under the title
-  await session.click();
+  await openSession(main);
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
   expect(await opened(page, true)).toEqual([]);
 });
 
 test("360 px: the bar holds everything in one line at its touch size, the count gives way to wider fonts", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, width: 360, desk: null });
+  const { frame } = await open(page, { ...PHONE, width: 360, desk: null, extra: { speech: {} } });
   const row = frame.locator("[data-card-bar] > div");
   await frame.getByRole("list", { name: "Needs you" }).getByRole("button", { name: /Ship the theme fix/ }).click();
   await loaded(frame);
-  const count = row.locator("span > span").filter({ hasText: / of / });
-  await count.evaluate((e) => (e.textContent = "12 of 120"));
+  const count = row.locator("span > span").filter({ hasText: /^\d+\/\d+$/ });
+  await count.evaluate((e) => (e.textContent = "12/120"));
   const buttons = row.getByRole("button");
-  await expect(buttons).toHaveText(["", "Ask", "Work session", "", ""]);
+  await expect(buttons).toHaveText(["", "Reply", "", "Ask", "", ""]);
   for (const wider of ["0", "0.06em", "0.2em"]) { // this machine's font, about 10% wider, far wider
     await row.evaluate((e, by) => [e, ...e.querySelectorAll<HTMLElement>("*")].forEach((x) => ((x as HTMLElement).style.letterSpacing = by)), wider);
     let end = 0;
@@ -57,9 +56,9 @@ test("360 px: the bar holds everything in one line at its touch size, the count 
   }
 });
 
-test("a card with no session has no Work session button", async ({ page }) => {
+test("a card with no session has no button for it", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w6" });
-  await expect((await loaded(frame)).getByRole("button", { name: "Work session" })).toHaveCount(0);
+  await expect((await loaded(frame)).getByRole("button", { name: "Open the session" })).toHaveCount(0);
 });
 
 test("no This card switch: the orchestrator covers the desk", async ({ page }) => {

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, type PayloadName } from "../harness/fixtures";
+import { FILES, PICTURES } from "../harness/pictures";
 import type { DeskDraft, Item, Payload } from "../src/types";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -211,6 +212,64 @@ export async function loaded(frame: FrameLocator) {
 }
 
 export const pageFrame = (page: Page) => page.frames().find((f) => f.url().includes("desk.html"))!;
+
+/** What a finger presses for a reply: the button under the card, or the box once that shows. */
+export const toReply = (main: Locator) => main.locator("[data-write], textarea[data-reply]");
+
+/** The reply's box on a desktop, opened by its button where the card starts without it. */
+export async function openReply(main: Locator) {
+  const box = main.locator("textarea[data-reply]");
+  await expect(toReply(main)).toHaveCount(1);
+  if (!(await box.count())) await main.locator("[data-write]").click();
+  await expect(box).toBeVisible();
+  return box;
+}
+
+/** Writes a reply as the maintainer does: in its box, or on a touch screen in the text sheet. */
+export async function writeReply(main: Locator, text: string) {
+  const box = main.locator("textarea[data-reply]");
+  await expect(toReply(main)).toHaveCount(1);
+  if (await box.count()) return box.fill(text);
+  await main.locator("[data-write]").click();
+  const sheet = main.page().frameLocator("#page").locator("[data-sheet]").getByRole("dialog");
+  await expect(sheet.or(box)).toBeVisible();
+  if (await box.count()) return box.fill(text);
+  await sheet.getByRole("textbox").fill(text);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(box).toHaveValue(text);
+}
+
+/** Answers the question that shows, and waits until a press counts on the next step (AnswerBar.tsx takes no second one at once). */
+export async function pick(main: Locator, id: string, ...labels: string[]) {
+  const q = main.locator(`[data-question="${id}"]`);
+  for (const l of labels) await q.locator(`[data-option="${l}"]`).click();
+  if (await q.locator('input[type="checkbox"]').count()) await main.locator("[data-next]").click();
+  await expect(q).toHaveCount(0);
+  await main.page().waitForTimeout(450);
+}
+
+/** Past the questions that are left, to the step that sends. */
+export async function toSend(main: Locator) {
+  const next = main.locator("[data-next]");
+  while (await next.count()) {
+    await next.click();
+    await main.page().waitForTimeout(450); // so soon after, a press would be the second one of a double click
+  }
+}
+
+/** The card's session, opened from the one button for it: in the context, which has a button where there is no room beside the card. */
+export async function openSession(main: Locator) {
+  const context = main.getByRole("button", { name: "Context" });
+  if (await context.count()) await context.click();
+  await main.getByRole("button", { name: "Open the session" }).click();
+}
+
+/** Card w1 with pictures, which on a wide page have a column of their own. */
+export function withPictures(): Pick<Opts, "data" | "extra"> {
+  const full = structuredClone(FULL);
+  full.w1.card!.media = PICTURES.items!.length;
+  return { data: { payload: payloadFor("desk"), full }, extra: { media: { w1: { ...PICTURES, key: "w1" } }, files: FILES } };
+}
 
 /** A card's drafts, opened: they start folded. */
 export async function drafts(main: Locator, name: "Drafted replies" | "Drafted review" = "Drafted replies") {

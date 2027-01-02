@@ -325,7 +325,7 @@ closed as `ended`; refused while an answer waits) and lists its sessions for pur
 a `body` (Markdown and the page's HTML, at most 2000 characters), and either `questions` (1 to 4
 `{header (at most 12 characters, unique), question, options: 2 to 4 {label, description?},
 rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, `rec` the
-recommended one, shown first and filled), or neither; the page always adds a reply box. Code
+recommended one, shown first and filled, with `why`, at most 200 characters, as the reason for it), or neither; the page always takes a reply. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
 folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons, questions or none) puts that session's
@@ -486,11 +486,12 @@ command that ran all the same has `notSaved` in its reply. An answer goes into i
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`, including a parked item with an open card), In progress (`answered`, as *Sent*, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
 the desk gives that `group`), Parked (`parked: true` or the stage `parked`, and not open, answered or ended) and
-Done. The first is a frame that does not fold, all but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's title, a line with its PR's link or its own, its stage and state, its context, the body, the
-media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
+Done. The first is a frame that does not fold, all but the first two start folded, and only In progress is in the in-progress count. The card view shows its media, the item's title, a line with its PR's link or its own, its stage and state, its context, the body with the
+reason for the recommended button under its first paragraph, the ask (one question at a time, the buttons or Send), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
-rest folded), then its records. On a desktop the title and that line are a bar over the card, with the buttons and the reply box in one under that, and from 46rem
-the context, the updates and the records are a column beside the ask, and below that the context opens from the line under the title; with no card to answer the updates take the ask's place.
+rest folded), then its records. The ask is a bar at the lower edge. From 46rem a card with media has them, the context,
+the updates and the records in a column beside the text and the ask; any other card is one column, and the context opens from the line under the title; with no card to answer the updates take
+the ask's place. Each thing that can be pressed is in one place: a control that only repeats another is left out.
 
 With no card open, a desktop has the desk's home beside the list: the payload's `latest` (the last lines of the items' updates, at most
 two of one item, left out when the entry is full), what ended lately and what is set aside.
@@ -572,7 +573,7 @@ image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. `openSession` shows a session in the pane with its own side panels
 (diff, files, agents, GitHub, Linear, as the viewer's layout settings have them). *Orchestrator* (`page-src/src/components/OrchButton.tsx`)
-and a card's *Work session* (`OpenSession.tsx`) both use it; picking cards never changes the pane. Where the host says `splitView` is
+and a card's *Open the session* (`OpenSession.tsx`) both use it; picking cards never changes the pane. Where the host says `splitView` is
 not available (a narrow window), a desktop card keeps the desk with a browser tab: the page opens `/session/<id>` itself. On a phone it
 opens in place. An older aoe omits `splitView` from the event, and the card keeps the same tab. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
@@ -582,11 +583,13 @@ The bridge cannot pick a session's panes: aoe draws the session's own side panel
 **The card's session panes.** Because the bridge cannot embed a session's side panels in the page, the desk draws its
 own panes in the open card's context area (`page-src/src/components/Panes.tsx`): *Diff* from `git diff` of the item
 branch against its base, *Terminal* from the last lines of the session's pane (`aoe session capture`), *Agent* from the
-desk's session records, and *Links* (GitHub issue and PR, any origin link, the PR status line). `desk_core/panes.py`
+desk's session records. The item's links and what its PR needs are on the card itself. `desk_core/panes.py`
 builds them with a short cache. The focused item's payload names the panes it has in `panes`; the page asks for them
-with the worker request `desks.panes {desk, key}` only when that list is not empty. The terminal view's card
+with the worker request `desks.panes {desk, key}` only when that list is not empty. While it has none of them (a page that only reads, a
+payload too full for the names, a request that failed) it says what each session does from the payload's `sessions`, at most three; a row's `status` is there for
+one that waits or failed. With only the item's row, that and the button that opens the session stand under the title. The terminal view's card
 (`desk_core/view.py`) shows the first lines of the diff and the last eight terminal lines as sections, with a note that
-the page has a larger excerpt; its Sessions rows and links already show the agent status and links.
+the page has a larger excerpt; its Sessions rows already show the agent status.
 
 **Three layouts.** `page-src/src/index.css` defines them as the variants `phone` and `stack`, and
 `usePhone.ts` has the same queries for code (a test compares the two). Phone: one full-width view at
@@ -677,9 +680,9 @@ Of a failed `aoe add` only the desk's own words are kept, by aoe's known errors 
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. `omittedDone` counts the done cards among the `omitted` ones; `omittedDoneRev` is a revision of those omitted rows (key, title, result, closedAt), present when `omittedDone` is above 0, so the page refetches them when their result or close time changes. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
-{about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
-questions?, buttons?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the
-payload would pass its cap, after the item's feed, records and context have made way; a drafted review, and drafts with questions, are never cut), `answer` (while `answered`), `feed` and `history` (records, the
+{about?, origin?, originUrl?, now?}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
+questions?, buttons?, why?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+payload would pass its cap, after `why`, the item's feed, records and context have made way; a drafted review, and drafts with questions, are never cut), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in

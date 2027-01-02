@@ -163,6 +163,48 @@ class Answer(unittest.TestCase):
         self.assertEqual(self.sent(), {"method": "answer", **TO, "card": 1, "answers": {"q1": {"picks": ["Two"]}, "q2": {"picks": ["Unit", "e2e"], "other": "by hand"}},
                                        "replies": [{"i": 1, "body": "Done, thanks.\nSecond line. More."}], "text": "Small,\nplease."})
 
+    def test_a_pick_goes_on_to_the_next_question_and_a_double_enter_answers_one(self):
+        self.app.right.cur = next(i for i, x in enumerate(self.app.right.lines) if x["text"].endswith("One"))
+        self.type("\r")
+        at = lambda: self.app.right.target()
+        self.assertEqual((self.app.draft(TO).picks, at()["q"], at()["label"]), ({"q1": ["One"]}, "q2", "Unit"))
+        for _ in range(8):
+            self.type("\r", wait=0.1)  # the second press of a double one, or the key held down
+        self.assertNotIn("q2", self.app.draft(TO).picks)
+        self.type("\r")
+        self.assertEqual((self.app.draft(TO).picks["q2"], at()["label"]), (["Unit"], "Unit"))  # more of these may be picked
+        self.click("Two")
+        self.assertEqual(at()["act"], "send")
+        self.assertEqual((self.app.out, self.app.box), ([], None))
+
+    def test_an_own_move_after_a_pick_counts_at_once(self):
+        one = next(i for i, x in enumerate(self.app.right.lines) if x["text"].endswith("One"))
+        for move, label in (("\x1b[B", "e2e"), ("\x1b[A", "Other")):
+            self.app.right.cur = one
+            self.type("\r")
+            self.type(move, wait=0.1)
+            to = self.app.right.target()
+            self.type("\r", wait=0.1)
+            self.assertTrue(self.app.box if to["act"] == "other" else self.app.draft(TO).picks.get(to["q"]) == [label], to)
+            self.app.box = None
+            self.app.drafts.clear()
+
+    def test_a_double_click_answers_one_question_though_the_next_comes_under_the_mouse(self):
+        rows = lambda: [SGR.sub("", x) for x in self.app.draw(80, 6)]
+        row = lambda text: next(y for y, x in enumerate(rows()) if text in x)
+
+        def press(y):
+            self.now += 0.1
+            for down in (True, False):
+                self.app.mouse(0, 8, y, down)
+        y = row("One")
+        press(y)
+        self.assertIn("Unit", rows()[y])
+        press(y)
+        self.assertEqual(self.app.draft(TO).picks, {"q1": ["One"]})
+        press(row("e2e"))  # elsewhere it counts at once
+        self.assertEqual(self.app.draft(TO).picks["q2"], ["e2e"])
+
     def test_one_pick_or_other_and_either_is_taken_back(self):
         self.click("One")
         self.click("Other")

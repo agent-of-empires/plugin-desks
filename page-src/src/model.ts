@@ -555,6 +555,8 @@ export interface DeskState {
   drafts: Record<string, string>;
   /** a card's answers as typed, per draftKey, by question id */
   forms: Record<string, Record<string, FormAnswer>>;
+  /** the question that shows on a card, per draftKey; "" shows all the answers */
+  question: Record<string, string>;
   /** a card's drafted replies as edited, per draftKey, by reply number */
   edits: ReplyDrafts;
   /** folds opened on a card: `<key>:<fold>` */
@@ -662,6 +664,7 @@ export const initialState: DeskState = {
   pauses: {},
   drafts: {},
   forms: {},
+  question: {},
   edits: {},
   open: {},
   cur: "",
@@ -694,6 +697,9 @@ const GIVEN_MS = 15_000;
 export const CACHE_MAX = 8;
 
 const summaryOf = (p: Payload | null, key: string) => arr(p?.items).find((c) => c.key === key);
+
+/** The desk's rows of the item's sessions, which the page has whatever it has of the item. */
+export const sessionsOf = (s: DeskState, key: string) => arr(s.payload?.sessions).filter((x) => x.key === key);
 
 /** The full item for key: the focused one, one the worker sent along, or one from an earlier
  *  push while it has not changed since (its updatedAt, state and lastFeed match the summary). */
@@ -753,7 +759,8 @@ export type Action =
   | { type: "reread"; n: number }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
-  | { type: "toggle"; key: string; open: boolean }
+  | { type: "toggle"; key: string; open: boolean; desk?: string }
+  | { type: "question"; key: string; id: string }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "draft"; key: string; text: string; desk?: string }
   /** a desk was added with these: the agent and model chosen for it go, unless others were chosen meanwhile */
@@ -810,7 +817,7 @@ function pick(s: DeskState, key: string): DeskState {
 
 /** What belongs to one desk: kept while another is shown, since every desk may have a w1. */
 const PER_DESK = [
-  "off", "manage", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
+  "off", "manage", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "question", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
   "view", "page", "cache",
 ] as const satisfies readonly (keyof DeskState)[];
 const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k]])) as Partial<DeskState>;
@@ -1165,7 +1172,7 @@ function holdsOf(was: DeskState["holds"], bodies: Record<string, unknown>, now: 
 }
 
 export function reducer(s: DeskState, a: Action): DeskState {
-  if ((a.type === "msg" || a.type === "busy" || a.type === "draft" || a.type === "added") && a.desk && a.desk !== s.desk) {
+  if ((a.type === "msg" || a.type === "busy" || a.type === "draft" || a.type === "toggle" || a.type === "added") && a.desk && a.desk !== s.desk) {
     const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
     return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
   }
@@ -1397,13 +1404,19 @@ function step(s: DeskState, a: Action): DeskState {
       return same ? { ...s, drafts: without(s.drafts, "new:agent", "new:model") } : s;
     }
     case "form":
-      return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
+      return {
+        ...s,
+        forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } },
+        question: { ...s.question, [a.key]: a.qid },
+      };
     case "reply": {
       const mine = { ...(s.edits[a.key] || {}) };
       if (a.value && (a.value.skip || a.value.body !== undefined)) mine[a.i] = a.value;
       else delete mine[a.i];
       return { ...s, edits: { ...s.edits, [a.key]: mine } };
     }
+    case "question":
+      return { ...s, question: { ...s.question, [a.key]: a.id } };
     case "toggle":
       return { ...s, open: a.open ? { ...s.open, [a.key]: true } : without(s.open, a.key) };
     case "msg":

@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { definition, deskTabs, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes } from "./rig";
+import { definition, deskTabs, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writeReply, writes } from "./rig";
 
 const KEY = "w1";
 const ASKED = "w2";
@@ -59,6 +59,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(asked.card?.buttons?.map((b) => b.label)).toEqual(["Start", "Not now"]);
   await openItem(frame);
   const main = frame.getByRole("main", { name: "Card" });
+  await main.getByRole("button", { name: "Context" }).click();
   await expect(main.getByRole("region", { name: "Context" })).toContainText("The maintainer asked for: Fix #7");
   await expect(main.getByRole("region", { name: "Updates" })).toContainText("On it: w1");
   await shot(page, "desktop-1-start");
@@ -79,7 +80,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // one press puts the orchestrator in aoe's split pane, a card's Work session opens there too (with
+  // one press puts the orchestrator in aoe's split pane, a card's session opens there too (with
   // its own panes), replacing it while the card and the desk stay where they are
   const session = frame.getByRole("button", { name: "Open the Build orchestrator" });
   await session.click();
@@ -87,7 +88,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await expect(pane).toHaveText("Build orchestrator");
   await expect(session).toHaveCount(0);
   const workTitle = hostSessions().find((s) => s.id === sid)!.title;
-  const work = frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Work session" }).filter({ visible: true });
+  const work = frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Open the session" }).filter({ visible: true });
   await work.click();
   await expect(pane).toHaveText(workTitle);
   await expect(work).toHaveCount(0);
@@ -104,7 +105,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
 
   // Approve plan, picked on the form; the answer lands in the session's own folder
   await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
-  await press(frame, "Submit answers");
+  await press(frame, "Send the answer");
   const results = JSON.parse(readFileSync(`${STATE}/results.json`, "utf8"))[KEY];
   const answers = `${dirname(results.plan)}/answers`;
   await expect.poll(() => { try { return readdirSync(answers).length; } catch { return 0; } }, { timeout: 60_000 }).toBeGreaterThan(0);
@@ -114,7 +115,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await card(3, "the Open PR card");
   await openItem(frame);
   await expect(frame.getByText("The PR, as it will post")).toBeVisible();
-  await frame.getByRole("textbox", { name: /^Reply on / }).fill(NOTE);
+  await writeReply(frame, NOTE);
   await shot(page, "desktop-3-pr-reply");
   await press(frame, "Open PR");
   await expect.poll(() => writes().filter((w) => w.method === "POST" && w.path.endsWith("/pulls")).length, { timeout: 60_000 }).toBe(1);

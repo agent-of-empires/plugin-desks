@@ -12,6 +12,7 @@ from .errors import CommandError
 BODY_MAX = 2000  # characters of the stored body
 QUESTIONS, OPTIONS, BUTTONS = (1, 4), (2, 4), (1, 4)
 HEADER_MAX, TEXT_MAX, LABEL_MAX, DESC_MAX, BUTTON_MAX = 12, 300, 60, 200, 40
+WHY_MAX = 200  # characters of the reason for the recommended button
 WORDS_MAX = 20_000  # characters of one text the maintainer writes, wherever they do; a longer one is refused, never cut
 MEDIA_PICK = 4
 LABELS_MAX, TAG_MAX = 5, 40  # labels on a card, and characters of one
@@ -167,6 +168,11 @@ def shape(p):
         card["buttons"] = buttons(p["buttons"], p.get("rec"))
     elif p.get("rec") is not None:
         raise CommandError("rec: the label of one of the card's buttons")
+    why = one_line(p.get("why"), WHY_MAX, "why")
+    if why and (not card.get("buttons") or p.get("rec") is None):
+        raise CommandError('why: the reason for the button you recommend; send it with "buttons" and "rec"')
+    if why:
+        card["why"] = why
     if not body and not card.get("questions") and not p.get("replies"):
         raise CommandError("body: what the maintainer is asked, or questions")
     return card
@@ -465,6 +471,6 @@ def record(card, closed, at, answer=None, taken=None):
     """A closed card as the item's history keeps it: what it showed, what was answered and when,
     and what the orchestrator reported doing (while it was open, and after)."""
     return {"n": card.get("n"), "at": card.get("at"), "body": card.get("body") or "",
-            **{k: card[k] for k in ("questions", "buttons", "session", "replies", "head", "outdated", "rewritten") if card.get(k)},
+            **{k: card[k] for k in ("questions", "buttons", "why", "session", "replies", "head", "outdated", "rewritten") if card.get(k)},
             **({"answer": answer} if answer else {}), **({"takenAt": taken} if taken else {}),
             "closed": closed, "closedAt": at, "reports": list(card.get("reports") or [])}

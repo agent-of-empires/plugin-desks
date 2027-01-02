@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { RM, RP } from "../harness/fixtures";
-import { actions, card, deskPage, deskTabs, loaded, open, SHOTS } from "./harness";
+import { actions, card, deskPage, deskTabs, loaded, open, SHOTS, withPictures } from "./harness";
 
 const META = [
   { id: "build", title: "Build desk", icon: "hammer" },
@@ -61,7 +61,8 @@ for (const size of SIZES)
   });
 
 test("the side of a wide card, which comes with the whole item, keeps its place too", async ({ page }) => {
-  const { frame } = await open(page, { width: 1440, height: 420, link: "w1", extra: { focusDelay: 500 } });
+  const { data, extra } = withPictures();
+  const { frame } = await open(page, { width: 1440, height: 420, link: "w1", data, extra: { ...extra, focusDelay: 500 } });
   await loaded(frame);
   const side = card(frame).locator("[data-aside]");
   await side.evaluate((el) => (el.scrollTop = 40));

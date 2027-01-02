@@ -4,7 +4,7 @@
 // stands in for aoe's split.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { actions, card, DESK_META, deskTabs, loaded, open, opened, pageFrame, toSession } from "./harness";
+import { actions, card, DESK_META, deskTabs, loaded, open, opened, openReply, openSession, pageFrame, toSession } from "./harness";
 
 const ORCH = "orch-2";
 const nav = (f: FrameLocator) => f.getByRole("navigation", { name: "Cards" });
@@ -31,7 +31,7 @@ for (const [side, toggle] of [["below", false], ["beside", false], ["below", tru
     await expect(pane(page)).toHaveText(ORCH);
     await expect(toSession(frame)).toHaveCount(0);
     for (const k of ["w2", "w3", "w1"]) await row(frame, k).click();
-    await (await loaded(frame)).getByRole("button", { name: "Work session" }).click();
+    await openSession(await loaded(frame));
     if (toggle) {
       // an older aoe says nothing of splitView, so the card keeps the desk with a browser tab
       await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
@@ -66,7 +66,7 @@ test("the pane follows a new orchestrator, and stays closed once the maintainer 
 test("no split here: nothing opens by itself, and a work session still gets a tab", async ({ page }) => {
   const { frame } = await open(page, { link: "w1", extra: { split: { on: false } } });
   const main = await loaded(frame);
-  await main.getByRole("button", { name: "Work session" }).click();
+  await openSession(main);
   await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
   expect(await opened(page)).toEqual([]);
   await expect(ask(frame)).toBeVisible();
@@ -86,7 +86,7 @@ for (const width of [500, 600, 700])
     await expect(frame.getByRole("separator", { name: "Resize the card list" })).toBeHidden();
     await expect(main.locator("[data-card-bar]")).toBeHidden();
     // a desktop's button sizes
-    for (const b of [main.getByRole("button", { name: "Submit" }), frame.getByRole("button", { name: /^Desk status/ })])
+    for (const b of [main.getByRole("button", { name: "Reply", exact: true }), frame.getByRole("button", { name: /^Desk status/ })])
       expect((await b.boundingBox())!.height).toBeLessThanOrEqual(32);
     const w = await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth);
     expect(w).toBeLessThanOrEqual(width);
@@ -104,7 +104,7 @@ for (const width of [500, 600, 700])
 test("crossing 720px keeps the card, the reply and the list's width", async ({ page }) => {
   const { frame } = await open(page, { width: 900, height: 844, link: "w2" });
   const main = await loaded(frame);
-  const reply = main.getByRole("textbox", { name: /Reply on/ });
+  const reply = await openReply(main);
   await reply.fill("Keep the old flag too.");
   const before = (await nav(frame).boundingBox())!.width;
   for (const width of [719, 560, 720, 900]) {

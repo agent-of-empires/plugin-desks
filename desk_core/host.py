@@ -979,8 +979,8 @@ class Host:
         return {"at": at, "size": got[0], "b": base64.b64encode(got[1]).decode()}
 
     def panes_part(self, params):
-        """The active card's session panes {desk, key}: the diff of the item branch, the session's last terminal lines,
-        its agent status and the item's links (desk_core/panes.py)."""
+        """The active card's session panes {desk, key}: the diff of the item branch, the session's last terminal lines
+        and its agent status (desk_core/panes.py)."""
         q = params if isinstance(params, dict) else {}
         did, key = q.get("desk"), q.get("key")
         w = self.workers.get(did) if isinstance(did, str) else None

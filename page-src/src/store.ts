@@ -87,7 +87,7 @@ export interface DeskStore {
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
-  /** the active card's session panes: diff, terminal, agent, links (desk_core/panes.py) */
+  /** the active card's session panes: diff, terminal, agent (desk_core/panes.py) */
   panes(desk: string, key: string): Promise<SessionPanes>;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;

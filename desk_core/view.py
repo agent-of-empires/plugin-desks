@@ -418,7 +418,7 @@ def card(w, it, href, n=None, snap=None):
     out.append({"rows": [about(w, it)]})
     ctx = f.get("context") or {}
     why = [*text_rows(ctx.get("about")), *({"text": f"From: {r['text']}"} if i == 0 else r for i, r in enumerate(text_rows(ctx.get("origin")))),
-           *([{"text": ctx["originUrl"], "open": {"url": ctx["originUrl"]}}] if web(ctx.get("originUrl")) else [])]
+           *([{"text": ctx["originUrl"], "open": {"url": ctx["originUrl"]}}] if web(ctx.get("originUrl")) and ctx["originUrl"] not in (f.get("url"), f.get("prUrl")) else [])]
     out += [{"title": "Now", "rows": text_rows(ctx.get("now"))}, {"title": "About", "rows": why}]
     sessions = sorted(w.item_sessions(it), key=lambda s: not w.session_is_live(s))
     out.append({"title": "Sessions", "rows": [
@@ -478,7 +478,10 @@ def ask(w, it, c, page):
     first = [{"text": text, "style": "warn"} for k, text in (
         ("outdated", "The PR has new commits since this card."),
         ("rewritten", "The session changed or removed its drafts after this card. These are the old ones.")) if c.get(k)]
-    out = [{"rows": [*first, *text_rows(c.get("body"))]}]
+    shows = [r for m in (it.get("card") or {}).get("media") or [] for r in picture(w, it, m)]
+    out = [{"title": "Pictures and video", "rows": shows}, {"rows": [*first, *text_rows(c.get("body"))]}]
+    if c.get("why"):
+        out.append({"rows": reason(c)})
     if c.get("diff"):
         out.append({"title": "Change", "rows": [*places.diff_rows(c["diff"]), {"text": "Not in use until you approve it. Any agent on this "
                     "machine can propose a change: approve only one you want.", "style": "dim"}]})
@@ -511,8 +514,6 @@ def ask(w, it, c, page):
         out.append({"title": "Your answer", "rows": [
             {"text": "Your reply", **do("reply", title="Your reply", send=f"Send this answer? {named(it)}", max=WORDS_MAX, hint="In your own words, beside an answer or instead of one.")},
             *sends, {"text": f"[ {word} ]", **do("send", title=f"Send this answer? {named(it)}")}]})
-    if it["card"].get("media"):
-        out.append({"title": "Pictures and video", "rows": [r for m in it["card"]["media"] for r in picture(w, it, m)]})
     return out
 
 
@@ -572,9 +573,13 @@ def update(x):
     return [{"text": f"{when(x.get('at'))} {you}{r['text']}".strip()} if i == 0 else r for i, r in enumerate(text_rows(x["text"]))]
 
 
+def reason(c):
+    return [{"text": f"Why it recommends this: {c['why']}", "style": "dim"}] if c.get("why") else []
+
+
 def record(h):
     out = [{"text": " · ".join(x for x in (f"Card {h.get('n')}", when(h.get("at")), CLOSED.get(h.get("closed"))) if x), "style": "head", "round": h.get("n")},
-           *text_rows(h.get("body"))]
+           *text_rows(h.get("body")), *reason(h)]
     out += [{"text": f"{q['header']}: {q['text']}"} for q in h.get("questions") or []]
     if h.get("answer"):
         out += [{"text": answered(h["answer"])}, *answer_rows(h["answer"])]

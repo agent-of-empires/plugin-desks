@@ -113,6 +113,9 @@ CHANGES = [
 - The view of a session: take what the plan's `aoe add` line has for it, --structured-view or --terminal-view, or --agent, as it stands there (--agent always has the name that --tool has), and add none of them yourself, also where the desk instructions or your memory name them. A newer aoe refuses the first two, and the plan knows which aoe is here. Begin your line with the program that the plan's begins with, by its full path: the `aoe` on your PATH can be another one, which may not know these flags. With none of them aoe's own default view counts, so a session can open in the structured view unasked: when `aoe add` prints "Structured session", the session runs in aoe's default permission mode, not auto: an approval waits for the maintainer in the session. It has no pane: read its "history" line, not "capture".""", None),
     (71, """\
 - "loosePrs" and loose_prs now name the maintainer's open PRs in this desk's repositories only (those of its items), not in every repository aoe knows.""", None),
+    (72, """\
+- A card.put with "buttons" and "rec" can carry "why": your reason for that button, in one line of at most 200 characters. The card shows it by itself under the question, so leave it out of the body.
+- The card's pictures come first now, and its first paragraph stands out: make that paragraph the question.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

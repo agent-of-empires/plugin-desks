@@ -236,6 +236,7 @@ test("the video's keys: Space, and the arrows on the video seek and beside it go
 test("in a browser with no H.264, the moving picture says what it leaves out", async ({ page }) => {
   await noVideo(page);
   const { frame, main } = await openCard(page, DESKTOP);
+  await main.getByRole("button", { name: "Filtering the list: play" }).scrollIntoViewIfNeeded();
   await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
   await main.getByRole("button", { name: "Filtering the list: play" }).click();
   await expect(big(frame)).toHaveAttribute("data-sharp", "");

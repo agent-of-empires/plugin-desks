@@ -4,11 +4,11 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon, SquareArrowOutUpRight } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AskSaid } from "./components/AskDesk";
-import { CardView, SessionGone } from "./components/Cards";
+import { CardView, ReplyButtons } from "./components/Cards";
 import { DeskOff, Elsewhere } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
 import { OrchSaid } from "./components/OrchButton";
@@ -27,7 +27,7 @@ import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx } from "./links";
 import { askBox } from "./drafts";
-import { ALL, allNew, arr, askedAbout, askedText, askKey, askOf, CARD_GONE, CARD_UNREAD, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, roundsOf, selOf, titleOf, wentTo, type Action, type DeskState } from "./model";
+import { ALL, allNew, arr, askedAbout, askedText, askKey, askOf, CARD_GONE, CARD_UNREAD, deskRow, deskTitle, draftKey, HOME, inAll, MANAGE, placeIn, queueOf, refOf, roundsOf, selOf, titleOf, wentTo, type Action, type DeskState } from "./model";
 import type { DeskStore } from "./store";
 import { diskFull, warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -43,16 +43,14 @@ function askedBy(s: DeskState, n: number) {
   return id && askOf(s, id).asks ? id : undefined;
 }
 
-/** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
- *  card, the card's session, and the card before and after. */
+/** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a reply, a question about
+ *  the card, and the card before and after. */
 function CardBar({ d }: { d: Desk }) {
   const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
   const desk = askOf(d.s, d.s.desk);
   const it = d.sel.entry?.item;
-  const session = it?.session && !it.sessionGone && d.s.pane.session !== it.session ? it.session : undefined;
-  // a failed open is said over the bar, in full: beside the button it would crowd the bar
-  const err = session && d.s.msgs[`open:${session}`];
+  const full = it && d.full(it.key);
   const ask = () =>
     it &&
     openSheet({
@@ -78,11 +76,6 @@ function CardBar({ d }: { d: Desk }) {
   const tight = "min-w-11 @max-[24rem]:px-2!";
   return (
     <div data-card-bar className="@container flex-none border-t border-surface-700 pb-(--safe-bottom)">
-      {err && (
-        <p role="alert" className="m-0 px-3 pt-1.5 text-xs text-status-error-text">
-          {err}
-        </p>
-      )}
       <div className="px-2 py-1.5">
         <UndoRow d={d}>
           <div className="flex items-center gap-1 *:[button]:flex-none @min-[24rem]:gap-1.5">
@@ -91,22 +84,14 @@ function CardBar({ d }: { d: Desk }) {
             </Button>
             {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
             <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
-              <span>{at >= 0 ? `${at + 1} of ${q.length}` : ""}</span>
+              <span aria-label={`${at + 1} of ${q.length}`}>{at >= 0 ? `${at + 1}/${q.length}` : ""}</span>
             </span>
+            {full && <ReplyButtons key={`${d.s.desk}:${draftKey(full)}`} d={d} c={full} className={tight} />}
             {it && !d.ro && (
               <Button small aria-label={`Ask the ${desk.name}`} onClick={ask} className={tight}>
                 Ask
               </Button>
             )}
-            {session && (
-              // a phone has no room for tabs: it opens in place of the page
-              <Button small onClick={() => d.openSession(session)} className="tap:px-2.5! @max-[24rem]:px-2!">
-                <SquareArrowOutUpRight size={13} aria-hidden className="@max-[24rem]:hidden" />
-                Work session
-              </Button>
-            )}
-            {/* in two lines where a wide font leaves no room for one */}
-            {it && <SessionGone s={it} className="min-w-0 px-1" />}
             {at >= 0 && step(-1, "Previous card", ChevronLeft)}
             {at >= 0 && step(1, "Next card", ChevronRight)}
           </div>

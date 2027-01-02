@@ -3,7 +3,7 @@
 // typed in its session, answered on the open item's feed, and a question about the answered card
 // asked from the card bar, answered under it.
 import { expect, test } from "@playwright/test";
-import { hostSessions, openDesk, shot, tellOrchestrator, toCards, until, viewing } from "./rig";
+import { hostSessions, openDesk, shot, tellOrchestrator, toCards, until, viewing, writeReply } from "./rig";
 
 const KEY = "w3"; // after the desktop run's two
 const ASKED = "w4";
@@ -28,7 +28,7 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   await shot(page, "phone-1-start");
 
   // Not now with a reply: the orchestrator parks it, says so on its feed, and starts nothing
-  await ask.getByRole("textbox", { name: /^Reply on / }).fill(NOTE);
+  await writeReply(frame, NOTE);
   await shot(page, "phone-2-reply");
   await ask.getByRole("button", { name: "Not now", exact: true }).click();
   const parked = await until(KEY, (it) => it.stage === "parked" && !it.card, "parked");

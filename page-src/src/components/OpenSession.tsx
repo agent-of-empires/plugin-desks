@@ -35,9 +35,9 @@ export function OpenSession({
   if (d.s.pane.session === id) return null;
   const title = d.s.pane.splitView === true ? "Open the session and its panes in split view" : newTab ? "Open the session in a new tab" : "Open the session and its panes";
   return (
-    <span data-keep-sheet className={clsx("inline-flex min-w-0 items-center gap-2", className)}>
+    <span data-keep-sheet className={clsx("inline-flex min-w-0 flex-wrap items-center gap-2", className)}>
       {err && (
-        <span role="alert" title={err} className="min-w-0 truncate text-xs text-status-error-text max-sm:max-w-40">
+        <span role="alert" className="min-w-0 text-xs text-status-error-text">
           {err}
         </span>
       )}

@@ -177,6 +177,18 @@ export async function deskFrame(page: Page): Promise<Frame> {
   return page.frames().find(own)!;
 }
 
+/** Writes a reply to the open card: in its box, which its button opens, or on a phone in the text sheet. */
+export async function writeReply(frame: FrameLocator, text: string) {
+  const box = frame.locator("textarea[data-reply]");
+  if (!(await box.count())) await frame.locator("[data-write]").click();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await expect(sheet.or(box)).toBeVisible();
+  if (!(await sheet.count())) return box.fill(text);
+  await sheet.getByRole("textbox").fill(text);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(box).toHaveValue(text);
+}
+
 /**
  * Click a button of the open card and time, inside the page, how long until the pressed button
  * shows that it is pending: it spins (aria-busy), or the next state replaced it. A button that

@@ -1,7 +1,7 @@
 // Dictation: aoe records and the page writes what it hears into the text box whose microphone was pressed. The test
 // plays the Speech server (__heard in harness/host.html).
 import { expect, test, type Page } from "@playwright/test";
-import { actions, loaded, open, SHOTS, tap } from "./harness";
+import { actions, card, loaded, open, openReply, SHOTS, tap, toReply, toSend, writeReply } from "./harness";
 import type { Item } from "../src/types";
 import { UPRIGHT } from "./iphone";
 
@@ -25,9 +25,9 @@ async function shot(page: Page, name: string) {
 test("desktop: a reply is spoken into its box, and its buttons wait for the final text", async ({ page }) => {
   const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w1", extra: { speech: {} } });
   const main = await loaded(frame);
-  const reply = main.getByRole("textbox", { name: /^Reply on/ });
-  const send = main.locator('[data-primary="true"]');
-  await reply.scrollIntoViewIfNeeded();
+  await toSend(main);
+  const reply = await openReply(main);
+  const send = main.getByRole("button", { name: "Send", exact: true });
   await shot(page, "speech-desktop-reply");
   await reply.fill("Yes,");
   await expect(send).toBeEnabled();
@@ -50,17 +50,19 @@ test("desktop: a held answer has the dictated words, Undo brings them back, and 
   const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w1", extra: { hold: 60_000, speech: {} } });
   const main = await loaded(frame);
   const reply = main.getByRole("textbox", { name: /^Reply on/ });
-  const dictate = async (within: string, words: string) => {
-    await main.locator(within).getByRole("button", { name: "Dictate" }).click();
+  const dictate = async (words: string) => {
+    // beside Reply, and in the box once that shows
+    await main.locator("[data-speak], [data-ask] [data-mic]").click();
     await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
     await heard(page, "done", words);
   };
-  const send = main.locator('[data-primary="true"]');
-  await dictate("[data-ask]", "Tests first.");
+  const send = main.getByRole("button", { name: "Send", exact: true });
+  await toSend(main);
+  await dictate("Tests first.");
   await send.click();
   await frame.locator("[data-given]").getByRole("button", { name: "Undo" }).click({ delay: 450 });
   await expect(reply).toHaveValue("Tests first.");
-  await dictate("[data-ask]", "Then merge.");
+  await dictate("Then merge.");
   await send.click();
   await expect.poll(async () => (await actions(page, "answer")).map((a) => a.text)).toEqual(["Tests first.", "Tests first. Then merge."]);
   await expect(frame.locator("[data-given]")).toBeVisible();
@@ -77,10 +79,10 @@ test("desktop: a held answer has the dictated words, Undo brings them back, and 
 
 test("phone: the microphone opens the text sheet and records, and Done waits for the final text", async ({ page }) => {
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true, speech: {} } });
-  const reply = (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ });
-  await reply.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  const main = await loaded(frame);
+  const reply = main.getByRole("textbox", { name: /^Reply on/ });
   await shot(page, "speech-phone-reply");
-  await tap(page, frame.locator("[data-ask]").getByRole("button", { name: "Dictate" }));
+  await tap(page, main.getByRole("button", { name: "Dictate a reply" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
   await heard(page, "recording", "run the tests on the work tree", { settled: 13 });
@@ -131,11 +133,11 @@ for (const { how, act } of [
 
 test("desktop, by mouse: in a draft come back to, the words go to its end; Escape ends only the recording", async ({ page }) => {
   const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w1", extra: { speech: {} } });
-  const reply = (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ });
+  const reply = await openReply(await loaded(frame));
   await reply.fill("Yes, tests first.");
-  await frame.getByRole("button", { name: "Next card" }).first().click();
-  await expect(reply).toHaveValue("");
-  await frame.getByRole("button", { name: "Previous card" }).first().click();
+  await frame.locator('nav [data-key="w2"]').click();
+  await expect(reply).toHaveCount(0);
+  await frame.locator('nav [data-key="w1"]').click();
   await expect(reply).toHaveValue("Yes, tests first.");
   await frame.locator("[data-ask]").getByRole("button", { name: "Dictate" }).click();
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
@@ -174,7 +176,7 @@ for (const phone of [false, true])
   test(`${phone ? "phone, the text sheet" : "desktop, a question"}: the box hides its own cursor while words come; then it stands after them, or after Cancel where it was`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...(phone ? UPRIGHT : { width: 1440, height: 900 }), link: "w2", extra: { strip: phone, speech: {} } });
     await loaded(frame);
-    if (phone) await tap(page, frame.locator("[data-ask]").getByRole("textbox", { name: /^Reply on/ }));
+    if (phone) await tap(page, toReply(card(frame)));
     else await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
     const at = frame.getByRole("dialog");
     const box = at.getByRole("textbox");
@@ -207,7 +209,7 @@ for (const phone of [false, true])
 test("desktop: the final text takes no focus from a field outside the page", async ({ page }) => {
   const { frame } = await open(page, { width: 1440, height: 900, link: "w1", extra: { speech: {} } });
   const main = await loaded(frame);
-  await main.locator("[data-ask]").getByRole("button", { name: "Dictate" }).click();
+  await main.getByRole("button", { name: "Dictate a reply" }).click();
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
   await main.getByRole("heading", { name: "Ship the theme fix" }).click();
   await page.evaluate(() => document.body.appendChild(document.createElement("input")).focus());
@@ -241,14 +243,14 @@ test("desktop: with a question open, the shortcut from outside its box never ans
   await page.keyboard.press("Control+Enter");
   expect(await actions(page, "answer")).toEqual([]);
   // the card's own answer still goes
-  await main.getByRole("textbox", { name: /^Reply on/ }).fill("Fine.");
+  await writeReply(main, "Fine.");
   await page.keyboard.press("Control+Enter");
   await expect.poll(async () => (await actions(page, "answer")).length).toBe(1);
 });
 
 test("phone with a keyboard: in a one-line field's sheet, Enter on a button presses it and is not Done", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true, speech: {} } });
-  await tap(page, (await loaded(frame)).locator('[data-question="q3"]').getByRole("checkbox", { name: "Other" }));
+  await tap(page, (await loaded(frame)).locator('[data-question="q1"]').getByRole("radio", { name: "Other" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await sheet.getByRole("button", { name: "Dictate" }).press("Enter");
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
@@ -260,7 +262,7 @@ test("phone with a keyboard: in a one-line field's sheet, Enter on a button pres
 
 test("phone with a keyboard: while the sheet records, its keys never answer the card", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {} } });
-  await tap(page, (await loaded(frame)).locator("[data-ask]").getByRole("button", { name: "Dictate" }));
+  await tap(page, (await loaded(frame)).getByRole("button", { name: "Dictate a reply" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
   await heard(page, "recording", "do not merge");
@@ -274,8 +276,9 @@ test("phone with a keyboard: while the sheet records, its keys never answer the 
 
 test("a refused start says why, and leaves the text and the microphone", async ({ page }) => {
   const { frame } = await open(page, { width: 1440, height: 900, link: "w1", extra: { speech: { refused: "A recording is already running." } } });
-  const ask = (await loaded(frame)).locator("[data-ask]");
-  await ask.getByRole("textbox", { name: /^Reply on/ }).fill("Yes.");
+  const main = await loaded(frame);
+  const ask = main.locator("[data-ask]");
+  await writeReply(main, "Yes.");
   await ask.getByRole("button", { name: "Dictate" }).click();
   await expect(ask.getByRole("alert")).toHaveText("A recording is already running.");
   await expect(ask.getByRole("textbox", { name: /^Reply on/ })).toHaveValue("Yes.");
@@ -285,7 +288,7 @@ test("a refused start says why, and leaves the text and the microphone", async (
 test("desktop: the arrow of aoe's row sends the reply alone once the final text is in; a card with questions has none", async ({ page }) => {
   const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w2", extra: { speech: {} } });
   const main = await loaded(frame);
-  const reply = main.getByRole("textbox", { name: /^Reply on/ });
+  const reply = await openReply(main);
   await reply.fill("Yes,");
   await main.locator("[data-ask]").getByRole("button", { name: "Dictate" }).click();
   await heard(page, "recording", "but run the tests");
@@ -305,7 +308,7 @@ test("desktop: the arrow of aoe's row sends the reply alone once the final text 
   await expect.poll(async () => (await actions(page, "answer")).map((a) => [a.text, a.button])).toEqual([["Yes, but run the tests first.", undefined]]);
 
   await frame.getByRole("button", { name: /Ship the theme fix/ }).first().click();
-  await main.locator("[data-ask]").getByRole("button", { name: "Dictate" }).click();
+  await main.getByRole("button", { name: "Dictate a reply" }).click();
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop and send" })).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -313,7 +316,7 @@ test("desktop: the arrow of aoe's row sends the reply alone once the final text 
 
 test("phone: the arrow of a reply waits for its file: the sheet stays, and says so", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {}, attachHeld: true } });
-  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  await tap(page, toReply(await loaded(frame)));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   const arrow = async (words: string) => {
     await tap(page, sheet.getByRole("button", { name: "Dictate" }));
@@ -340,7 +343,7 @@ test("phone: the arrow of a reply waits for its file: the sheet stays, and says 
 test("phone: the arrow sends the reply straight from the text sheet, and a question too", async ({ page }) => {
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {} } });
   const main = await loaded(frame);
-  await tap(page, main.getByRole("textbox", { name: /^Reply on/ }));
+  await tap(page, toReply(main));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await tap(page, sheet.getByRole("button", { name: "Dictate" }));
   await heard(page, "recording", "run the tests");
@@ -364,7 +367,7 @@ test("phone: the arrow sends the reply straight from the text sheet, and a quest
 test("desktop: aoe's row lies on the strip in the box as it grows, and at the bottom while the strip is covered", async ({ page }) => {
   const { frame } = await open(page, { width: 1440, height: 900, link: "w2", extra: { speech: {} } });
   const main = await loaded(frame);
-  await main.locator("[data-ask]").getByRole("button", { name: "Dictate" }).click();
+  await main.getByRole("button", { name: "Dictate a reply" }).click();
   const row = page.locator("#row");
   const same = async () => {
     const [a, b] = [await row.boundingBox(), await main.locator("[data-row]").boundingBox()];
@@ -399,9 +402,9 @@ test("desktop: a question spoken about a card waits in its box when another card
     await heard(page, "done", words);
   };
   await ask("Why?", async () => {
-    await main.locator("[data-reply=w2]").evaluate((e) => e.setAttribute("data-was", "card 1"));
+    await main.locator("[data-actions]").evaluate((e) => e.setAttribute("data-was", "card 1"));
     await replaceCard(page);
-    await expect(main.locator("[data-reply=w2]:not([data-was])")).toBeVisible();
+    await expect(main.locator("[data-actions]:not([data-was])")).toBeVisible();
   });
   await expect(box).toHaveValue("Why?");
   await ask("And why now?");
@@ -411,15 +414,14 @@ test("desktop: a question spoken about a card waits in its box when another card
 
 test("phone: words spoken for a card never answer the one that came in its place", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {} } });
-  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  await tap(page, toReply(await loaded(frame)));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await tap(page, sheet.getByRole("button", { name: "Dictate" }));
   await heard(page, "recording", "approve it");
   await tap(page, page.getByRole("button", { name: "Stop and send" }));
-  await frame.locator("[data-reply=w2]").evaluate((e) => e.setAttribute("data-was", "card 1"));
+  await frame.locator("[data-actions]").evaluate((e) => e.setAttribute("data-was", "card 1"));
   await replaceCard(page);
-  await expect(frame.locator("[data-reply=w2]")).toHaveCount(1);
-  await expect(async () => expect(await frame.locator("[data-reply=w2]").getAttribute("data-was")).toBe(null)).toPass();
+  await expect(frame.locator("[data-actions]:not([data-was])")).toHaveCount(1);
   await heard(page, "done", "Approve it.");
   await expect(sheet).toContainText("This field is no longer on the page");
   expect(await actions(page, "answer")).toEqual([]);

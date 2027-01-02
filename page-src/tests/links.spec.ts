@@ -106,6 +106,7 @@ test("an item's own links show where they go by the same rule", async ({ page })
   const { frame } = await open(page, { width: 1440, height: 844, link: "w20", data: { payload, full } });
   const main = await loaded(frame);
   await expect(main.locator("[data-facts]")).toContainText("widgets#6858(github.com.evil.example)");
+  await main.getByRole("button", { name: "Context" }).click();
   await expect(main.locator('[data-ctx="origin"] a[data-pr-link]')).toHaveText("evil.example");
   await expect(main.locator("[data-reply-item='1']")).toContainText(/what it answers\(xn--[\w-]+\.com\)/);
   await expect(main.locator("[data-reply-item='2']")).not.toContainText("evil");
