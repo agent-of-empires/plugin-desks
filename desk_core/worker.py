@@ -217,7 +217,7 @@ class Worker:
         self.msgs = {}
         self.unsaved = ""  # why the last save failed
         self.claimed = []  # uploads that are an item's now, for Attachments.saved
-        self.writing = None  # the files written by the change under way, while there is one (whole)
+        self.change = None  # the change under way that counts as a whole, while there is one (whole)
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
         self.omitted_done_snapshots = {}  # snapshot_id -> rows
@@ -557,14 +557,19 @@ class Worker:
         if item.get("card"):
             self.close_card(item, "ended")
         item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
-        for slug in item.pop("briefs", None) or []:
-            (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
+        if slugs := item.pop("briefs", None):
+            self.after(lambda: self.drop_briefs(slugs))
         for k in ("asks", "due", "waits"):
             item.pop(k, None)
         watch.slim(item)
         for s in self.item_sessions(item):
             s.pop("restored", None)
             self.orch.over("session_restored", [s["session"]])
+
+    def drop_briefs(self, slugs):
+        for slug in slugs:
+            with contextlib.suppress(OSError):
+                (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
@@ -886,7 +891,7 @@ class Worker:
     def save(self, must=False):
         """Whether the store is on the disk. A save that fails breaks nothing off: the page goes on, and every tick tries
         again. must: an OSError, where the rest may not happen without it. Within a change that counts as a whole it waits for its end."""
-        if self.writing is not None:
+        if self.change and self.change.open:
             return True
         if self.t.closed.is_set() and not self.store.current():  # aoe went without ending this program, and started another
             log("not saved: another desk program wrote the store")
@@ -912,28 +917,45 @@ class Worker:
     def whole(self, what="Nothing changed"):
         """What is done to the desk in here counts once it is saved, at the end and nowhere before. Else all of it is taken back,
         with the files it wrote (wrote), and `why` of what this gives says so; set in here, it takes everything back too.
-        Nothing in here may give up the lock: what others changed meanwhile would go as well."""
+        What can't be taken back waits for the save (after). Nothing in here may give up the lock: what others changed
+        meanwhile would go as well. An error when the desk was turned off: another Worker has its store then."""
+        if self.retired():
+            raise CommandError("the desk was turned off while this ran, and kept nothing of it; run it again")
+        uploads = self.host.attachments
         end, was, claimed, media = SimpleNamespace(why=""), held(self.store.data), list(self.claimed), dict(self.media)
-        self.writing = []
+        change = SimpleNamespace(open=True, files=[], after=[], uploads=attachments.unread(self.store.items))
+        with uploads.lock:  # its sweep does not wait for the desk's
+            self.change = change
         try:
             yield end
         except BaseException as e:
             end.why = type(e).__name__
             raise
         finally:
-            files, self.writing = self.writing, None
+            change.open = False
             if not end.why and not self.save():
                 end.why = space.refused(what, self.unsaved)
-            if end.why:
-                put_back(was)
-                self.claimed, self.media, self.cfg["desk_instructions"] = claimed, media, self.instructions()
-                for folder, name in files:
-                    folders.remove(folder, name)
+            with uploads.lock:
+                if end.why:
+                    put_back(was)
+                    self.claimed, self.media, self.cfg["desk_instructions"] = claimed, media, self.instructions()
+                self.change = None
+            for folder, name in change.files if end.why else ():
+                folders.remove(folder, name)
+            for do in () if end.why else change.after:
+                do()
 
     def wrote(self, folder, name):
         """A file that goes again when the change it belongs to is taken back (whole)."""
-        if self.writing is not None:
-            self.writing.append((folder, name))
+        if self.change:
+            self.change.files.append((folder, name))
+
+    def after(self, do):
+        """What can't be taken back: done once the change it belongs to is saved (whole), and never when that is taken back."""
+        if self.change:
+            self.change.after.append(do)
+        else:
+            do()
 
     def refused(self, why):
         """Why a desk command is refused while the desk can't be saved. The orchestrator hears when it can again."""
@@ -1055,8 +1077,7 @@ class Worker:
         log(f"aoe profile: {self.cfg['profile'] or 'default'}; aoe CLI: {self.cfg['aoe']}")
         # purges were queued events once: to_purge says now which still hold
         o["events"] = [e for e in o["events"] if e.get("type") != "purge"]
-        for e in o["events"]:
-            e.pop("told", None)  # called for it, it may have been refused it (commands.events): once more
+        self.orch.call_again()
         for it in self.store.items.values():  # cards from before the desk kept copies
             if it.get("card"):
                 self.keep_media(it)
@@ -1236,7 +1257,7 @@ class Worker:
         if not old.strip():
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
-        log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
+        self.after(lambda: log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}"))
         return v
 
     def proposal(self):
@@ -1579,12 +1600,18 @@ class Worker:
         elif params.get("at", it["answer"]["at"]) != it["answer"]["at"]:
             self.msg(key, "Nothing taken back: there is a newer answer than the one you saw. Read it again.")
         else:
-            with self.whole() as undone:
-                self.taken_back(it)
-            self.msgs.pop(key, None)  # why an earlier try failed
-            if undone.why:
-                self.msg(key, undone.why)
+            if why := self.take_back([it]):
+                self.msg(key, why)
         self.push()
+
+    def take_back(self, its):
+        """The Undo of these answers, as a whole: why not, or ""; then what an earlier try said goes too."""
+        with self.whole() as undone:
+            for it in its:
+                self.taken_back(it)
+        for it in () if undone.why else its:
+            self.msgs.pop(it["key"], None)
+        return undone.why
 
     def taken_back(self, it):
         n = it["answer"]["n"]

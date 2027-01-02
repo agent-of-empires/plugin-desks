@@ -265,6 +265,22 @@ class AttachmentsTest(Case):
         self.assertEqual(Path(a["files"][0]["path"]).read_bytes(), b"a log\n")
         self.assertNotIn(f"reply build {key}@{n}", self.host.attachments.drafts())
 
+    def test_an_old_upload_stays_while_it_is_not_settled_whether_its_answer_is_read(self):
+        key = self.new_item()
+        fid, _ = self.upload()
+        self.act("answer", key=key, card=1, text="see it", files=[fid])
+        meta = self.root / "uploads" / f"{fid}.json"
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "at": 0}))
+
+        def full():  # another upload comes meanwhile, which does not wait for the desk
+            self.host.attachments.sweep()
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(self.w.store, "save", side_effect=full):
+            self.act("undo", key=key)
+            self.assertFalse(self.released()["ok"])
+        (a,) = self.released()["answers"]
+        self.assertEqual(Path(a["files"][0]["path"]).read_bytes(), b"a log\n")
+
     def test_what_a_read_in_vain_wrote_is_gone(self):
         key = self.new_item()
         self.running(key)

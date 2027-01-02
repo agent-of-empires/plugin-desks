@@ -117,6 +117,11 @@ class Answer(unittest.TestCase):
             self.assertNotIn("Sent. u takes it back", shown)
         self.type("\x1b[B", wait=0.1)
         self.assertIn("u takes it back (", held("two"))  # read: it can be tried again
+        said = "Taken back: 1 of 2 cards. Not First: Nothing changed: the disk is full."
+        self.app.sent({"act": "undo", "desk": "build", "key": "w1"}, {"method": "undo", "at": "two"}, "", note=said)
+        self.assertIn(said, held("two"))  # by a label: the other desk's card is still held
+        self.type("\x1b[B", wait=0.1)
+        held("two")
         self.type("u", wait=0.1)
         self.sent()
         self.app.sent({"act": "undo", "desk": "build", "key": "w1"}, {"method": "undo", "at": "two"}, "")

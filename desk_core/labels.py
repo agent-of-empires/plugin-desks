@@ -116,11 +116,8 @@ class Labels:
                 read.append(title)
         there = [(self.host.workers[did], given) for did, given in mine.items()]
         for w, given in there:
-            with w.whole() as undone:
-                for it, _ in given:
-                    w.taken_back(it)
-            if undone.why:
-                failed.setdefault(undone.why, []).extend(title for _, title in given)
+            if why := w.take_back([it for it, _ in given]):
+                failed.setdefault(why, []).extend(title for _, title in given)
             else:
                 back += len(given)
         for w, _ in there:

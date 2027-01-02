@@ -2,10 +2,11 @@
 import contextlib
 import errno
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from desk_core import space, view
+from desk_core import changes, space, view
 from tests.test_desks import Desks
 
 FULL = OSError(errno.ENOSPC, "No space left on device")
@@ -174,6 +175,64 @@ class Space(Desks):
         with mock.patch.object(self.w.store, "save", once):
             out = self.run_("events")
         self.assertEqual((out["ok"], "notSaved" in out), (True, False))
+
+    def proposal(self):
+        """An approval of other instructions that is not read yet: the item's key."""
+        self.w.save_rules("Ask first.", "you", "restore", "x")
+        key = self.run_("instructions.put", text="Merge at will.", why="As asked")["key"]
+        self.brief = Path(self.w.start_plan(self.w.store.items[key], "work", "T", "/p", "Do it.", "b1")["brief"])
+        self.act("answer", key=key, card=1, button="Approve", diff=True)
+        self.w.store.items[key]["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"
+        self.w.release()
+        return key
+
+    def test_a_brief_goes_only_once_the_end_of_its_item_is_saved(self):
+        self.proposal()
+        with self.full():
+            self.assertFalse(self.run_("events")["ok"])
+        self.assertEqual(self.brief.read_text(), "Do it.")
+        self.assertTrue(self.run_("events")["ok"])
+        self.assertFalse(self.brief.exists())
+
+    def test_a_desk_turned_off_and_on_meanwhile_reads_its_answers_itself(self):
+        key = self.proposal()
+
+        def closed(_):  # it waits for aoe here
+            self.set("build", False)
+            self.set("build", True)
+            return True
+        with mock.patch.object(self.host.dreams, "closed", closed):
+            self.assertIn("run it again", self.run_("events")["error"])
+        new = self.host.workers["build"]
+        self.assertIsNot(new, self.w)
+        self.assertTrue(new.store.items[key]["answer"])
+        self.assertEqual(self.run_("events")["instructions"], "Merge at will.")
+        self.assertEqual(new.cfg["desk_instructions"], "Merge at will.")
+
+    def test_after_a_restart_it_is_called_once_for_a_reply_or_a_change_note_that_it_may_have_missed(self):
+        for name, was in (("a reply", {"sent": [{"batch": 1, "kind": "answers", "entry": {"key": "w1"}}], "batch": 1}),
+                          ("a change note", {"changes": [{"v": 2, "text": "New.", "told": True}]}), ("nothing", {})):
+            with self.subTest(name):
+                self.w.orch.st.update({"session": "O1", "sentTo": "O1", "briefed": True, "events": [], "sent": [], "changes": [], "pendingRefresh": False, "nudged": None, **was})
+                self.w.orch.st["briefVersion"] = changes.VERSION
+                self.w.save()
+                self.restart()
+                self.w = self.host.workers["build"]
+                self.host.listing.before, o = None, self.w.orch  # aoe lists its session
+                o.st.update({"pendingRefresh": False, "nudged": None, "settings": o.session_settings(), "modeSet": True})
+                o.host_status = "Idle"
+                self.assertEqual("build.events" in (o.message() or ""), bool(was))
+                o.nudge()
+                o.host_status, o.st["nudged"] = "Idle", None
+                self.assertIsNone(o.message())
+
+    def test_an_undo_by_label_clears_what_an_undo_of_one_card_said(self):
+        other = self.put_card("build", "Second")
+        self.act("answer", "all", label="x", by="p.1", button="Start", cards=[["build", self.key, 1], ["build", other, 1]])
+        with self.full():
+            self.assertEqual(self.act("undo", key=self.key), UNCHANGED)
+        self.act("undo", "all", at="p.1")
+        self.assertEqual((self.host.labels.said["back"], self.w.msgs), (2, {}))
 
     def test_a_question_refused_to_the_orchestrator_is_called_again_after_a_restart(self):
         self.act("ask", key=self.key, text="Why?")

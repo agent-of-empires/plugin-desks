@@ -118,6 +118,11 @@ def _jpeg(data):
             out.append(part)
 
 
+def unread(items):
+    """The uploads that answers the orchestrator has not read name."""
+    return {f["id"] for it in list(items.values()) for f in (it.get("answer") or {}).get("files") or []}
+
+
 class Attachments:
     """The uploads and drafts of all desks, in the plugin's data folder."""
 
@@ -229,14 +234,14 @@ class Attachments:
         return {"got": m["size"], "type": typ}
 
     def held(self):
-        """The uploads that an answer the orchestrator has not read names, also on a desk that is off: they stay,
-        whatever their age."""
-        def ids(items):
-            return {f["id"] for it in list(items.values()) for f in (it.get("answer") or {}).get("files") or []}
-        out = {fid for w in list(self.host.workers.values()) for fid in ids(w.store.items)}
+        """The uploads that an answer the orchestrator has not read names, also on a desk that is off: they stay, whatever their
+        age. So do those of a change that is not saved yet, which may be taken back (Worker.whole)."""
+        out = set()
+        for w in list(self.host.workers.values()):
+            out |= unread(w.store.items) | {*w.claimed} | (w.change.uploads if w.change else set())
         for did in set(self.host.registry) - set(self.host.workers):
             with contextlib.suppress(OSError, ValueError, AttributeError, LookupError, TypeError):  # a damaged one holds nothing
-                out |= ids(json.loads((self.host.root / did / "desk.json").read_text())["items"])
+                out |= unread(json.loads((self.host.root / did / "desk.json").read_text())["items"])
         return out
 
     def room(self, size):

@@ -478,7 +478,8 @@ switch is touched, also for a desk that is off or removed.
 commands of `commands.NEED_ROOM` as their error, and uploads, copies of pictures and PR rows are not written. The desk goes on saving. A desk whose last save failed refuses the same way, for itself alone. An orchestrator that was refused something gets one
 `room` event once there is room. `Worker.save` returns whether the store is on the disk, and every tick tries again; with `must` it raises. An answer, a question or an Undo that can't be saved is taken back, and so is
 what `events` read: it then gives nothing but the error, and all of it as new the next time (`with Worker.whole()`: one save, at its end, which any save inside waits for; the files
-written inside go again too, and nothing inside may give up the lock). A
+written inside go again too, what can't be taken back, as deleting a file, waits for the save with `Worker.after`, and nothing inside may give up the lock). After a start the
+orchestrator is called once more for whatever it has not read or acknowledged. A
 command that ran all the same has `notSaved` in its reply. An answer goes into its session only once it is saved.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
