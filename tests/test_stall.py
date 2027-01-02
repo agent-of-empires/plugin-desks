@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 
+from desk_core.rpc import HostError
 from desk_core.stall import acp_status, scan, scan_acp, scan_rate_limit
 from desk_core.store import Store
 from desk_core.worker import Worker
@@ -195,33 +196,41 @@ class AcpStall(Case):
         self.assertTrue(self.history_calls())
         self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
 
-    def restarted(self, held, *events, during=lambda: None, **kw):
-        """S1, held as `held`, after a start of the desk that reads these events in its history: (its status, the statuses told)."""
-        self.acp(frames="\n".join(json.dumps({"seq": i, "event": e}) for i, e in enumerate(events, 1)), **kw)
-        run, self.w.orch.sleep = self.w.run_aoe, lambda s: during()
-        self.w.run_aoe = lambda args, timeout=60: run(args, timeout) if "history" in args or "status" in args else Case.fake_aoe(self, args, timeout)
-        s = self.w.store.data["sessions"]["S1"]
-        s.update({"acp": True, "lastStatus": held})
-        self.w.orch.take()
-        self.w.start()
-        return s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
-
     def test_a_start_reads_what_became_of_a_session_while_the_desk_was_away(self):
         self.started()
-        turn, stop = {"TurnStarted": {}}, {"Stopped": {"reason": "prompt_complete"}}
-        for held, events, kw, now, told in (
-                ("Running", (turn, stop), {}, "Idle", ["Idle"]),
-                ("Idle", (stop, turn), {}, "Running", []),
-                ("Idle", (turn, stop), {}, "Idle", []),
-                ("Stopped", (turn, stop), {}, "Stopped", []),  # a history has no word for it
-                ("Running", (turn, stop), {"history_code": 1}, "Running", [])):  # it can't be read
-            with self.subTest(held=held, events=events, **kw):
-                self.assertEqual(self.restarted(held, *events, **kw), (now, told))
+        self.acp()
+        s, call = self.w.store.data["sessions"]["S1"], self.w.call
+        shown = [{"session_id": "other", "status": "Running"}, {"session_id": "S1", "status": "Idle"}]
+        for held, answer, view, now, told in (
+                ("Running", shown, 0, "Idle", ["Idle"]),
+                ("Idle", shown, 0, "Idle", []),
+                ("Running", HostError({"message": "no"}), 0, "Running", []),
+                ("Running", shown, 1, "Running", [])):  # a terminal session: the listing says it
+            with self.subTest(held=held, answer=answer, view=view):
+                def fake(m, p=None, **kw):
+                    if m != "sessions.status.list":
+                        return call(m, p, **kw)
+                    if isinstance(answer, HostError):
+                        raise answer
+                    return {"at": "2026-12-15T12:00:00Z", "sessions": answer}
+                self.w.call = fake
+                self.acp(status=view)
+                self.w.acp_known.clear()
+                s.update({"acp": False, "lastStatus": held})
+                self.w.orch.take()
+                self.w.start()
+                self.assertEqual((s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]), (now, told))
 
-    def test_a_status_that_comes_while_the_start_reads_one_is_newer(self):
-        self.started()
-        news = lambda: self.w.handle("session.status.changed", {"session_id": "S1", "to": "Running"})
-        self.assertEqual(self.restarted("Running", {"TurnStarted": {}}, {"Stopped": {"reason": "prompt_complete"}}, during=news), ("Running", []))
+    def test_a_start_reads_a_session_of_another_profile_too(self):
+        self.aoe["other"] = [{"id": "S1", "title": "t", "tool": "claude"}]
+        self.started(profile="other")
+        self.aoe_status["S1"] = "idle"
+        self.acp()
+        s = self.w.store.data["sessions"]["S1"]
+        s["lastStatus"] = "Running"
+        self.w.acp_known[("other", "S1")] = True  # so the listing leaves it alone
+        self.w.start()
+        self.assertEqual(s["lastStatus"], "Idle")
 
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()
