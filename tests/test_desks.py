@@ -405,6 +405,21 @@ class OnAndOff(Desks):
         self.assertIn("at most 2 work sessions", self.host.workers["build"].instructions())
         self.assertNotIn("off", self.page("build"))
 
+    def test_a_desk_turned_on_again_learns_the_status_of_its_structured_sessions(self):
+        self.host.start()
+        w, call = self.host.workers["build"], self.host.call
+        w.store.data["sessions"]["S1"] = {"session": "S1", "key": "w1", "acp": True, "lastStatus": "Running"}
+        w.save()
+        self.listed = [{"id": "S1", "title": "w1", "status": "Running"}]
+        live = {"at": "2026-12-15T12:00:00Z", "sessions": [{"session_id": "S1", "status": "Idle"}]}
+        self.host.call = lambda m, p=None, **kw: live if m == "sessions.status.list" else call(m, p, **kw)
+        self.set("build", False)
+        self.set("build", True)
+        w = self.host.workers["build"]
+        w.sync_sessions()
+        self.assertEqual(w.store.data["sessions"]["S1"]["lastStatus"], "Idle")
+        self.assertEqual([e["status"] for e in w.orch.take()["events"] if e["type"] == "session_status"], ["Idle"])
+
     def test_turning_off_leaves_the_orchestrator_session_and_the_store_alone(self):
         self.listed = [{"id": "O1", "title": "Build orchestrator", "status": "Idle"}]
         self.host.start()

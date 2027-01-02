@@ -225,8 +225,7 @@ class Worker:
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
-        self.read_at = {}  # session id -> when aoe gave the first status since the start (None: another profile's row), an event up to then is older news
-        self.at_start = {}  # session id -> the live status of another profile's row at the start, for the first sync
+        self.heard = {}  # session id -> since this start its status was learned: when aoe answered (an event up to then is older news), or None
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
@@ -968,8 +967,6 @@ class Worker:
                     self.orch_status(to)
             self.save()
             self.push()
-        elif method == "__status__":
-            self.read_statuses()
         elif method == "__refresh__":
             self.refresh(force=True)
         elif method == "__relay__":
@@ -1007,7 +1004,8 @@ class Worker:
             elif sid:
                 if self.orch.creating and sid not in self.store.data["sessions"]:
                     self.early[sid] = to
-                if not (self.read_at.get(sid) and params.get("at") and ts(params["at"]) <= self.read_at[sid]):
+                at = self.heard.setdefault(sid, None)
+                if not (at and params.get("at") and ts(params["at"]) <= at):
                     self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
@@ -1052,10 +1050,7 @@ class Worker:
             self.release_later()  # the timer went with the last run
         self.save(must=True)
         self.push()
-        if self.threaded:
-            self.jobs.put(("__status__", {"desk": self.desk.id}))
-        else:
-            self.read_statuses()
+        if not self.threaded:
             self.refresh(force=True)
 
     def redefine(self, desk):
@@ -2025,8 +2020,6 @@ class Worker:
         if status in ("Idle", "Waiting", "Stopped", "Error"):
             self.watch_files()  # a file written just before the Idle comes first, and is still of that turn
         s["lastStatus"], s["statusAt"] = status, iso(now())
-        if status != WORKS:
-            s.pop("resumed", None)  # that work is over: the next turn is an ordinary one
         if self.refresh_session_state(sid):
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
@@ -2399,8 +2392,8 @@ class Worker:
                 if m.group(1) not in ("Profiles", "Total")}
 
     def profile_rows(self, profile):
-        """Another profile's sessions in sessions.list's shape (trashed ones too), with the status of each live one the desk
-        tracks ("shown": as aoe shows it now, for a structured one too); None when aoe can't say."""
+        """Another profile's sessions in sessions.list's shape (trashed ones too), with the status
+        of each live one the desk tracks; None when aoe can't say."""
         code, out, err = self.run_aoe(["-p", profile, "list", "--json"])
         try:
             rows = json.loads(out) if code == 0 else None
@@ -2426,7 +2419,7 @@ class Worker:
                 except ValueError:
                     st = None
                 if st:
-                    row.update(status=SHOW_STATUS.get(str(st).lower(), str(st)[:1].upper() + str(st)[1:]), shown=True)
+                    row.update(status=SHOW_STATUS.get(str(st).lower(), str(st)[:1].upper() + str(st)[1:]), live=True)
             out_rows.append(row)
         return out_rows
 
@@ -2468,6 +2461,7 @@ class Worker:
 
     def sync_sessions(self):
         self.last_sync = time.time()
+        live = self.live_statuses()  # first, as it can take a while
         # as it was before the listing: a session added while aoe lists is not one that is gone
         o = self.store.data["orch"]
         listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(self.store.data["sessions"])}
@@ -2482,13 +2476,13 @@ class Worker:
         pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")
+            s = {**s, **live.get(sid, {})}
             if s.get("trashed"):
                 continue
             if sid in data["sessions"] and not s.get("stale"):
                 data["sessions"][sid]["worktree"] = aoe_worktree(s)
-            # sessions.list reads the disk, and aoe never stores a structured session's live status there: only
-            # session.status.changed tells it, or another profile's row
-            if sid in data["sessions"] and s.get("status") and (s.get("shown") or not self.structured_row(sid, o)):
+            # sessions.list reads the disk, and aoe never stores a structured session's live status there
+            if sid in data["sessions"] and s.get("status") and (s.get("live") or not self.structured_row(sid, o)):
                 pending.append((sid, s["status"], s))
             if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
                 self.orch_status(s["status"])
@@ -2505,45 +2499,28 @@ class Worker:
                     self.orch.nudge()
         self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
-            if row.get("shown") and sid not in self.read_at:
-                self.first_status(sid, self.at_start.get(sid, status), row=row)
+            if row.get("live"):
+                self.heard[sid] = row.get("at")
             self.session_status(sid, status, row)
-            self.tell_resumed(sid)
 
-    def read_statuses(self):
-        """Once after a start: the status of each structured work session of the plugin's own profile, as aoe shows it now. Its
-        events tell only a change, and none from while the desk was away. One that comes meanwhile is a later job, and counts if it is newer."""
+    def live_statuses(self):
+        """What a listing lacks: the live status of each structured session of the plugin's own profile not heard of since the
+        start, as {session id: fields of its row}. aoe's events tell only a change, and none from while the desk was away."""
+        ask = [sid for sid, s in list(self.store.data["sessions"].items())
+               if sid not in self.heard and self.session_is_live(s) and not self.foreign(self.profile_of(sid))]
         try:
-            got = self.call("sessions.status.list", {}) or {}
+            got = ask and self.call("sessions.status.list", {}) or {}
         except HostError as e:
-            return log(f"sessions.status.list: {e}")
-        for sid, status in [(r.get("session_id"), r.get("status")) for r in got.get("sessions") or []]:
-            if sid not in self.store.data["sessions"] or not status or not self.is_acp(sid, self.profile_of(sid)):
-                continue
-            s = self.store.data["sessions"].get(sid)  # both calls give up the lock: what the session is now
-            if not s or not self.session_is_live(s) or sid in self.host.listing.away:
-                continue
-            self.first_status(sid, status, ts(got["at"]))
-            self.tell_resumed(sid)
-
-    def first_status(self, sid, status, at=None, row=None):
-        """A session's first live status since the start: unlike a later one, it can show that the session went on while the desk was away."""
-        s, self.read_at[sid] = self.store.data["sessions"].get(sid) or {}, at
-        if status == WORKS and s.get("lastStatus") not in (None, WORKS):
-            s["resumed"] = True  # still to be told, also after another restart
-        self.session_status(sid, status, row)
-
-    def tell_resumed(self, sid):
-        """That a structured session went on while the desk was away, once. While aoe can't say its view, it is asked again at the next listing."""
-        if not (self.store.data["sessions"].get(sid) or {}).get("resumed"):
-            return
-        working = lambda: (s := self.store.data["sessions"].get(sid)) and s.get("lastStatus") == WORKS and self.session_is_live(s) and s
-        acp = self.is_acp(sid, self.profile_of(sid)) if working() else False
-        if acp is None:
-            return
-        self.store.data["sessions"].get(sid, {}).pop("resumed", None)  # is_acp gives up the lock: what the session is now
-        if acp and (s := working()):
-            self.event({"type": "session_status", "session": sid, "status": WORKS, "key": s.get("key")}, wake=False)
+            log(f"sessions.status.list: {e}")
+            return {}
+        shown, out = {r.get("session_id"): r.get("status") for r in got.get("sessions") or []}, {}
+        for sid in [sid for sid in ask if shown.get(sid)]:
+            acp = self.is_acp(sid, self.profile_of(sid))
+            if acp is False:
+                self.heard[sid] = None  # a terminal one: the listing has its status
+            else:  # without an answer on the view its stored status is not believed either: the next listing asks again
+                out[sid] = {"status": shown[sid] if acp else None, "live": True, "at": ts(got["at"])}
+        return out
 
     def structured_row(self, sid, o):
         """Whether sid is a structured session by what is known: the ACP orchestrator, a work session
@@ -2616,7 +2593,6 @@ class Worker:
         if sessions is None:
             return
         self.forget_gone(sessions, then, self.host.listing.turn)
-        self.at_start = {s["id"]: s["status"] for s in sessions if s.get("shown")}
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
         st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None

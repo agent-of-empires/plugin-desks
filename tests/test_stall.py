@@ -196,147 +196,70 @@ class AcpStall(Case):
         self.assertTrue(self.history_calls())
         self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
 
-    def test_a_start_reads_what_became_of_a_session_while_the_desk_was_away(self):
-        self.started()
-        self.acp()
-        s, call = self.w.store.data["sessions"]["S1"], self.w.call
-        shown = [{"session_id": "other", "status": "Running"}, {"session_id": "S1", "status": "Idle"}]
-        works = [{"session_id": "S1", "status": "Running"}]
-        for held, answer, view, now, told in (
-                ("Running", shown, 0, "Idle", ["Idle"]),
-                ("Idle", shown, 0, "Idle", []),
-                ("Idle", works, 0, "Running", ["Running"]),
-                ("Running", works, 0, "Running", []),
-                (None, works, 0, "Running", []),
-                ("Running", HostError({"message": "no"}), 0, "Running", []),
-                ("Running", shown, 1, "Running", [])):  # a terminal session: the listing says it
-            with self.subTest(held=held, answer=answer, view=view):
-                def fake(m, p=None, **kw):
-                    if m != "sessions.status.list":
-                        return call(m, p, **kw)
-                    if isinstance(answer, HostError):
-                        raise answer
-                    return {"at": "2026-12-15T12:00:00Z", "sessions": answer}
-                self.w.call = fake
-                self.acp(status=view)
-                self.w.acp_known.clear()
-                s.update({"acp": False, "lastStatus": held})
-                self.w.orch.take()
-                self.w.start()
-                self.assertEqual((s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]), (now, told))
+    def shown(self, status, probe=0):
+        """aoe shows S1 with this status now, None: it can't say; probe: the exit code of its answer on the view."""
+        self.acp(status=probe)
+        run, self.aoe_status["S1"] = self.w.run_aoe, (status or "").lower()
+        self.w.run_aoe = lambda args, timeout=60: (1, "", "no") if "show" in args and not status else run(args, timeout)
+        if status:
+            self.refuse.clear()
+        else:
+            self.refuse["sessions.status.list"] = HostError({"message": "no"})
+        self.live = {"at": "2026-12-15T12:00:00.5Z", "sessions": [{"session_id": "S1", "status": status}]}
 
-    def test_a_status_event_older_than_the_read_at_the_start_changes_nothing(self):
-        self.started()
-        self.acp()
-        s, item = self.w.store.data["sessions"]["S1"], self.item()
-        s["lastStatus"], stage = "Idle", item["stage"]
-        self.w.call = lambda m, p=None, **kw: {"at": "2026-12-15T12:00:00.5+00:00", "sessions": [{"session_id": "S1", "status": "Running"}]}
-        self.w.read_statuses()
-        for at, to, now in (("2026-12-15T12:00:00.123456789+00:00", "Idle", "Running"), ("2026-12-15T12:00:00.500+00:00", "Idle", "Running"),
-                            ("2026-12-15T12:00:01Z", "Waiting", "Waiting")):
-            self.w.handle("session.status.changed", {"session_id": "S1", "to": to, "at": at})
-            self.assertEqual(s["lastStatus"], now)
-        self.assertEqual([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"], ["Waiting"])
-        self.assertEqual(item["stage"], stage)
-
-    def test_a_session_left_behind_while_the_start_reads_stays_stopped(self):
-        self.started()
-        self.acp()
-        s, run = self.w.store.data["sessions"]["S1"], self.w.run_aoe
-        s["lastStatus"] = "Running"
-
-        def left(args, timeout=60):  # new orchestrators are started while aoe is asked for its view
-            self.w.host.listing.away.add("S1")
-            self.w.session_status("S1", "Stopped")
-            return run(args, timeout)
-        self.w.run_aoe = left
-        self.w.call = lambda m, p=None, **kw: {"at": "2026-12-15T12:00:00Z", "sessions": [{"session_id": "S1", "status": "Running"}]}
-        self.w.read_statuses()
-        self.assertEqual(s["lastStatus"], "Stopped")
-
-    def test_the_listing_tells_the_status_of_a_structured_session_in_another_profile(self):
-        self.aoe["other"] = [{"id": "S1", "title": "t", "tool": "claude"}]
-        self.started(profile="other")
-        self.acp()
-        s = self.w.store.data["sessions"]["S1"]
-        s["acp"] = self.w.acp_known[("other", "S1")] = True
-        self.aoe_status["S1"] = "running"
-        self.w.start()
-        self.assertEqual(s["lastStatus"], "Running")
-        self.w.orch.take()
-        self.aoe_status["S1"] = "idle"  # aoe sends no event for it
-        self.w.sync_sessions()
-        self.w.sync_sessions()
-        self.assertEqual([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"], ["Idle"])
-
-    def test_one_that_went_on_while_the_desk_was_off_is_told_once(self):
-        """Each look of the desk after a start: (aoe's status, its answer on the view: structured, terminal or none, the events)."""
-        R, I, W, S = "Running", "Idle", "Waiting", "Stopped"
-        cases = [("other", known, held, looks) for known in (False, True) for held, looks in (
-            (I, ((R, "acp", [R]), (R, "acp", []), (I, "acp", [I]), (R, "acp", []))),  # the last is a turn like any other
-            (W, ((R, "acp", [R]),)), (S, ((R, "acp", [R]),)), ("Error", ((R, "acp", [R]),)),
-            (None, ((R, "acp", []), (R, "acp", []))), (R, ((R, "acp", []), (I, "acp", [I]))),
-            (I, ((I, "acp", []), (R, "acp", []))), (I, ((W, "acp", [W]), (R, "acp", []))), (I, ((S, "acp", [S]), (R, "acp", []))))]
-        cases += [("other", False, I, looks) for looks in (
-            ((I, "none", []), (R, "acp", [])), ((R, "none", []), (R, "none", []), (R, "acp", [R]), (R, "acp", [])),
-            ((R, "none", []), (I, "acp", [I]), (R, "acp", [])), ((R, "terminal", []), (R, "acp", [])))]
-        cases += [(None, known, held, looks) for known in (False, True) for held, looks in (
-            (I, ((R, "acp", [R]),)), (W, ((R, "acp", [R]),)), (S, ((R, "acp", [R]),)), (None, ((R, "acp", []),)), (R, ((R, "acp", []),)),
-            (I, ((I, "acp", []),)), (R, ((I, "acp", [I]),)), (R, ((W, "acp", [W]),)), (R, ((S, "acp", [S]),)))]
-        cases += [(None, False, I, ((R, view, None),)) for view in ("none", "terminal")]  # not read: it keeps its status
-        for profile, known, held, looks in cases:
-            with self.subTest(profile=profile, known=known, held=held, looks=looks):
-                self.setUp()
-                self.aoe["other"] = []
-                self.started(profile=profile)
-                s = self.w.store.data["sessions"]["S1"]
-                s.update({"lastStatus": held, **({"acp": True} if known else {})})
-                for shown, view, events in looks:
-                    self.acp(status=int(view == "none"), status_out=STATUS if view == "acp" else '{"highest_seq": 0}')
-                    self.aoe_status["S1"] = shown.lower()
-                    self.w.call = lambda m, p=None, **kw: {"at": "2026-12-15T12:00:00Z", "sessions": [{"session_id": "S1", "status": shown}]}
-                    self.w.sync_sessions() if profile else self.w.read_statuses()
-                    told = [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
-                    self.assertEqual((s["lastStatus"], told), (held, []) if events is None else (shown, events))
-
-    def test_the_row_read_at_the_start_is_the_first_look(self):
-        for held, first, events in (("Idle", "Idle", []), ("Idle", "Running", ["Running"]), ("Idle", "Waiting", ["Waiting"]),
-                                    ("Running", "Idle", ["Idle"])):  # each runs at the first sync
-            with self.subTest(held=held, first=first):
-                self.setUp()
-                self.aoe["other"] = []
-                self.started(profile="other")
-                self.acp()
-                s = self.w.store.data["sessions"]["S1"]
-                s["lastStatus"], self.aoe_status["S1"] = held, first.lower()
-                s["resumed"] = held == "Running"  # not told before the restart
-                self.w.read_statuses = lambda: self.aoe_status.update(S1="running")  # between the start's listing and the first sync
-                self.w.start()
-                self.assertEqual((s["lastStatus"], [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]), ("Running", events))
-
-    def test_one_that_went_on_is_told_once_also_when_the_worker_restarts_before_aoe_says_its_view(self):
+    def saved(self, status, profile=None):
+        self.setUp()
         self.aoe["other"] = []
-        self.started(profile="other")
-        self.w.store.data["sessions"]["S1"]["lastStatus"] = "Idle"
-        self.aoe_status["S1"] = "running"
-        told = []
-        for probe in (1, 1, 0, 0):  # it fails, and fails again after a restart
-            self.acp(status=probe)
-            self.w.sync_sessions()
-            told.append([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"])
-            self.w = self.rebuilt()
-        self.assertEqual(told, [[], [], ["Running"], []])
-
-    def test_a_stored_status_never_replaces_a_structured_sessions_live_one(self):
-        self.started()
-        self.listed[0]["status"] = "Idle"
+        self.started(profile=profile)
+        if not profile:
+            self.listed[0]["status"] = "Idle"  # what aoe stored once, which says nothing
+        call = self.w.call
+        self.w.call = lambda m, p=None, **kw: {**call(m, p, **kw), **(self.live if m == "sessions.status.list" else {})}
         s = self.w.store.data["sessions"]["S1"]
-        s.update(acp=True, lastStatus="Running", profile="main")  # the plugin's own, which aoe can't confirm now
-        self.w.cfg["profile"], run = "", self.w.run_aoe
-        self.w.run_aoe = lambda args, timeout=60: (1, "", "no") if args[:2] == ["profile", "list"] or "main" in args else run(args, timeout)
+        s["lastStatus"] = status
+        self.w.orch.take()
+        return s
+
+    def told(self):
+        return [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
+
+    def test_a_start_learns_the_status_of_a_structured_session_and_asks_until_it_has_it(self):
+        R, I = "Running", "Idle"
+        for saved, looks, events in (
+                (I, [(R, 0)], []), (R, [(I, 0)], [I]), (R, [(R, 0)], []), (R, [("Waiting", 0)], ["Waiting"]),
+                (I, [(None, 0), (R, 0)], []), (R, [(None, 0), (None, 0), (I, 0)], [I]),
+                (I, [(R, 1), (R, 0)], []), (R, [(R, 1), (R, 0)], []), (R, [(I, 1), (I, 0)], [I])):
+            for profile in (None, "other"):
+                with self.subTest(saved=saved, looks=looks, profile=profile):
+                    s = self.saved(saved, profile)
+                    s["acp"] = looks[0][0] is None
+                    self.shown(*looks[0])
+                    self.w.start()
+                    for look in looks[1:]:
+                        self.shown(*look)
+                        self.w.sync_sessions()
+                    self.w.sync_sessions()
+                    self.assertEqual((s["lastStatus"], self.told()), (looks[-1][0], events))
+                    self.assertEqual([m for m, _ in self.calls].count("sessions.status.list"), 0 if profile else len(looks))
+
+    def test_an_event_before_the_answer_counts_and_one_from_before_the_answer_does_not(self):
+        s = self.saved("Running")
+        s["acp"] = True
+        change = lambda to, at: self.w.handle("session.status.changed", {"session_id": "S1", "to": to, "at": at})
+        self.shown(None)
+        self.w.start()
+        change("Waiting", "2026-12-15T11:59:00Z")
+        self.shown("Running")
         self.w.sync_sessions()
-        self.assertTrue(self.w.foreign("main"))
-        self.assertEqual(s["lastStatus"], "Running")
+        self.assertEqual((s["lastStatus"], self.told()), ("Waiting", ["Waiting"]))
+        s = self.saved("Idle")
+        s["acp"] = True
+        self.shown("Running")
+        self.w.start()
+        for at, now in (("2026-12-15T12:00:00.123456789+00:00", "Running"), ("2026-12-15T12:00:00.500+00:00", "Running"), ("2026-12-15T12:00:01Z", "Idle")):
+            change("Idle", at)
+            self.assertEqual(s["lastStatus"], now)
+        self.assertEqual(self.told(), ["Idle"])
 
     def test_the_view_is_asked_once_for_each_session(self):
         self.started()

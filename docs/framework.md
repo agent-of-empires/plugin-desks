@@ -141,8 +141,8 @@ only for the orchestrator's own session, a session another item holds, and one a
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new, or with other content) is a `session_file` event (the same content counts
 again once an answer went to the session or it began to work again), and aoe's
-status changes are `session_status` events. Those tell only a change, so after each start the desk asks aoe once (`sessions.status.list`) for the status of its structured sessions,
-of which the listing has only a stored one; one that went on meanwhile is told too (`Running`), and an event up to the time of that answer is ignored. In another profile aoe sends no events, and each listing has the live status; the first after a start tells a `Running` in the same way. At each tick (30 seconds), also while the session works, and on a change to Idle or
+status changes are `session_status` events. Those tell only a change, so after a start the desk asks aoe (`sessions.status.list`) for the status of each structured session at each
+listing until it has one answer, or an event came first. In another profile aoe sends no events, and each listing has the live status. At each tick (30 seconds), also while the session works, and on a change to Idle or
 Waiting the worker looks at the time and size of the session's state files, `state`, `state.md` and `state.txt`, there and one
 folder down (20 folders at most), and reads the end (8 KB) of one that changed (`desk_core.requests`). A line counts when it
 starts with a word of three or more capitals (`DONE-x`, `QUESTION: ...`, `SLOT wait`) and nothing before it, and is new when it was not there at the last look: after its end, or in a file written anew one it did not have
