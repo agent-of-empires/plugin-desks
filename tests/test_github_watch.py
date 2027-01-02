@@ -984,6 +984,107 @@ class LoosePrs(Watched):
         self.run_("item.end", key="w1", **{"as": "done", "why": "merged"})
         self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [12, 13], "its item ended before it did")
 
+    def test_the_list_holds_only_prs_in_the_repositories_this_desks_items_are_in(self):
+        self.gh.mine = [(REPO, 13), ("acme/other", 9)]
+        self.w.projects.append({"name": "other", "path": "/o", "repo": "acme/other"})
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.poll()
+        for _ in range(2):
+            look.read_loose(self.w)
+        self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13], "a project's repository, not this desk's item's")
+        self.w.store.items["w2"] = {"key": "w2", "title": "Other work", "state": "active", "stage": "new", "repo": "acme/other"}
+        for _ in range(2):
+            look.read_loose(self.w)
+        self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13, 9])
+
+    def test_the_list_includes_repositories_named_by_other_prs(self):
+        self.gh.mine = [(REPO, 13), ("acme/other", 7), ("acme/other", 9)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.run_("item.put", key="w1", otherPrs=["acme/other#9"])
+        self.poll()
+        for _ in range(2):
+            look.read_loose(self.w)
+        nums = sorted(x["num"] for x in self.run_("state")["loosePrs"])
+        self.assertEqual(nums, [7, 13], "a repository named by otherPrs is this desk's")
+
+    def test_a_cached_pr_leaves_at_once_when_other_prs_drops_its_repository(self):
+        self.gh.mine = [(REPO, 13), ("acme/other", 7), ("acme/other", 9)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.run_("item.put", key="w1", otherPrs=["acme/other#9"])
+        self.poll()
+        for _ in range(2):
+            look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [7, 13])
+
+        def graphql(query):
+            raise AssertionError("no GitHub read after the last reference is gone")
+
+        self.gh.graphql = graphql
+        self.run_("item.put", key="w1", otherPrs=[])
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "cached A#7 goes at once, with no new GitHub read")
+        self.assertEqual([x["num"] for x in self.w.payload(60_000)["ctx"]["loose"]["rows"]], [13])
+        self.assertEqual([r["open"]["url"] for r in view.loose([self.w])[0]["rows"]], [f"https://github.com/{REPO}/pull/13"])
+
+    def test_cached_prs_are_pruned_when_the_lookup_fails(self):
+        repo = self.w.store.items["w1"]["repo"]
+        stale = {"repo": "acme/old", "num": 5, "title": "PR 5", "told": True}
+        keep = {"repo": repo, "num": 13, "title": "PR 13", "told": True}
+        self.w.store.data["look"]["loose"] = {"acme/old#5": stale, f"{repo}#13": keep}
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.poll()
+        self.gh.fail.add("graphql")
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "GitHub unavailable: the cached PR outside the scope is gone")
+
+    def test_scope_is_rechecked_after_the_lookup_returns(self):
+        self.gh.mine = [(REPO, 13), ("acme/old", 5)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.w.store.items["w2"] = {"key": "w2", "title": "Old", "state": "active", "stage": "new", "repo": "acme/old"}
+        self.poll()
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [5, 13])
+        read = self.gh.graphql
+
+        def graphql(query):
+            out = read(query)
+            if "{search(" in query:
+                self.w.store.items["w2"]["repo"] = "acme/new"  # moved while the read was out
+            return out
+
+        self.gh.graphql = graphql
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "an item moved during the lookup: its old repository is out of scope")
+
+    def test_scope_is_rechecked_when_a_lookup_that_lost_an_item_fails(self):
+        self.gh.mine = [(REPO, 13), ("acme/old", 5)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.w.store.items["w2"] = {"key": "w2", "title": "Old", "state": "active", "stage": "new", "repo": "acme/old"}
+        self.poll()
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [5, 13])
+
+        def graphql(query):
+            self.w.store.items["w2"]["repo"] = "acme/new"  # moved while the read was out
+            raise GhError("HTTP 504", 504)
+
+        self.gh.graphql = graphql
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "a failed lookup prunes against the scope at the time it fails")
+
+    def test_cached_prs_outside_the_desks_repositories_are_dropped(self):
+        repo = self.w.store.items["w1"]["repo"]
+        self.w.store.items["w1"].pop("pr")
+        stale = {"repo": "acme/old", "num": 5, "title": "PR 5", "told": True}
+        keep = {"repo": repo, "num": 13, "title": "PR 13", "told": True}
+        self.w.store.data["look"]["loose"] = {"acme/old#5": stale, f"{repo}#13": keep}
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "the cached PR from another repository is gone")
+
 
 class Quotes(Watched):
     def test_a_drafted_reply_quotes_the_comment_it_answers_until_the_page_needs_the_room(self):
