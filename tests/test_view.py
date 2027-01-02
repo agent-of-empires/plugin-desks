@@ -82,9 +82,12 @@ class View(Shown):
 
     def test_loose_prs_are_counted_per_desk_tab_and_shared_by_desks_that_see_them(self):
         pr = {"repo": "acme/widgets", "num": 5, "title": "Loose work", "told": True}
-        other = {"repo": "acme/widgets", "num": 6, "title": "Only build", "told": True}
-        self.w.store.data["look"]["loose"] = {"acme/widgets#5": pr, "acme/widgets#6": other}
-        self.host.workers["notes"].store.data["look"]["loose"] = {"acme/widgets#5": pr}
+        other = {"repo": "acme/build", "num": 6, "title": "Only build", "told": True}
+        self.put("item.put", title="Build only", repo="acme/build", stage="queued", **CONTEXT)  # build's items: acme/widgets and acme/build
+        n = self.host.workers["notes"]
+        n.store.items["n1"] = {"key": "n1", "title": "Notes item", "state": "active", "stage": "new", "repo": "acme/widgets"}
+        self.w.store.data["look"]["loose"] = {"acme/widgets#5": pr, "acme/build#6": other}
+        n.store.data["look"]["loose"] = {"acme/widgets#5": pr}
         build = next(s for s in self.view(tab="build")["sections"] if s.get("title") == "Open PRs on no item")
         self.assertEqual((build["note"], len(build["rows"])), ("2", 2))
         notes = next(s for s in self.view(tab="notes")["sections"] if s.get("title") == "Open PRs on no item")
