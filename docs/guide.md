@@ -406,7 +406,7 @@ Each desk has the same 15:
 | Command | What it does |
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
-| `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
+| `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`); a call without `ack` clears what was already given twice. Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.choices` | What a session can start with: aoe's profiles and the agents installed here; with `agent`, that agent's models. The setup's questions offer these. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
@@ -415,7 +415,7 @@ Each desk has the same 15:
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
-| `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, under a disk floor or while the GitHub quota is low. |
+| `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`, which names aoe by its full path, since a session can have another `aoe` on its PATH. Refused while paused, under a disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
 
@@ -431,7 +431,7 @@ The plugin has four settings on its settings page in aoe. *Dream mode* has [a se
 |---|---|
 | `orchestrator_agent` | The `claude` agent. |
 | `orchestrator_model` (advanced) | The agent's default model. |
-| `orchestrator_acp` | Off: the terminal view. On: aoe's structured (ACP) view for every desk: aoe starts a structured claude session in its own default mode, so the desk sets `auto` when the session first goes Idle and reads the history to confirm it, and retires the session with a `mode_not_auto` failure when it is not in `auto`; the orchestrator is typed into while it works, and the desk reads its stalls from its history but not its approvals. |
+| `orchestrator_acp` | Off: the terminal view. An aoe whose `aoe add` has no `--terminal-view` any more opens its own default view instead: the terminal, unless `acp.structured_view` or `acp.structured_view_agents` there says structured. On: aoe's structured (ACP) view for every desk: aoe starts a structured claude session in its own default mode, so the desk sets `auto` when the session first goes Idle and reads the history to confirm it, and retires the session with a `mode_not_auto` failure when it is not in `auto`; the orchestrator is typed into while it works, and the desk reads its stalls from its history but not its approvals. |
 
 A custom agent defined in aoe gives the orchestrator extra arguments, another permission mode or its own config folder.
 Versions before had settings for a mode and a harness folder. An orchestrator started with one is replaced when it is next
@@ -455,6 +455,11 @@ saved agent or model that is not in the list stays chosen and is marked. A desk 
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
 model change leaves a desk that overrides it alone. Running work sessions are untouched.
+
+For the structured view Desks starts a session with `--structured-view`. Where `aoe add` no longer has that flag, it gives `--agent` with the agent's name, and aoe
+may then treat three things differently: it starts nothing when the agent's ACP adapter is missing, in place of a terminal session; a custom agent can miss the
+`acp.acp_defaults` of the agent it is based on, so enter them under its own name too; and with `acp.rate_limit_prefer_first_account` on, a new session of the
+agent the pool stands for, mostly `claude`, can begin on that account although another one is free.
 
 ## Dream mode
 
@@ -598,7 +603,7 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed), looks at the checks every minute while an item waits on them, and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
-  wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
+  wakes it at once on your own PRs, while the item waits on checks or while the desk does not know your GitHub login, and else comes with its next message. When your desk instructions let a work session act on such news by itself, the orchestrator can name
   it on the item. On the item's own open PR, not one in its `otherPrs`, when you opened it, the desk then sends that session
   a short notice with the link (never the comment's text) for a change request, a commented review or a review comment
   from a bot or someone with a role in the repository (owner, member or collaborator), a comment from a person with such
@@ -645,7 +650,7 @@ A session works in its worktree. A sandbox session may still hold git and gh cre
 can push. The plugin does not take those credentials and does not block `git push` or `gh`.
 So a review session runs a PR's code (tests, lint, builds) only when its author is an owner, member or
 collaborator of the repository, or your Review desk instructions allow that author; it reviews any other
-PR from its diff. The setup suggests starting sessions in the harness's auto mode (not under the ACP view: a work session started with `--structured-view` runs in aoe's default
+PR from its diff. The setup suggests starting sessions in the harness's auto mode (not under the ACP view: a structured work session runs in aoe's default
 permission mode, not `auto`, and an approval waits for you until you answer it in the session), never in one that skips permission prompts, and, in the terminal view, the orchestrator's own session never runs in `bypassPermissions`
 unless a custom agent you chose for it says so.
 

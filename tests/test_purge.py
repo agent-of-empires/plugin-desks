@@ -42,10 +42,60 @@ class Purge(Case):
         self.w.watch_files()
         self.assertEqual([e["file"] for e in self.read()["events"]], ["question"])
 
+    def test_an_archived_session_back_from_the_trash_is_told_as_still_archived(self):
+        for kind in ("archived", "trashed", "restored"):
+            self.move(kind)
+        self.assertEqual([(e["type"], e["why"]) for e in self.read()["events"]], [("session_restored", "back from the trash and tracked again, still archived")])
+
     def test_trashed_and_restored_before_the_orchestrator_read_anything(self):
         self.move("trashed")
         self.move("restored")
-        self.assertEqual([e["type"] for e in self.read()["events"]], ["session_closed", "session_restored"])
+        self.assertEqual([e["type"] for e in self.read()["events"]], ["session_restored"])
+
+    def test_an_end_or_a_return_that_no_longer_holds_is_not_told(self):
+        move = lambda kind: lambda: self.move(kind)
+        second = lambda: self.started(sid="S2", key="w1")
+        end = lambda: self.run_("item.end", key="w1", **{"as": "done", "why": "done"})
+        again = lambda: self.run_("session.attach", key="w1", session="S1", role="job")
+        unseen = lambda: self.listed[0].update(trashed=False)
+        purged = lambda: self.w.on_lifecycle({"session_id": self.listed.pop(0)["id"], "kind": "deleted"})
+        for name, before, over in (("trashed again, and another session has the item", (move("trashed"), second, move("restored")), (move("trashed"),)),
+                                   ("its item ended", (move("trashed"), move("restored")), (end,)),
+                                   ("forgotten", (move("trashed"), second, move("restored")), (lambda: self.run_("session.forget", session="S1"),)),
+                                   ("purged", (move("trashed"), second, move("restored")), (purged,)),
+                                   ("unarchived", (move("archived"),), (move("unarchived"),)),
+                                   ("unarchived, in the listing", (move("archived"),), (lambda: self.w.sync_sessions(),)),
+                                   ("attached again", (move("trashed"),), (unseen, again))):
+            for given in (False, True):  # waiting, or in a reply that got lost
+                with self.subTest(name=name, given=given):
+                    self.setUp()
+                    for step in before:
+                        step()
+                    if given:
+                        self.assertTrue([e for e in self.run_("events", ack=0)["events"] if e["type"] in ("session_closed", "session_restored")])
+                    for step in over:
+                        step()
+                    told = {e["type"] for e in self.run_("events", ack=0)["events"] if e.get("session") == "S1"} - {"purge"}
+                    self.assertEqual(told, set())
+
+    def test_a_closure_stays_until_aoe_shows_the_session_live(self):
+        purged, trashed = lambda rows: rows.pop(0), lambda rows: rows[0].update(state="trashed")
+        for name, change in (("purged", purged), ("trashed", trashed)):
+            for given in (False, True):  # waiting, or in a reply that got lost
+                with self.subTest(name=name, given=given):
+                    self.setUp()
+                    self.aoe["other"] = []
+                    key = self.work_item(title="Another", issue=8)
+                    self.started(sid="S3", key=key, profile="other")
+                    self.aoe["other"][0]["state"] = "archived"
+                    self.w.sync_sessions()
+                    if given:
+                        self.run_("events", ack=0)
+                    self.started(sid="S4", key=key, profile="other")
+                    change(self.aoe["other"])  # between two looks of the desk
+                    self.w.sync_sessions()
+                    self.assertEqual([e["type"] for e in self.run_("events", ack=0)["events"] if e.get("session") == "S3"][:1], ["session_closed"])
+                    self.assertNotIn("S3", self.w.store.data["sessions"])
 
     def test_a_batch_given_again_does_not_repeat_a_purge_that_no_longer_holds(self):
         self.move("trashed")

@@ -37,6 +37,7 @@ CHOICES_WAIT = 20  # seconds to read what there is to choose from
 UNLISTED = "aoe does not list this agent. It can work all the same, as a custom one that only a profile has does: take it when they named it."
 MODELS_NONE = "aoe knows no models of this agent: offer its default, and ask for the name only if they want another."
 MODELS_LEFT = {"reading": "The models are still being read: run it again.", "failed": "The models could not be read: run it again, or offer the agent's default."}
+TURNED_OFF = "Not started: the desk was turned off meanwhile."
 SETTING_UP = ("the desk is not set up yet: ask the maintainer how they want it to work, as your brief says, "
               "and save their instructions with instructions.put first")
 
@@ -758,12 +759,17 @@ def session_plan(w, p):
     """What the desk owns of a session start: the item, the project, the branch and base, the
     brief written from the role's and the attach. The guards: paused, the disk floors, the
     GitHub quota floor."""
-    if w.setting_up():
-        raise CommandError(SETTING_UP)
+    flags = w.view_flags()  # this and the disk's reading give up the lock: everything else is read after them
     sandbox = w.sandboxed(p)
     if sandbox:
         with w.lock.released():
             w.host.sandbox_disk.refresh(wait=sandbox_disk.WAIT)
+    if w.retired():
+        raise CommandError(TURNED_OFF)
+    if why := w.no_room():
+        raise CommandError(why)
+    if w.setting_up():
+        raise CommandError(SETTING_UP)
     item = live_item(w, p)
     role = w.desk.role(str(p.get("role") or w.desk.roles[0].name))
     if not role:
@@ -806,7 +812,7 @@ def session_plan(w, p):
     # its own for each plan, so a later plan never changes the job of an earlier one; a key from
     # before ("owner/repo#12") is no file name
     brief_id = f"{role.name}-{SLUG.sub('-', item['key'].lower()).strip('-')[:60]}-{secrets.token_hex(4)}"
-    plan = w.start_plan(item, role.name, title, project, text, brief_id, branch, base, opts)
+    plan = w.start_plan(item, role.name, title, project, text, brief_id, branch, base, opts, flags)
     item.update({**({"branch": branch} if branch else {}), **({"base": base} if base else {}),
                  **({"repo": repo} if repo else {})})
     return {"ok": True, "plan": plan, **({"warnings": warnings} if warnings else {}),
@@ -983,7 +989,7 @@ def forget(w, p):
     w.gone(sid, "in aoe's trash" if trashed else "forgotten by the orchestrator", trashed=trashed)
     o["old"] = [x for x in o["old"] if x != sid]
     # its own doing: no news to it
-    o["events"] = [e for e in o["events"] if e.get("type") != "session_closed" or e.get("session") != sid]
+    w.orch.over("session_closed", [sid])
     if not known:
         return {"ok": True, "session": sid, "note": "the desk did not track it"}
     out = {"ok": True, "session": sid}
