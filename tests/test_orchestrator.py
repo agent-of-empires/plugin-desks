@@ -311,7 +311,7 @@ class Create(Desk):
             seen = json.dumps([self.w.store.data, self.w.payload(60000), self.w.host.desk_row("build"), str(log.mock_calls), str(self.calls)], default=str)
             self.assertNotRegex(seen, "FAKE|login.example")
         # the log on the card has neither the command nor what an agent's pane shows
-        self.o.update({"session": "O1", "acp": True})
+        self.o.update({"session": "O1", "settings": {"acp": True}})
         self.w.run_aoe = lambda args, timeout=60: (0, "[notice] Authentication required: open https://login.example/device?code=FAKE\n" if "history" in args else "", "")
         self.w.check_stall("O1", orch=True)
         step = self.w.setup_step()
@@ -791,12 +791,25 @@ class Mode(Desk):
         self.assertEqual((self.o["modeSet"], self.o["briefed"]), (True, True))
         self.assertIn("set-option", self.aoe_calls[0])
         self.assertFalse([a for a in self.aoe_calls if "capture" in a])  # it has no pane
-        self.o["settings"], self.create = {"acp": True}, (0, "  ID:      O2\n(session started without local attachment)\n", "")
-        self.status("Idle")  # the setting changed: replaced, by one that aoe opened in the terminal
-        self.assertEqual((self.o["session"], self.w.orch_view(), self.o["modeSet"]), ("O2", "terminal", True))
-        del self.o["acp"]  # one from before, started with a view flag
-        self.o["settings"] = {"acp": True}
+        self.o["session"] = "O2"  # made in the terminal by a version before, which leaves "acp" as it is
+        self.assertEqual(self.w.orch_view(), "terminal")
+        self.o["settings"] = {"acp": True}  # asked for: so it is, whatever `aoe add` prints
         self.assertEqual(self.w.orch_view(), "acp")
+        self.w.settings = {"orchestrator_acp": True}
+        self.w.orch.ran = {"acp": True}
+        self.w.orch.created(0, "  ID:      O3\nIn other words.\n", "")
+        self.assertEqual((self.w.orch_view(), self.o["modeSet"]), ("acp", False))
+
+    def test_the_hint_names_the_setting_that_put_it_in_the_structured_view(self):
+        for settings, named in (({}, "acp.structured_view_agents in aoe's settings"), ({"orchestrator_acp": True}, "turn off the ACP view")):
+            with self.subTest(settings):
+                self.setUp()
+                self.w.settings = settings
+                self.create = (0, "ID: O1\nStructured session lifecycle is managed by the Daemon.\n", "")
+                self.history = '{"seq": 2, "CurrentModeChanged": {"current_mode_id": "default"}}\n'
+                self.idle()
+                self.assertEqual(self.o["failure"]["code"], "mode_not_auto")
+                self.assertIn(named, self.o["failure"]["hint"])
 
     def test_a_late_startup_frame_that_takes_the_mode_back_is_set_to_auto_again(self):
         frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
@@ -1520,7 +1533,7 @@ class NeverRan(Desk):
 
     def structured(self):
         """O1 in the structured view; its history, to add frames to. None: aoe can't read it."""
-        self.o.update(settings={"acp": True}, acp=True)
+        self.o["settings"] = {"acp": True}
         self.w.settings = {"orchestrator_acp": True}
         self.history = []
 

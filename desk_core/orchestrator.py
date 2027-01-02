@@ -63,6 +63,8 @@ ERROR_RETRY = timedelta(seconds=30)
 RECOVER = "Your last turn failed (an API error). Run {events} and {state}, then continue where you left off."
 MODE_HINT = ("aoe did not put the session in auto mode: open it in aoe and set its mode to auto, "
              "or turn off the ACP view in the orchestrator's session settings")
+MODE_HINT_AOE = ("aoe did not put the session in auto mode: open it in aoe and set its mode to auto, or have aoe start its agent "
+                 "in the terminal (acp.structured_view and acp.structured_view_agents in aoe's settings)")  # the desk's setting is off
 SETTINGS_PAGE = "on the plugin's settings page in aoe"
 IN_SETUP = "remove the desk and add it again with another agent"  # its page has the Agent field once it is set up
 LOGS_HINT = "run aoe logs -n 50 on the computer that runs aoe to see why"
@@ -344,7 +346,7 @@ def empty_state():
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
         "blocked": None,
         "lastCreate": None,
-        "acp": None,  # whether aoe opened the session in the structured view (None: one from before, its "settings" say it)
+        "acp": None,  # the session that aoe opened in the structured view though its "settings" didn't ask for that
         "onHost": None,  # the session made with --no-sandbox; another one, from before, can sit in a sandbox (never_ran)
         # the brief version this session was given (None: from before versions, 1); the changes
         # since then wait here for its next events
@@ -681,12 +683,12 @@ class Orchestrator:
             self.failed({"code": "create_failed", "reason": why, "hint": self.create_hint(hint)})
             return
         sid, name, self.numbered = sid, self.session_name(), False
-        acp = bool(STRUCTURED.search(out))
+        unasked = not self.ran.get("acp") and STRUCTURED.search(out)
         self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
-                        "title": name, "settings": self.ran, "acp": acp, "status": "starting",
-                        "reason": "", "turns": 0, "briefed": False, "took": None, "nudged": None, "pendingRefresh": False,
-                        # a structured claude session starts in aoe's own mode: set auto once it is Idle
-                        "modeSet": not (acp and (self.ran.get("agent") or self.cfg["agent"]) == "claude")})
+                        "title": name, "settings": self.ran, "acp": sid if unasked else None, "status": "starting",
+                        "reason": "", "turns": 0, "briefed": False, "took": None, "nudged": None, "pendingRefresh": False})
+        # a structured claude session starts in aoe's own mode: set auto once it is Idle
+        self.st["modeSet"] = not (self.structured() and (self.ran.get("agent") or self.cfg["agent"]) == "claude")
         self.host_status, self.assumed, self.idle_at = None, False, None
         log(f"orchestrator session {sid} created (session {self.st['gen']})")
         self.save()
@@ -902,9 +904,8 @@ class Orchestrator:
             self.nudge()
 
     def structured(self):
-        """Whether the session is in the structured view, as aoe said when it made it."""
-        acp = self.st.get("acp")
-        return bool((self.st.get("settings") or {}).get("acp") if acp is None else acp)
+        """Whether the session is in the structured view: asked for, which aoe does or refuses, or as aoe said when it made it."""
+        return bool((self.st.get("settings") or {}).get("acp") or self.st["session"] and self.st.get("acp") == self.st["session"])
 
     def kept_error(self):
         """An Error here is a failed prompt of a structured session that was briefed, not a dead session."""
@@ -932,7 +933,7 @@ class Orchestrator:
         """The first Idle of a structured claude session: aoe started it in its own default mode (bypassPermissions in
         the logs), so set auto and read the history to confirm, since set-option reports a rejection only in the
         event stream. False: it is not in auto, so the session is retired and failed."""
-        sid = self.st["session"]
+        sid, asked = self.st["session"], (self.st.get("settings") or {}).get("acp")
         base = [*(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "acp"]
         mode, confirmed = None, False
         self.checking = True
@@ -958,7 +959,7 @@ class Orchestrator:
         mode = clip(ADDRESS.sub("…", mode or "unknown"), 40)
         self.retire(f"This orchestrator session is in mode {mode}, not auto.")
         self.failed({"code": "mode_not_auto", "reason": f"The orchestrator session is in mode {mode}, not auto",
-                     "hint": MODE_HINT})
+                     "hint": MODE_HINT if asked else MODE_HINT_AOE})
         return False
 
     # plugin updates ------------------------------------------------------------------

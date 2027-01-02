@@ -446,6 +446,8 @@ Each desk can also override **agent** and **model** on its own page, opened from
 its notifications, or in the terminal under *This desk*. Both are lists from aoe: the agents installed on this computer and the custom
 ones of your global config, and the models that agent has. The first entry is the default, by name: the global setting. *Other…* takes a
 name that is not in the list, such as a custom agent that only the desk's aoe profile has. aoe learns an agent's models when it first runs in the structured view; for an agent without one, such as `cursor`, it has no list. A
+custom agent that runs in the structured view is started with `--agent` and its own name. aoe may then pass over the `acp.acp_defaults` of the
+agent it is based on, and choose no free account from a pool for it. If it needs those defaults, enter them in aoe under its own name too, and keep the other entry. A
 saved agent or model that is not in the list stays chosen and is marked. A desk that sets an agent but no model
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
