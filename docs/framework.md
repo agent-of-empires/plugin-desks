@@ -100,7 +100,7 @@ picks work: it says what changed.
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`):
-a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, a session's `PLAN` line, an Idle with no line on why (it counts from the first one not told),
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, a failed check or a change request on a PR that is not the maintainer's own unless the item's `waits` is on checks or the maintainer's login is unknown (the page still says "more queued" for it), a session's `PLAN` line, an Idle with no line on why (it counts from the first one not told),
 and a closed session with nothing left to purge. `changed` waits 2 hours (`HOLD`). When a message is due and only a Running status holds it back,
 the desk reads a structured orchestrator's history at its next listing: an Idle that did not reach it would hold messages without end. An answer and an urgent
 event (a session's question file, a new line in capitals in its state file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
@@ -241,7 +241,7 @@ one at a prompt (the line would answer it; a terminal session not listed as Idle
 on a quota or API error: the event goes as below,
 without `sentTo`. So does one whose line the session does not take, and it wakes the orchestrator.
 
-An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure that no session got and a
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. On the maintainer's own PR, or while the item's `waits` is on checks or the login is unknown, a CI failure that no session got and a
 change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more once the desk has it whole, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
