@@ -91,6 +91,20 @@ def set_aside(path, why):
         print(f"desk: {path} is unreadable: {why}; could not move it ({e})", file=sys.stderr, flush=True)
 
 
+def put_back(now, was):
+    """`now` as `was` again, in place: whoever holds one of its dicts goes on with the same one."""
+    if isinstance(now, dict) and isinstance(was, dict):
+        for k in now.keys() - was.keys():
+            del now[k]
+        for k, v in was.items():
+            now[k] = put_back(now.get(k), v)
+        return now
+    if isinstance(now, list) and isinstance(was, list):
+        now[:] = was
+        return now
+    return was
+
+
 class Damaged(ValueError):
     """The store's file was read and is no store: it stays as it is."""
 

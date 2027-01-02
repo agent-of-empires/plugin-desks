@@ -73,6 +73,7 @@ class Labels:
             whys, picked = [f"Nothing sent: your reply is too long for {cards(len(picked))} at once. Shorten it, or tick fewer."], []
         for did in dict.fromkeys(x[0] for x in picked):
             w = self.host.workers.get(did)
+            mark = w and w.mark()
             for _, key, n in (x for x in picked if x[0] == did):
                 why = w.answered_with({**params, "key": key, "card": n}, at, {"label": label, "by": by}) if w else "That desk is off."
                 title = (w and w.store.items.get(key) or {}).get("title") or key
@@ -82,7 +83,7 @@ class Labels:
                 else:
                     sent.append((did, key, n, title))
             gave = [x for x in sent if x[0] == did]
-            if gave and (why := w.answers_kept([w.store.items[key] for _, key, _, _ in gave])):
+            if gave and (why := w.answers_kept(mark)):
                 whys.append(why)
                 missed += [title for *_, title in gave]
                 sent = [x for x in sent if x[0] != did]
@@ -95,24 +96,32 @@ class Labels:
             self.presses = [p for p in self.presses[:-PRESSES] if self.unread(p)] + self.presses[-PRESSES:]
 
     def undo(self, params):
-        """All of the press `at` that is still unread; the answers already read stay, and the note names them."""
+        """All of the press `at` that is still unread; the answers already read stay, as do those of a desk that can't save it, and
+        the note names them."""
         by = params.get("at")
         press = next((p for p in self.presses if p["by"] == by), None)
         if not by_hand(params) or not press:
             self.said = {"by": by, "note": "Nothing taken back: that answer is too old." if by_hand(params) else not_signed_in(params, "Undo")}
             return
-        back, read, off = [], [], []
+        back, read, off, mine, failed, why = 0, [], [], {}, [], ""
         for did, n, title, it in self.cards_of(press):
             if did not in self.host.workers:
                 off.append(title)
             elif it and (it.get("answer") or {}).get("by") == by:
-                self.host.workers[did].taken_back(it)
-                back.append(did)
+                mine.setdefault(did, []).append((it, title))
             elif it and any(h.get("n") == n and h.get("closed") == "answered" for h in it.get("history") or []):
                 read.append(title)
-        for did in {*back}:
-            self.host.workers[did].save()
-            self.host.workers[did].push()
-        note = (f"Taken back: {len(back)} of {cards(len(press['sent']))}." if back else "Nothing taken back.") + (
-            f" The orchestrator had read {names(read)}." if read else "") + (f" The desk is off: {names(off)}." if off else "")
-        self.said = {"by": by, "back": len(back), "note": note if read or off else ""}
+        there = [(self.host.workers[did], given) for did, given in mine.items()]
+        for w, given in there:
+            mark = w.mark()
+            for it, _ in given:
+                w.taken_back(it)
+            if no := w.kept(mark):
+                why, failed = no, failed + [title for _, title in given]
+            else:
+                back += len(given)
+        for w, _ in there:
+            w.push()
+        note = (f"Taken back: {back} of {cards(len(press['sent']))}." if back else "Nothing taken back.") + (
+            f" The orchestrator had read {names(read)}." if read else "") + (f" The desk is off: {names(off)}." if off else "") + (f" Not {names(failed)}: {why}" if failed else "")
+        self.said = {"by": by, "back": back, "note": note if read or off or back and failed else why}

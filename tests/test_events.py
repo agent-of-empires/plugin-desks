@@ -175,8 +175,8 @@ class Batches(Case):
         self.ask("Go")
         with mock.patch.object(self.w.store, "save", side_effect=FULL):
             out = self.w.provider_call("provider.build.events", {})
-        self.assertIn("Do not send it again", out["notSaved"])
-        self.assertEqual(self.got(), (1, [("Go", True)]))
+        self.assertEqual((out["ok"], "answers" in out), (False, False))
+        self.assertEqual(self.got(), (1, [("Go", False)]))  # as new: it was never handed out
 
     def test_an_unacknowledged_batch_survives_a_restart(self):
         self.ask("Go")
@@ -254,8 +254,9 @@ class RelayAfterTheReply(Case):
 
     def test_nothing_goes_to_the_session_before_the_read_is_saved(self):
         self.w.last_refresh = self.w.last_sync = time.time()
+        self.w.relay_soon = lambda: None  # its turn comes after the disk is full
+        self.run_("events")
         with mock.patch.object(self.w.store, "save", side_effect=FULL), mock.patch("desk_core.worker.log") as log:
-            self.run_("events")
             with mock.patch.object(self.w, "watch_files") as rest, mock.patch.object(self.w, "push") as push:
                 self.w.tick()
                 self.w.tick()

@@ -476,7 +476,8 @@ switch is touched, also for a desk that is off or removed.
 
 **A full disk** (`desk_core/space.py`). Under 100 MB or a tenth of the data folder's volume, the smaller of the two, `Host.no_room` gives the reason why nothing new is taken: clicks get it through `Host.refusal`, the
 commands of `commands.NEED_ROOM` as their error, and uploads, copies of pictures and PR rows are not written. The desk goes on saving. A desk whose last save failed refuses the same way, for itself alone. An orchestrator that was refused something gets one
-`room` event once there is room. `Worker.save` returns whether the store is on the disk, and every tick tries again; with `must` it raises. An answer or question that can't be saved is taken back; a
+`room` event once there is room. `Worker.save` returns whether the store is on the disk, and every tick tries again; with `must` it raises. An answer, a question or an Undo that can't be saved is taken back, and so is
+what `events` read: it then gives nothing but the error, and all of it as new the next time (`Worker.mark` before the change, `Worker.kept` after it; nothing in between may give up the lock). A
 command that ran all the same has `notSaved` in its reply. An answer goes into its session only once it is saved.
 
 **Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as

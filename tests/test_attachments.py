@@ -250,6 +250,21 @@ class AttachmentsTest(Case):
         self.w.save()
         self.assertEqual(list((self.root / "uploads").iterdir()), [])
 
+    def test_an_answer_read_in_vain_has_its_files_and_its_draft_the_next_time(self):
+        key = self.new_item()
+        fid, _ = self.upload()
+        n = self.w.store.items[key]["card"]["n"]
+        self.act("draft.set", box=f"reply build {key}@{n}", text="see it", files=[{"id": fid, "name": "log.txt"}])
+        self.act("answer", key=key, card=n, text="see it", files=[fid])
+        self.w.store.items[key]["answer"].pop("holdUntil")
+        with mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left on device")):
+            self.assertFalse(self.run_("events")["ok"])
+        self.assertIn(f"reply build {key}@{n}", self.host.attachments.drafts())
+        self.assertNotIn("files", self.w.store.items[key])
+        (a,) = self.run_("events")["answers"]
+        self.assertEqual(Path(a["files"][0]["path"]).read_bytes(), b"a log\n")
+        self.assertNotIn(f"reply build {key}@{n}", self.host.attachments.drafts())
+
     def test_a_press_on_a_label_keeps_the_cards_own_unsent_reply(self):
         key = self.new_item(buttons=["Merge", "Hold"], labels=["ready"])
         fid, _ = self.upload()

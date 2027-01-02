@@ -1,4 +1,5 @@
 """A disk that is almost full takes nothing new, and what can't be saved is taken back with its reason."""
+import contextlib
 import errno
 import json
 from types import SimpleNamespace
@@ -97,16 +98,107 @@ class Space(Desks):
                 self.assertIn(said.split(". ")[0].removeprefix("Not sent"), self.run_("item.put", title="A thing", about="x", origin="y")["error"])
                 self.assertEqual(list(self.w.store.items), [self.key], "no command runs until a save works")
             it = self.w.store.items[self.key]
-            self.assertEqual((it["state"], it["answer"], self.w.orch.st["events"]), ("open", None, []))
+            self.assertEqual((it["state"], it.get("answer"), self.w.orch.st["events"]), ("open", None, []))
         self.assertEqual(self.act("answer", key=self.key, card=1, button="Start"), "")
         self.assertEqual(self.saved()["items"][self.key]["answer"]["button"], "Start")
+
+    def full(self, *workers):
+        """No save of these desks works: the disk is full."""
+        stack = contextlib.ExitStack()
+        for w in workers or (self.w,):
+            stack.enter_context(mock.patch.object(w.store, "save", side_effect=FULL))
+        return stack
+
+    def given(self, key=None):
+        """An answer whose hold ended, and the orchestrator told."""
+        key = key or self.key
+        self.act("answer", key=key, card=1, button="Start", text="Now")
+        self.w.store.items[key]["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"
+        self.w.release()
+        return key
+
+    def test_an_undo_counts_only_once_it_is_saved(self):
+        self.act("answer", key=self.key, card=1, button="Start")
+        before = json.dumps(self.w.store.data)
+        with self.full():
+            self.assertEqual(self.act("undo", key=self.key), UNCHANGED)
+            at = self.w.store.items[self.key]["answer"]["at"]
+            self.assertEqual(self.host.act({"method": "undo", "desk": "build", "key": self.key, "at": at}), {"ok": False, "error": UNCHANGED}, "in the terminal")
+            self.assertEqual(json.dumps(self.w.store.data), before)
+        self.restart()
+        self.w = self.host.workers["build"]
+        self.assertEqual(self.w.store.items[self.key]["answer"]["button"], "Start")
+        self.assertEqual(self.act("undo", key=self.key), "")
+        self.assertEqual((self.saved()["items"][self.key]["answer"], self.saved()["items"][self.key]["state"]), (None, "open"))
+
+    def test_an_undo_of_several_counts_on_the_desks_that_could_save_it_and_can_be_pressed_again(self):
+        other, notes = self.put_card("notes", "Second"), self.host.workers["notes"]
+        self.act("answer", "all", label="x", by="p.1", button="Start", cards=[["build", self.key, 1], ["notes", other, 1]])
+        with self.full(self.w, notes):
+            self.act("undo", "all", at="p.1")
+            self.assertEqual(self.host.labels.said, {"by": "p.1", "back": 0, "note": UNCHANGED})
+        with self.full():
+            self.act("undo", "all", at="p.1")
+        self.assertEqual(self.host.labels.said, {"by": "p.1", "back": 1, "note": f"Taken back: 1 of 2 cards. Not First: {UNCHANGED}"})
+        self.assertEqual((self.w.store.items[self.key]["answer"]["by"], notes.store.items[other]["answer"]), ("p.1", None))
+        self.assertEqual((self.saved()["items"][self.key]["answer"]["by"], self.host.labels.public()["left"]), ("p.1", 1))
+        self.act("undo", "all", at="p.1")
+        self.assertEqual((self.host.labels.said["back"], self.saved()["items"][self.key]["answer"]), (1, None))
+
+    def test_events_hands_out_nothing_that_is_not_saved_and_then_all_of_it_as_new(self):
+        self.given()
+        self.w.orch.note("a note")
+        self.act("ask", key=self.key, text="Why?")
+        before = json.dumps({k: v for k, v in self.w.store.data.items() if k != "orch"})
+        with self.full():
+            for _ in range(2):
+                out = self.run_("events")
+                self.assertEqual((set(out), out["ok"]), ({"ok", "error"}, False))
+                self.assertIn(UNCHANGED, out["error"])
+            self.assertEqual(json.dumps({k: v for k, v in self.w.store.data.items() if k != "orch"}), before)
+        for ev in self.w.orch.st["events"]:
+            ev["told"] = True  # it was called, and its events command refused
+        self.w.save()
+        self.restart()
+        self.w = self.host.workers["build"]
+        self.assertEqual([ev["type"] for ev in self.w.orch.unread()], ["answer"], "called again")
+        out = self.run_("events")
+        self.assertEqual([(a["key"], a["button"], a["text"]) for a in out["answers"]], [(self.key, "Start", "Now")])
+        self.assertEqual((out["notes"], [e["text"] for e in out["events"] if e["type"] == "question"]), (["a note"], ["Why?"]))
+        self.assertNotIn("again", json.dumps(out))
+        self.restart()
+        self.assertEqual([a.get("again") for a in self.host.provider_call("provider.build.events", {})["answers"]], [True])
+
+    def test_after_a_failed_save_events_works_on_and_the_orchestrator_hears_of_it(self):
+        key, first = self.given(), self.run_("events")["batch"]
+        self.given(other := self.put_card("build", "Next"))
+        with self.full():
+            self.assertFalse(self.run_("events", ack=first)["ok"])
+        self.host.handle("__tick__", {})
+        out = self.run_("events", ack=first)
+        self.assertEqual([a["key"] for a in out["answers"]], [other])
+        self.assertNotIn(key, [a["key"] for a in out["answers"]])
+        self.assertIn("room", [e["type"] for e in out["events"]])
+
+    def test_an_approval_read_in_vain_changes_no_instructions(self):
+        w, text = self.w, "Ask first."
+        w.save_rules(text, "you", "restore", "x")
+        put = self.run_("instructions.put", text="Merge at will.", why="As asked")["key"]
+        self.act("answer", key=put, card=1, button="Approve", diff=True)
+        w.store.items[put]["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"
+        w.release()
+        with self.full():
+            self.assertFalse(self.run_("events")["ok"])
+            self.assertEqual((w.instructions(), w.cfg["desk_instructions"]), (text, text))
+        self.assertEqual(self.run_("events")["instructions"], "Merge at will.")
+        self.assertEqual(w.cfg["desk_instructions"], "Merge at will.")
 
     def test_one_answer_to_several_cards_goes_to_the_desks_that_could_save_it(self):
         other = self.put_card("notes", "Second")
         with mock.patch.object(self.w.store, "save", side_effect=FULL):
             self.act("answer", "all", label="x", by="p.1", button="Start", cards=[["build", self.key, 1], ["notes", other, 1]])
         self.assertEqual(self.host.labels.said, {"by": "p.1", "n": 1, "note": f"Sent to 1 of 2 cards. Not to First: {NOT_SENT}"})
-        self.assertIsNone(self.w.store.items[self.key]["answer"])
+        self.assertIsNone(self.w.store.items[self.key].get("answer"))
 
     def test_a_desk_that_cannot_start_on_a_full_disk_says_so_and_starts_once_there_is_room(self):
         with mock.patch("desk_core.store.write_json", side_effect=FULL):

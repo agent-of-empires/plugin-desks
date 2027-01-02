@@ -37,7 +37,7 @@ from .gh import GhError, short_reason
 from .orchestrator import ADDRESS, Orchestrator, clip, folder_name, has_view_flags, view_argv
 from .rpc import HostError, log
 from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, latest, left_status, message, ordered, own_words, status_line, words_id
-from .store import HISTORY_MAX, Store, write_json, write_text
+from .store import HISTORY_MAX, Store, put_back, write_json, write_text
 from .times import iso, ts
 
 DAY = 86400
@@ -415,8 +415,6 @@ class Worker:
             except OSError as e:
                 a, files = {k: v for k, v in a.items() if k != "files"}, []
                 out["filesLost"] = f"could not be kept ({e}); ask for them again"
-        if not a.get("label"):  # a press on a label sends nothing of the card's own reply
-            self.host.attachments.sent(f"reply {self.desk.id} {it['key']}@{a['n']}")
         sid = c.get("session")
         if sid and sid not in self.store.data["sessions"]:
             out.update({"session": sid, "relay": "the session is gone: nothing was sent to it"})
@@ -905,12 +903,31 @@ class Worker:
         self.host.attachments.saved(self)
         return True
 
+    def mark(self):
+        """The desk as it is before a change that counts only once it is saved (kept)."""
+        return json.dumps(self.store.data), set(self.claimed), dict(self.media)
+
+    def kept(self, mark, what="Nothing changed"):
+        """"" once the change since `mark` is saved. Else nothing of it holds, and why. Nothing may give up the lock in
+        between: what others changed meanwhile would be taken back too."""
+        if self.save():
+            return ""
+        was, claimed, self.media = mark
+        for it in self.store.items.values():
+            self.host.attachments.unclaim(self, it, [f for f in it.get("files") or [] if f["id"] in self.claimed and f["id"] not in claimed])
+        put_back(self.store.data, json.loads(was))
+        self.cfg["desk_instructions"] = self.instructions()
+        return space.refused(what, self.unsaved)
+
+    def refused(self, why):
+        """Why a desk command is refused while the desk can't be saved. The orchestrator hears when it can again."""
+        self.orch.st["refused"] = True
+        return f'{why} Send it again once a "room" event says that the desk can save'
+
     def no_room(self):
-        """Why a command that needs room is refused now, or "". The orchestrator then hears when there is room again."""
+        """Why a command that needs room is refused now, or ""."""
         why = self.host.no_room(w=self)
-        if why:
-            self.orch.st["refused"] = True
-        return why and f'{why} Send it again once a "room" event says that the desk can save'
+        return why and self.refused(why)
 
     def refusal(self, params, who, what="Nothing changed"):
         return self.host.refusal(params, who, what, self)
@@ -1022,6 +1039,9 @@ class Worker:
         log(f"aoe profile: {self.cfg['profile'] or 'default'}; aoe CLI: {self.cfg['aoe']}")
         # purges were queued events once: to_purge says now which still hold
         o["events"] = [e for e in o["events"] if e.get("type") != "purge"]
+        for e in o["events"]:
+            if e.get("type") == "answer":  # called for it, it may have been refused it (commands.events): once more
+                e.pop("told", None)
         for it in self.store.items.values():  # cards from before the desk kept copies
             if it.get("card"):
                 self.keep_media(it)
@@ -1413,9 +1433,8 @@ class Worker:
         """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it), and
         the orchestrator woken once its hold ends (release). Code reads no meaning into it."""
         key = str(params.get("key") or "")
-        why = self.refusal(params, "Answers go", "Not sent") or self.answered_with(params, now())
-        if not why:
-            why = self.answers_kept([self.store.items[key]])
+        why, mark = self.refusal(params, "Answers go", "Not sent"), self.mark()
+        why = why or self.answered_with(params, now()) or self.answers_kept(mark)
         if why:
             self.msg(key, why)
         self.push()
@@ -1445,14 +1464,12 @@ class Worker:
         it.update({"state": "answered", "updatedAt": stamp()})
         self.msgs.pop(it["key"], None)  # why an earlier try was refused
 
-    def answers_kept(self, given):
+    def answers_kept(self, mark):
         """The answers just given are saved, and held for their Undo. Else each is taken back, and its card open again: why."""
-        if self.save():
+        why = self.kept(mark, "Not sent")
+        if not why:
             self.release_later()
-            return ""
-        for it in given:
-            self.taken_back(it)
-        return space.refused("Not sent", self.unsaved)
+        return why
 
     def ask(self, params):
         """A question about an item or its card: on the item's feed, and to the orchestrator at once. It is
@@ -1468,6 +1485,7 @@ class Worker:
         text = str(params.get("text") or "").strip()
         n = params.get("card")
         self.msgs.pop(f"ask:{key}", None)
+        mark = self.mark()
         if why := self.refusal(params, "Questions go", "Not sent"):
             self.msg(f"ask:{key}", why)
         elif not it:
@@ -1482,15 +1500,13 @@ class Worker:
             self.msg(f"ask:{key}", sent[1])
         else:
             files, about = sent[0], attachments.for_event(self, it, sent[0])
-            at, before = iso(now()), {k: list(v) if k == "feed" else v for k, v in it.items() if k in ("feed", "lastFeed")}
+            at = iso(now())
             add_feed(it, {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
                           **({"card": n} if n else {}), **({"files": files} if files else {})})
             it["lastFeed"] = at
             self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text, **about,
                         "reply": ASK_REPLY}, wake=None, urgent=True)
-            if why := self.question_kept(params, f"ask {self.desk.id} {key}", it, files):
-                del it["feed"], it["lastFeed"]
-                it.update(before)
+            if why := self.question_kept(params, f"ask {self.desk.id} {key}", mark):
                 self.msg(f"ask:{key}", why)
         self.push()
 
@@ -1504,12 +1520,10 @@ class Worker:
             why = f"Nothing sent: the files could not be kept ({e})."
         return files, why
 
-    def question_kept(self, params, box, it, files):
-        """The question just put in is saved, and the orchestrator woken. Else its event and files are taken back: why."""
-        if not self.save():
-            self.orch.st["events"].pop()
-            self.host.attachments.unclaim(self, it, files)
-            return space.refused("Not sent", self.unsaved)
+    def question_kept(self, params, box, mark):
+        """The question just put in is saved, and the orchestrator woken. Else it is taken back: why."""
+        if why := self.kept(mark, "Not sent"):
+            return why
         self.host.attachments.sent(box)
         if params.get("id"):
             self.questions_taken.append(params["id"])
@@ -1518,7 +1532,7 @@ class Worker:
 
     def ask_desk(self, params):
         self.msgs.pop("ask:", None)
-        text = str(params.get("text") or "").strip()
+        mark, text = self.mark(), str(params.get("text") or "").strip()
         if why := self.refusal(params, "Questions go", "Not sent"):
             self.msg("ask:", why)
         elif self.setting_up():
@@ -1543,8 +1557,7 @@ class Worker:
                 self.store.items[it["key"]] = it
                 self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, **attachments.for_event(self, it, files),
                             "reply": ASK_DESK_REPLY}, wake=None, urgent=True)
-                if why := self.question_kept(params, f"ask {self.desk.id}", it, files):
-                    del self.store.items[it["key"]]
+                if why := self.question_kept(params, f"ask {self.desk.id}", mark):
                     self.msg("ask:", why)
         self.push()
 
@@ -1558,8 +1571,10 @@ class Worker:
         elif params.get("at", it["answer"]["at"]) != it["answer"]["at"]:
             self.msg(key, "Nothing taken back: there is a newer answer than the one you saw. Read it again.")
         else:
+            mark = self.mark()
             self.taken_back(it)
-        self.save()
+            if why := self.kept(mark):
+                self.msg(key, why)
         self.push()
 
     def taken_back(self, it):

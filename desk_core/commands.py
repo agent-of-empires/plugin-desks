@@ -73,6 +73,8 @@ def events(w, p):
             raise CommandError('ack: the "batch" number of the last events reply you got, or leave it out to get '
                                "that reply once more")
         ack = int(ack)
+    closed = w.host.dreams.closed(w)  # this gives up the lock: everything else is after it
+    mark = w.mark()
     w.orch.acknowledge(ack)
     out = w.orch.take()
     read = [(it["answer"].get("by"), it) for it in w.answered() if not it["answer"].get("holdUntil")]
@@ -85,7 +87,12 @@ def events(w, p):
                                          "changes": out["changes"]})}
     res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
                       for x in w.to_purge()]  # as things stand now, not kept with the batch
-    res["events"] += w.host.dreams.question(w)  # the last, and never again
+    res["events"] += [] if closed else w.host.dreams.question(w)  # the last, and never again
+    if why := w.kept(mark):  # read only once that is saved: else a restart would give the same answers again, as new ones
+        raise CommandError(w.refused(why))
+    for a in answers:
+        if not a.get("label"):  # a press on a label sends nothing of the card's own reply
+            w.host.attachments.sent(f"reply {w.desk.id} {a['key']}@{a['card']}")
     if not res["changes"]:
         del res["changes"]
     if res["answers"]:
