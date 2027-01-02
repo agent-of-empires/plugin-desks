@@ -1,5 +1,6 @@
 """What a desk runs with. The only settings are the orchestrator sessions' (ORCH_SETTINGS); everything else about how the maintainer works is in the desk instructions,
 which the orchestrator writes with them."""
+import contextlib
 import os
 import re
 import shutil
@@ -150,6 +151,15 @@ def aoe_bin(ppid=None, env=None):
     if args and args[0].startswith("/") and os.path.basename(args[0]) == "aoe" and os.access(args[0], os.X_OK):
         return args[0]
     return shutil.which("aoe") or "aoe"
+
+
+def aoe_word(path):
+    """How a line for a session's shell names the aoe at `path`: in full when another one, or none, is the `aoe` on PATH."""
+    found = shutil.which("aoe")
+    with contextlib.suppress(OSError):
+        if found and os.path.samefile(found, path):
+            return "aoe"
+    return path
 
 
 def is_repo(path):

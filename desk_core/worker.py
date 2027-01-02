@@ -29,7 +29,7 @@ from . import attachments, card as cards
 from . import commands, dream, due, folder as folders, look, media, panes, requests, roster, rules, space, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
-                     aoe_app_dir, aoe_bin, aoe_profile, is_repo, orch_effective, orch_overrides, orch_settings,
+                     aoe_app_dir, aoe_bin, aoe_profile, aoe_word, is_repo, orch_effective, orch_overrides, orch_settings,
                      orch_value_ok, repo_from_remote, plain_folder)
 from .desk import File
 from .errors import CommandError
@@ -627,7 +627,7 @@ class Worker:
             how = f"low, {left} requests left" if left < QUOTA_FLOOR else "used up"
             raise CommandError(f"Not started: GitHub quota {how} until {watch.iso_at(until)}.")
 
-    def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None):
+    def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None, flags=False):
         """What the desk owns of a start: the item, the project, the branch and base, the brief
         written, and the attach params. How the session is started (profile, sandbox, agent,
         model, any aoe add flag) is the orchestrator's choice, from the desk instructions; the
@@ -640,7 +640,7 @@ class Worker:
                 **({"branch": branch} if branch else {}), **({"base": base} if branch and base else {}),
                 "brief": str(path),
                 "attach": {"key": item["key"], "session": "<id>", "role": role, "brief": slug},
-                "suggestion": self.suggest_add(project, title, branch=branch, base=base, opts=opts)}
+                "suggestion": self.suggest_add(project, title, branch=branch, base=base, opts=opts, flags=flags)}
 
     def sandboxed(self, opts):
         """Whether a start with these options is in a sandbox: as it says, else as the desk suggests."""
@@ -672,15 +672,19 @@ class Worker:
         """What the orchestrator is started with: the effective settings."""
         return self.effective_orch_settings()
 
-    def suggest_add(self, project, title, branch=None, base=None, opts=None):
-        """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
+    def view_flags(self):
+        """Whether aoe has its view flags (has_view_flags), with the state lock given up: look again at what may have changed."""
+        with self.lock.released():
+            return has_view_flags(self.cfg)
+
+    def suggest_add(self, project, title, branch=None, base=None, opts=None, flags=False):
+        """An example `aoe add` for a start, marked as one: the orchestrator builds its own. flags: view_flags, of the aoe it names."""
         opts = opts or {}
         sandbox = self.sandboxed(opts)
         tool = opts.get("tool") or opts.get("agent")
         acp = self.view() == "acp"
-        flags = has_view_flags(self.cfg)
         tool = tool or (NAME if acp and not flags else None)
-        add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
+        add = [aoe_word(self.cfg.get("aoe") or aoe_bin()), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
                "-t", title, "-g", self.desk.group, *view_argv(acp, tool, flags), *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
                *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
@@ -696,6 +700,7 @@ class Worker:
     # plumbing -------------------------------------------------------------------------------
     def make_orch(self):
         o = Orchestrator(self.store.data["orch"], self.call, self.cfg, self.spawn, desk=self.desk)
+        o.view_flags = self.view_flags
         o.paused = lambda: self.paused() or self.retired()  # no message to the orchestrator and no new one
         o.waits_for_list = lambda: self.host.listing.holds(self)
         o.missing = lambda sid: self.host.listing.missing(self, sid)

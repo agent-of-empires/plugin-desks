@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from desks.build import DESK
 from desk_core import commands, places
@@ -330,6 +331,17 @@ class Settings(unittest.TestCase):
         for s in ({}, {"acp": True}):
             self.assertFalse({"--terminal-view", "--structured-view"} & set(add_argv(self.w.cfg, s, "/h", "T", "G", False)))
 
+    def test_the_plan_s_line_runs_the_aoe_whose_flags_it_has(self):
+        new, old = Path(self.tmp.name) / "new", Path(self.tmp.name) / "old"
+        for d in (new, old):
+            d.mkdir()
+        an_aoe(new / "aoe", "--agent <AGENT>")
+        self.w.cfg["aoe"] = an_aoe(old / "aoe", "--structured-view", "--terminal-view")  # the daemon's own
+        line = lambda: self.w.suggest_add("/p", "T")["aoe add"].split()
+        for path, first in ((new, str(old / "aoe")), (old, "aoe"), (self.tmp.name, str(old / "aoe"))):  # the last has none
+            with self.subTest(path), mock.patch.dict(os.environ, {"PATH": str(path)}):
+                self.assertEqual(line()[:2], [first, "add"])
+
     def test_the_view_flags_go_to_an_aoe_that_has_them_also_when_it_is_updated_meanwhile(self):
         aoe = Path(self.tmp.name) / "aoe"
         self.w.cfg["aoe"] = an_aoe(aoe, "--structured-view", "--terminal-view", "--agent <AGENT>")
@@ -337,9 +349,9 @@ class Settings(unittest.TestCase):
             self.values = {"orchestrator_acp": acp}
             self.w.read_settings()
             self.assertIn(view, self.w.orch.argv())
-            line = self.w.suggest_add("/p", "T", opts={"tool": "open-code"})
+            line = self.w.suggest_add("/p", "T", opts={"tool": "open-code"}, flags=self.w.view_flags())
             self.assertIn(f"{view} --tool open-code", line["aoe add"])  # a second name of opencode, which --agent doesn't know
-            self.assertNotIn("NAME", str(self.w.suggest_add("/p", "T")))  # aoe's own default agent
+            self.assertNotIn("NAME", str(self.w.suggest_add("/p", "T", flags=self.w.view_flags())))  # aoe's own default agent
             self.assertNotIn("--agent", [*self.w.orch.argv(), *line["aoe add"].split()])
         before = self.w.orch.runs({"acp": True})
         an_aoe(aoe, "--agent <AGENT>")

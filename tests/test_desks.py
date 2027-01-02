@@ -26,7 +26,7 @@ from desk_core.store import Store
 from desk_core.times import iso
 from desks.build import DESK
 from desks.review import DESK as REVIEW
-from tests.helpers import REPO, FakeGh, page_of
+from tests.helpers import REPO, FakeGh, page_of, while_asked
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -488,6 +488,46 @@ class Prompt(Desks):
         self.assertEqual(ticks(3), 1)
         self.host.job(*self.host.jobs.get_nowait())
         self.assertEqual(ticks(2), 1)
+
+
+class Asked(Desks):
+    """aoe is asked for its view flags with the state lock given up: what changed meanwhile counts."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        self.w = self.host.workers["build"]
+        self.w.orch.nothing_to_watch, self.w.orch.creating = lambda: None, False
+
+    def started(self, do):
+        self.spawned.clear()
+        with self.host.lock, while_asked(self.host.lock, do) as asked:
+            self.w.orch.ensure()
+        self.assertEqual(asked, [True])
+        return len(self.spawned)
+
+    def test_an_orchestrator_starts_once_and_not_after_a_pause_or_turn_off_meanwhile(self):
+        data = self.w.store.data
+        self.assertEqual(self.started(lambda: data.update(paused="2026-01-01T00:00:00Z")), 0)
+        data["paused"] = None
+        self.assertEqual(self.started(self.w.orch.ensure), 1)
+        self.assertIn("--terminal-view", self.spawned[0])
+        self.w.orch.creating = False
+        self.assertEqual(self.started(lambda: self.host.workers.pop("build")), 0)
+
+    def test_a_plan_is_refused_after_a_turn_off_or_pause_meanwhile_and_writes_no_brief(self):
+        self.w.store.data["instructions"] = "Test rules."
+        for do, why in ((lambda: self.w.store.data.update(paused="2026-01-01T00:00:00Z"), "paused"),
+                        (lambda: self.host.workers.pop("build"), "off")):
+            with self.subTest(why), while_asked(self.host.lock, do) as asked:
+                out = self.w.provider_call("provider.build.session.plan", {"key": self.key(), "role": "work", "project": self.tmp.name})
+                self.assertEqual(asked, [True])
+                self.assertIn(why, out["error"])
+                self.assertEqual(list(self.w.store.path.parent.glob("briefs/*")), [])
+            self.w.store.data["paused"] = None
+
+    def key(self):
+        return self.w.provider_call("provider.build.item.put", {"title": "Look", "stage": "researching"})["key"]
 
 
 class Late(Desks):
