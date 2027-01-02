@@ -114,6 +114,7 @@ class App:
         self.reading = False  # the keys go to the card
         self.started = False  # the selection was put on the first card that waits
         self.trouble, self.note, self.folds = "", "", {}
+        self.refusal = ""  # why the last thing sent was refused, or reached only some cards: a countdown waits until it is read
         self.trail, self.order, self.wider = [], None, 0  # what Esc goes back to; how the list is sorted; columns the list was made wider by
         self.left, self.right = Pane(), Pane(REACH)
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
@@ -197,10 +198,12 @@ class App:
         """What became of it."""
         self.sending = None
         draft = self.draft(do)
+        self.refusal = note  # what it says of cards it did not reach
         if error:
             if "settings changed since you saw them" in error:  # the values it was based on are gone; what was
                 draft.fieldBase = None  # typed stays, so an update of the program does not lose a cleared override
             self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
+            self.refusal = self.note
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
             # a question to a desk is a row of its own in the list: only what it waits for is said
@@ -338,7 +341,7 @@ class App:
             f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
             if self.late and self.unsent() else "")
         left = self.taking()
-        note = f"Sent. u takes it back ({math.ceil(left)} s); n goes to the next card." if left and not self.box else self.note
+        note = f"Sent. u takes it back ({math.ceil(left)} s); n goes to the next card." if left and not self.box and not (self.note and self.note == self.refusal) else self.note
         out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending and not self.note else note, self.style, build, box, bar, tabs_row)
         named, height = self.body
         self.tabs_at = top - 1 if tabs_row is not None else None

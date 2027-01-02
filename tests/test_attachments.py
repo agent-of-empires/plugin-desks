@@ -250,6 +250,54 @@ class AttachmentsTest(Case):
         self.w.save()
         self.assertEqual(list((self.root / "uploads").iterdir()), [])
 
+    def test_an_answer_read_in_vain_has_its_files_and_its_draft_the_next_time(self):
+        key = self.new_item()
+        fid, _ = self.upload()
+        n = self.w.store.items[key]["card"]["n"]
+        self.act("draft.set", box=f"reply build {key}@{n}", text="see it", files=[{"id": fid, "name": "log.txt"}])
+        self.act("answer", key=key, card=n, text="see it", files=[fid])
+        self.w.store.items[key]["answer"].pop("holdUntil")
+        with mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left on device")):
+            self.assertFalse(self.run_("events")["ok"])
+        self.assertIn(f"reply build {key}@{n}", self.host.attachments.drafts())
+        self.assertNotIn("files", self.w.store.items[key])
+        (a,) = self.run_("events")["answers"]
+        self.assertEqual(Path(a["files"][0]["path"]).read_bytes(), b"a log\n")
+        self.assertNotIn(f"reply build {key}@{n}", self.host.attachments.drafts())
+
+    def test_an_old_upload_stays_while_it_is_not_settled_whether_its_answer_is_read(self):
+        key = self.new_item()
+        fid, _ = self.upload()
+        self.act("answer", key=key, card=1, text="see it", files=[fid])
+        meta = self.root / "uploads" / f"{fid}.json"
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "at": 0}))
+
+        def full():  # another upload comes meanwhile, which does not wait for the desk
+            self.host.attachments.sweep()
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(self.w.store, "save", side_effect=full):
+            self.act("undo", key=key)
+            self.assertFalse(self.released()["ok"])
+        (a,) = self.released()["answers"]
+        self.assertEqual(Path(a["files"][0]["path"]).read_bytes(), b"a log\n")
+
+    def test_what_a_read_in_vain_wrote_is_gone(self):
+        key = self.new_item()
+        self.running(key)
+        fid, _ = self.upload()
+        self.w.store.items[key]["card"]["replies"] = [{"i": 0, "body": "Thanks."}]
+        files = lambda: sorted(p.name for d in (self.w.session_dir("s1") / "files", self.w.store.path.parent / "final", Path(self.w.orch.home) / "attachments")
+                               for p in d.rglob("*") if p.is_file())
+        full = lambda: mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left on device"))
+        with full():
+            self.act("ask", key=key, text="Look", files=[fid])
+        self.act("answer", key=key, card=1, text="see it", files=[fid])
+        with full():
+            self.assertFalse(self.released()["ok"])
+        self.assertEqual(files(), [])
+        self.assertTrue(self.released()["ok"])
+        self.assertEqual(len(files()), 3)
+
     def test_a_press_on_a_label_keeps_the_cards_own_unsent_reply(self):
         key = self.new_item(buttons=["Merge", "Hold"], labels=["ready"])
         fid, _ = self.upload()

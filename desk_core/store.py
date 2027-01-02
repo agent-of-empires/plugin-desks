@@ -91,6 +91,23 @@ def set_aside(path, why):
         print(f"desk: {path} is unreadable: {why}; could not move it ({e})", file=sys.stderr, flush=True)
 
 
+def held(data):
+    """Every dict and list in it, each with what it holds now, for put_back."""
+    out, todo = [], [data]
+    while todo:
+        x = todo.pop()
+        out.append((x, x.copy()))
+        todo += [v for v in (x.values() if isinstance(x, dict) else x) if isinstance(v, (dict, list))]
+    return out
+
+
+def put_back(was):
+    """Each holds again what it held. They are the same ones: whoever had one goes on with it."""
+    for x, had in was:
+        x.clear()
+        (x.update if isinstance(x, dict) else x.extend)(had)
+
+
 class Damaged(ValueError):
     """The store's file was read and is no store: it stays as it is."""
 

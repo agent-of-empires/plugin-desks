@@ -616,11 +616,9 @@ class Dreams:
         return self.shut(w) or bool(w.store.data["dream"]["asked"].get("reviews") and not w.maintainer)
 
     def question(self, w):
-        """The open question, for the events command: once."""
-        if self.closed(w):
-            return []
+        """The open question, for the events command, which asked `closed` before: once."""
         d = w.store.data["dream"]
-        if d["asked"].get("given"):
+        if not d.get("asked") or d["asked"].get("given"):
             return []
         a, text = d["asked"], w.instructions()
         if stamp(text) != a["text"] or w.proposal():

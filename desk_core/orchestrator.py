@@ -547,6 +547,7 @@ class Orchestrator:
         self.named = False  # and whether it has --agent: then the session is structured, or there is none
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
         self.assumed = False
+        self.missed = False  # a reply it may not have got, since the last start (call_again)
         self.idle_at = None  # since when it was idle, for never_ran; a turn since, such as on a line of the desk's, leaves it
         self.checking = False  # mode_auto is mid-check: modeSet stays False in the store until the history confirms it
         self.numbered = False
@@ -596,6 +597,7 @@ class Orchestrator:
         """`ack`: the batch it last got; all it was given up to that one is done with. None (a call
         from before batches, or a new session) does not say whether the last reply arrived: what went
         out once goes once more, what went out twice is done with."""
+        self.missed = False
         self.st["sent"] = [{**x, "again": True} for x in self.st["sent"]
                            if (x["batch"] > ack if ack is not None else not x.get("again"))]
 
@@ -1063,7 +1065,7 @@ class Orchestrator:
             return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
                     f"your brief. Do not re-read the brief unless a change asks.{self.ack_hint()}")
         evs = self.unread()
-        if not evs and not self.look_due():
+        if not evs and not self.look_due() and not self.missing_reply():
             if self.host_status == "Error" and self.kept_error():  # ready() allowed it: the retry of a failed turn
                 return RECOVER.format(events=self.events_cmd(), state=self.cmd("state")) + self.ack_hint()
             return None
@@ -1074,7 +1076,17 @@ class Orchestrator:
             at = self.clock().astimezone().strftime("%H:%M")
             return (f"Desk refresh {at}: look for new work as your brief says and check "
                     f"{self.cmd('state')}." + (f" Desk: {more}" if more else self.ack_hint()))
-        return f"Desk: {more}"
+        return f"Desk: {more}" if more else f"Desk: run {self.events_cmd()}.{self.ack_hint()}"
+
+    def call_again(self):
+        """At a start: what it has not read it may have been called for and then refused (commands.events), so it is called
+        once more, whatever that is. A reply it has not acknowledged counts too: it may never have got it."""
+        for x in [*self.st["events"], *(self.st.get("changes") or [])]:
+            x.pop("told", None)
+        self.missed = bool(self.st["sent"])
+
+    def missing_reply(self):
+        return self.missed and bool(self.ack_hint())
 
     def untold(self):
         """Whether a plugin update left a note it was not told of."""
@@ -1083,7 +1095,7 @@ class Orchestrator:
     def overdue(self):
         """Whether a message that goes between turns is due, and only the Running the desk knows of holds it back."""
         return bool(self.host_status == "Running" and self.st["briefed"] and not self.paused() and self.due(False)
-                    and (self.unread() or self.look_due() or self.untold()))
+                    and (self.unread() or self.look_due() or self.untold() or self.missing_reply()))
 
     def ready(self):
         """Whether a message may be typed: it is between turns, or a kept Error has waited ERROR_RETRY
@@ -1169,6 +1181,7 @@ class Orchestrator:
         if kind == "changes":
             for c in self.st["changes"]:
                 c["told"] = True
+        self.missed = False
         if not running:
             self.st["pendingRefresh"] = False
         for e in of:

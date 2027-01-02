@@ -662,7 +662,8 @@ readable by you alone and deleted when their item ends.
   300 left, or after GitHub refuses a request for its limit, none: a line at the top of the page and of the terminal view says until when, and goes by itself.
   When something else on your account uses about 50 requests a minute or more, the orchestrator gets one warning.
 - **A full disk**: with under 100 MB free on the volume of the data folder (on one under 1 GB: a tenth of it), Desks takes no answers, questions or changes of settings. The top of
-  the page and of the terminal view says so, and what you typed stays in its box. The last 100 MB are for saving what is under way. Once there is room it goes on by itself.
+  the page and of the terminal view says so, and what you typed stays in its box. The last 100 MB are for saving what is under way. An answer or an *Undo* that
+  still can't be saved does not count, and says so. Once there is room it goes on by itself.
 - **A damaged file**: a desk whose `desk.json` is broken does not start, and says where the file is. Put back a whole copy of it, or move the file
   away to start the desk empty.
 - **The sandboxes' own disk**: on a Mac, Docker and Podman keep containers in a virtual machine whose disk fills

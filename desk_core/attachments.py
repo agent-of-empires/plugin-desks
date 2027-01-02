@@ -118,6 +118,11 @@ def _jpeg(data):
             out.append(part)
 
 
+def unread(items):
+    """The uploads that answers the orchestrator has not read name."""
+    return {f["id"] for it in list(items.values()) for f in (it.get("answer") or {}).get("files") or []}
+
+
 class Attachments:
     """The uploads and drafts of all desks, in the plugin's data folder."""
 
@@ -229,14 +234,14 @@ class Attachments:
         return {"got": m["size"], "type": typ}
 
     def held(self):
-        """The uploads that an answer the orchestrator has not read names, also on a desk that is off: they stay,
-        whatever their age."""
-        def ids(items):
-            return {f["id"] for it in list(items.values()) for f in (it.get("answer") or {}).get("files") or []}
-        out = {fid for w in list(self.host.workers.values()) for fid in ids(w.store.items)}
+        """The uploads that an answer the orchestrator has not read names, also on a desk that is off: they stay, whatever their
+        age. So do those of a change that is not saved yet, which may be taken back (Worker.whole)."""
+        out = set()
+        for w in list(self.host.workers.values()):
+            out |= unread(w.store.items) | {*w.claimed} | (w.change.uploads if w.change else set())
         for did in set(self.host.registry) - set(self.host.workers):
             with contextlib.suppress(OSError, ValueError, AttributeError, LookupError, TypeError):  # a damaged one holds nothing
-                out |= ids(json.loads((self.host.root / did / "desk.json").read_text())["items"])
+                out |= unread(json.loads((self.host.root / did / "desk.json").read_text())["items"])
         return out
 
     def room(self, size):
@@ -295,6 +300,7 @@ class Attachments:
         with self.lock:
             try:
                 for f in files:
+                    w.wrote(w.orch.home, rel(it, f))
                     data = folders.read(self.dir, f"{f['id']}.part", BYTES_MAX)
                     folders.write(w.orch.home, rel(it, f), data, private=True)
             except OSError:
@@ -303,19 +309,6 @@ class Attachments:
                 raise
             it.setdefault("files", []).extend(files)
             w.claimed += [f["id"] for f in files]
-
-    def unclaim(self, w, it, files):
-        """The question they came with was not saved: they are uploads again."""
-        ids = {f["id"] for f in files}
-        if not ids:
-            return
-        with self.lock:
-            it["files"] = [f for f in it["files"] if f["id"] not in ids]
-            if not it["files"]:
-                del it["files"]
-            w.claimed = [i for i in w.claimed if i not in ids]
-            for f in files:
-                folders.remove(w.orch.home, rel(it, f))
 
     def saved(self, w):
         """The store on disk has the items with their files: their uploads go. A worker that stops before that needs them again."""
@@ -414,6 +407,7 @@ def into_session(w, it, sid, files, sandbox):
     out = []
     for f in files:
         to = f"files/{f['id']}.{EXT[f['type']]}"
+        w.wrote(folder, to)
         folders.write(folder, to, folders.read(w.orch.home, rel(it, f), BYTES_MAX))
         out.append(f"{'/aoe/artifacts' if sandbox else folder}/{to}")
     return out
