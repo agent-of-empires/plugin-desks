@@ -15,7 +15,7 @@ from .card import WORDS_MAX, too_long
 from .config import Config, aoe_app_dir, aoe_bin, aoe_profile, orch_chosen, orch_effective, orch_overrides
 from .desk import SHARED, setup_parts
 from .fields import shown
-from .orchestrator import ADDED, GONE, IN_SETUP, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors, other_agent
+from .orchestrator import ADDED, GONE, IN_SETUP, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors, has_view_flags, other_agent
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
@@ -269,13 +269,15 @@ class Designer:
     def add(self, x, tries):
         cfg = Config({"profile": aoe_profile(), "aoe": aoe_bin()})
         attempt = x["try"]
+        with self.host.lock.released():
+            flags = has_view_flags(cfg)
         self.host.read_settings()
         if x not in self.designs or x["try"] != attempt:
             return  # dropped or started over while aoe answered
         home = self.host.root / "designer"
         home.mkdir(parents=True, exist_ok=True)
         title, self.titles = f"Desk designer {self.titles}", self.titles + 1
-        argv = add_argv(cfg, orch_effective(self.host.settings, self.runs(x)), str(home), title, GROUP)
+        argv = add_argv(cfg, orch_effective(self.host.settings, self.runs(x)), str(home), title, GROUP, flags)
         self.save()  # what was asked for is kept, whatever becomes of the session
         log(f"designer {x['n']}: {' '.join(argv)}")
 
