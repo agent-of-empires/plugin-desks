@@ -1007,6 +1007,38 @@ class LoosePrs(Watched):
         nums = sorted(x["num"] for x in self.run_("state")["loosePrs"])
         self.assertEqual(nums, [7, 13], "a repository named by otherPrs is this desk's")
 
+    def test_cached_prs_are_pruned_when_the_lookup_fails(self):
+        repo = self.w.store.items["w1"]["repo"]
+        stale = {"repo": "acme/old", "num": 5, "title": "PR 5", "told": True}
+        keep = {"repo": repo, "num": 13, "title": "PR 13", "told": True}
+        self.w.store.data["look"]["loose"] = {"acme/old#5": stale, f"{repo}#13": keep}
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.poll()
+        self.gh.fail.add("graphql")
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "GitHub unavailable: the cached PR outside the scope is gone")
+
+    def test_scope_is_rechecked_after_the_lookup_returns(self):
+        self.gh.mine = [(REPO, 13), ("acme/old", 5)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.w.store.items["w2"] = {"key": "w2", "title": "Old", "state": "active", "stage": "new", "repo": "acme/old"}
+        self.poll()
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [5, 13])
+        read = self.gh.graphql
+
+        def graphql(query):
+            out = read(query)
+            if "{search(" in query:
+                self.w.store.items["w2"]["repo"] = "acme/new"  # moved while the read was out
+            return out
+
+        self.gh.graphql = graphql
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "an item moved during the lookup: its old repository is out of scope")
+
     def test_cached_prs_outside_the_desks_repositories_are_dropped(self):
         repo = self.w.store.items["w1"]["repo"]
         self.w.store.items["w1"].pop("pr")

@@ -55,14 +55,13 @@ def read_loose(w):
     """The maintainer's open PRs, in the repositories this desk has items in, that no live item of any desk names. Only
     a desk that has followed one of their PRs looks: another (a review desk) has none to keep. One seen at two looks
     in a row is told once, as `loose_prs`; what is left stays in the state command."""
-    items = list(w.store.items.values())
-    repos = {r.lower() for it in items for r in [it.get("repo"), *(repo for repo, _ in follows(it))] if r}
     st = w.store.data["look"]
+    repos = loose_repos(w)
     if not repos:
         st["loose"] = {}
         return
-    if low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
-        st["loose"] = {k: x for k, x in (st.get("loose") or {}).items() if (x.get("repo") or "").lower() in repos}
+    if not follows_mine(w):
+        prune_loose(st, repos)
         return
     q = json.dumps(f"is:pr is:open archived:false sort:updated author:{w.maintainer}")
     try:
@@ -70,6 +69,15 @@ def read_loose(w):
                             "{number title repository{nameWithOwner}}}}}").get("search") or {}
     except GhError as e:
         log(f"look for open PRs: {short_reason(e)}")
+        prune_loose(st, repos)
+        return
+    st = w.store.data["look"]  # the lock was given up for the read: items may have changed meanwhile
+    repos = loose_repos(w)
+    if not repos:
+        st["loose"] = {}
+        return
+    if not follows_mine(w):
+        prune_loose(st, repos)
         return
     was, seen = st.get("loose") or {}, {}
     for r in nodes(rows):
@@ -78,12 +86,29 @@ def read_loose(w):
             k = f"{repo}#{r['number']}"
             seen[k] = {"repo": repo, "num": r["number"], "title": " ".join(str(r.get("title") or "").split())[:100],
                        "told": (was.get(k) or {}).get("told", False)}
-    w.store.data["look"]["loose"] = seen
+    st["loose"] = seen
     new = [x for k, x in seen.items() if k in was and not x["told"] and x in not_named(w, seen)]
     for x in new:
         x["told"] = True
     if new:
         w.event({"type": "loose_prs", "items": [loose_line(x) for x in new]})
+
+
+def loose_repos(w):
+    """The repositories this desk's items are in: each item's own, and those of the PRs it follows (otherPrs)."""
+    return {r.lower() for it in w.store.items.values()
+            for r in [it.get("repo"), *(repo for repo, _ in follows(it))] if r}
+
+
+def follows_mine(w):
+    """Whether this desk has followed one of the maintainer's PRs: only then does it look."""
+    return bool(w.maintainer) and not low(w) and any(
+        watch_of(it, *x).get("mine") for it in w.store.items.values() for x in follows(it))
+
+
+def prune_loose(st, repos):
+    """Drop cached PRs outside the desk's repositories."""
+    st["loose"] = {k: x for k, x in (st.get("loose") or {}).items() if (x.get("repo") or "").lower() in repos}
 
 
 def not_named(w, seen):
