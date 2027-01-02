@@ -81,8 +81,9 @@ gone ends within 75 seconds, after the page actions it was sent, so it keeps nob
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
-notes and events are capped, but an answer, a session's line, its result files and its end are never dropped. Of a session's
-statuses only the latest waits, and of a result file written again before it was read only the newest event. Its own GitHub reads are who is signed in and the quota left,
+notes and events are capped; an answer, a session's line, its result files, its end and its return do not count toward that, and
+go once they are acknowledged, or were given twice to calls without `ack`. Of a session's
+statuses only the latest waits, of a result file written again before it was read only the newest event, and a return from the trash takes the place of its end. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes), the look for new work and the GitHub watch below.
 
 **The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
@@ -374,7 +375,7 @@ batch n or before, and the rest comes again with `again: true` (a note as `(agai
 what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
 went out once again, and clears what went out twice. The line the desk types has the command without
 an `ack`, and names the last batch for a session that got one: only the orchestrator knows whether it read that reply. A message typed on the page before version 8,
-when it had a box, is a `message` event until acknowledged, and is never dropped either.
+when it had a box, is a `message` event, kept in the same way.
 
 **Two names for a command.** `<prefix>.<command>` is a starter's own, as its brief says.
 `desk.<command>` takes the desk's id in its params (`"desk": "build"`) and is the same command with

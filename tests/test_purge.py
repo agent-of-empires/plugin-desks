@@ -45,7 +45,7 @@ class Purge(Case):
     def test_trashed_and_restored_before_the_orchestrator_read_anything(self):
         self.move("trashed")
         self.move("restored")
-        self.assertEqual([e["type"] for e in self.read()["events"]], ["session_closed", "session_restored"])
+        self.assertEqual([e["type"] for e in self.read()["events"]], ["session_restored"])
 
     def test_a_batch_given_again_does_not_repeat_a_purge_that_no_longer_holds(self):
         self.move("trashed")

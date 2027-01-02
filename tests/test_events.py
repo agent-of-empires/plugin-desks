@@ -89,6 +89,35 @@ class Queue(Case):
         self.assertEqual(len(self.w.store.data["orch"]["sent"]), len(left) + MAX_EVENTS)
         self.assertEqual(told(self.run_("events", ack=4)), [])
 
+    def test_a_session_back_from_the_trash_is_not_told_as_closed(self):
+        self.started()
+        for read in ("nothing", "the closure", "the closure, and the reply got lost"):
+            with self.subTest(read=read):
+                self.w.orch.st.update(events=[], sent=[])
+                self.w.on_lifecycle({"session_id": "S1", "kind": "trashed"})
+                if read != "nothing":
+                    self.assertIn("session_closed", [e["type"] for e in self.run_("events", ack=self.w.orch.st["batch"])["events"]])
+                self.w.on_lifecycle({"session_id": "S1", "kind": "restored"})
+                for i in range(MAX_EVENTS):
+                    self.pr_event(i)
+                ack = self.w.orch.st["batch"] - ("lost" in read)
+                for _ in range(2):  # and a reply given again says the same
+                    self.assertEqual([e["type"] for e in self.run_("events", ack=ack)["events"] if e["type"] != "github"], ["session_restored"])
+        self.w.on_lifecycle({"session_id": "S1", "kind": "trashed"})
+        self.assertEqual([e["type"] for e in self.run_("events", ack=0)["events"] if e["type"].startswith("session")], ["session_closed"])
+
+    def test_two_writes_to_a_file_from_an_earlier_version_are_told_as_the_newest(self):
+        def write(at, file="plan"):
+            return {"type": "session_file", "key": "w1", "session": "S1", "file": file, "at": at}
+        for sent, waiting, told in (([], [1, 2], (4, 2)), ([1, 2], [], (3, 2)), ([1], [2, 3], (4, 3))):
+            with self.subTest(sent=sent, waiting=waiting):
+                st = self.w.orch.st
+                st.update(batch=3, events=[write(n) for n in waiting],
+                          sent=[{"batch": 1 + n, "kind": "events", "entry": write(n)} for n in sent])
+                for _ in range(2):
+                    self.assertEqual([e["at"] for e in self.run_("events", ack=0)["events"]], [told[1]])
+                self.assertEqual([(x["batch"], x["entry"]["at"]) for x in st["sent"]], [told])
+
 
 class Batches(Case):
     """A reply can get lost on its way: what it held stays until the orchestrator acknowledges it."""
