@@ -69,7 +69,7 @@ def read_loose(w):
                             "{number title repository{nameWithOwner}}}}}").get("search") or {}
     except GhError as e:
         log(f"look for open PRs: {short_reason(e)}")
-        prune_loose(st, repos)
+        prune_loose(w.store.data["look"], loose_repos(w))  # the lock was given up for the read
         return
     st = w.store.data["look"]  # the lock was given up for the read: items may have changed meanwhile
     repos = loose_repos(w)

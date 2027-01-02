@@ -1039,6 +1039,23 @@ class LoosePrs(Watched):
         self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
                          "an item moved during the lookup: its old repository is out of scope")
 
+    def test_scope_is_rechecked_when_a_lookup_that_lost_an_item_fails(self):
+        self.gh.mine = [(REPO, 13), ("acme/old", 5)]
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.w.store.items["w2"] = {"key": "w2", "title": "Old", "state": "active", "stage": "new", "repo": "acme/old"}
+        self.poll()
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [5, 13])
+
+        def graphql(query):
+            self.w.store.items["w2"]["repo"] = "acme/new"  # moved while the read was out
+            raise GhError("HTTP 504", 504)
+
+        self.gh.graphql = graphql
+        look.read_loose(self.w)
+        self.assertEqual(sorted(x["num"] for x in self.run_("state")["loosePrs"]), [13],
+                         "a failed lookup prunes against the scope at the time it fails")
+
     def test_cached_prs_outside_the_desks_repositories_are_dropped(self):
         repo = self.w.store.items["w1"]["repo"]
         self.w.store.items["w1"].pop("pr")
