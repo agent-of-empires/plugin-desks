@@ -269,15 +269,35 @@ class AcpStall(Case):
         self.w.sync_sessions()
         self.assertEqual([e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"], ["Idle"])
 
-    def test_one_in_another_profile_that_went_on_while_the_desk_was_off_is_told_once(self):
-        self.aoe["other"] = [{"id": "S1", "title": "t", "tool": "claude"}]
-        self.started(profile="other")
-        s, told = self.w.store.data["sessions"]["S1"], lambda: [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
-        s.update(acp=True, lastStatus="Idle")
-        for shown, events in (("running", ["Running"]), ("running", []), ("idle", ["Idle"]), ("running", [])):  # the last is a turn like any other
-            self.aoe_status["S1"] = shown
-            self.w.sync_sessions()
-            self.assertEqual((s["lastStatus"], told()), (shown.title(), events))
+    def test_one_that_went_on_while_the_desk_was_off_is_told_once(self):
+        """Each look of the desk after a start: (aoe's status, its answer on the view: structured, terminal or none, the events)."""
+        R, I, W, S = "Running", "Idle", "Waiting", "Stopped"
+        cases = [("other", known, held, looks) for known in (False, True) for held, looks in (
+            (I, ((R, "acp", [R]), (R, "acp", []), (I, "acp", [I]), (R, "acp", []))),  # the last is a turn like any other
+            (W, ((R, "acp", [R]),)), (S, ((R, "acp", [R]),)), ("Error", ((R, "acp", [R]),)),
+            (None, ((R, "acp", []), (R, "acp", []))), (R, ((R, "acp", []), (I, "acp", [I]))),
+            (I, ((I, "acp", []), (R, "acp", []))), (I, ((W, "acp", [W]), (R, "acp", []))), (I, ((S, "acp", [S]), (R, "acp", []))))]
+        cases += [("other", False, I, looks) for looks in (
+            ((I, "none", []), (R, "acp", [])), ((R, "none", []), (R, "none", []), (R, "acp", [R]), (R, "acp", [])),
+            ((R, "none", []), (I, "acp", [I]), (R, "acp", [])), ((R, "terminal", []), (R, "acp", [])))]
+        cases += [(None, known, held, looks) for known in (False, True) for held, looks in (
+            (I, ((R, "acp", [R]),)), (W, ((R, "acp", [R]),)), (S, ((R, "acp", [R]),)), (None, ((R, "acp", []),)), (R, ((R, "acp", []),)),
+            (I, ((I, "acp", []),)), (R, ((I, "acp", [I]),)), (R, ((W, "acp", [W]),)), (R, ((S, "acp", [S]),)))]
+        cases += [(None, False, I, ((R, view, None),)) for view in ("none", "terminal")]  # not read: it keeps its status
+        for profile, known, held, looks in cases:
+            with self.subTest(profile=profile, known=known, held=held, looks=looks):
+                self.setUp()
+                self.aoe["other"] = []
+                self.started(profile=profile)
+                s = self.w.store.data["sessions"]["S1"]
+                s.update({"lastStatus": held, **({"acp": True} if known else {})})
+                for shown, view, events in looks:
+                    self.acp(status=int(view == "none"), status_out=STATUS if view == "acp" else '{"highest_seq": 0}')
+                    self.aoe_status["S1"] = shown.lower()
+                    self.w.call = lambda m, p=None, **kw: {"at": "2026-12-15T12:00:00Z", "sessions": [{"session_id": "S1", "status": shown}]}
+                    self.w.sync_sessions() if profile else self.w.read_statuses()
+                    told = [e["status"] for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
+                    self.assertEqual((s["lastStatus"], told), (held, []) if events is None else (shown, events))
 
     def test_a_stored_status_never_replaces_a_structured_sessions_live_one(self):
         self.started()

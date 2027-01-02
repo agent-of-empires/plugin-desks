@@ -225,6 +225,7 @@ class Worker:
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
         self.read_at = {}  # session id -> when aoe gave the first status since the start (None: another profile's row), an event up to then is older news
+        self.resumed = set()  # sessions that went on while the desk was away, still to be told
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
@@ -2099,7 +2100,7 @@ class Worker:
         """Whether a work session is a structured (ACP) one. Neither sessions.list nor aoe session show names the
         view, and `aoe acp status` exits 0 for any id, so the probe reads its JSON: a structured session has a
         `highest_seq` above 0 (a terminal one, or one with no events yet, says 0). Only a yes is kept
-        per session; a 0, a failed call or a text not understood is asked again at the next check, which then reads
+        per session; a 0, a failed call or a text not understood (both None) is asked again at the next check, which then reads
         the pane as before."""
         known = self.acp_known.get((prof, sid))
         if known is None and (self.store.data["sessions"].get(sid) or {}).get("acp"):
@@ -2107,10 +2108,12 @@ class Worker:
         if known is None:
             code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
             try:
-                seq = json.loads(out)["highest_seq"] if code == 0 else 0
+                seq = json.loads(out)["highest_seq"] if code == 0 else None
             except (ValueError, KeyError, TypeError):
-                seq = 0
-            if not isinstance(seq, int) or seq <= 0:
+                seq = None
+            if not isinstance(seq, int):
+                return None
+            if seq <= 0:
                 return False
             known = self.acp_known[(prof, sid)] = True
             if rec := self.store.data["sessions"].get(sid):
@@ -2487,10 +2490,11 @@ class Worker:
                     self.orch.nudge()
         self.forget_gone(sessions, listed_then, turn)
         for sid, status, row in pending:
-            if row.get("shown") and sid not in self.read_at and self.structured_row(sid, o):
+            if row.get("shown") and sid not in self.read_at:
                 self.first_status(sid, status, row=row)
             else:
                 self.session_status(sid, status, row)
+            self.tell_resumed(sid)
 
     def read_statuses(self):
         """Once after a start: the status of each structured work session of the plugin's own profile, as aoe shows it now. Its
@@ -2506,14 +2510,26 @@ class Worker:
             if not s or not self.session_is_live(s) or sid in self.host.listing.away:
                 continue
             self.first_status(sid, status, ts(got["at"]))
+            self.tell_resumed(sid)
 
     def first_status(self, sid, status, at=None, row=None):
-        """A structured session's first status since the start: unlike a later one, it also tells that the session went on while the desk was away."""
-        s = self.store.data["sessions"].get(sid) or {}
-        was, self.read_at[sid] = s.get("lastStatus"), at
+        """A session's first live status since the start: unlike a later one, it can show that the session went on while the desk was away."""
+        was, self.read_at[sid] = (self.store.data["sessions"].get(sid) or {}).get("lastStatus"), at
+        if status == WORKS and was not in (None, WORKS):
+            self.resumed.add(sid)
         self.session_status(sid, status, row)
-        if s and status == WORKS and was not in (None, WORKS):
-            self.event({"type": "session_status", "session": sid, "status": status, "key": s.get("key")}, wake=False)
+
+    def tell_resumed(self, sid):
+        """That a structured session went on while the desk was away, once. While aoe can't say its view, it is asked again at the next listing."""
+        if sid not in self.resumed:
+            return
+        working = lambda: (s := self.store.data["sessions"].get(sid)) and s.get("lastStatus") == WORKS and self.session_is_live(s) and s
+        acp = self.is_acp(sid, self.profile_of(sid)) if working() else False
+        if acp is None:
+            return
+        self.resumed.discard(sid)
+        if acp and (s := working()):  # is_acp gives up the lock
+            self.event({"type": "session_status", "session": sid, "status": WORKS, "key": s.get("key")}, wake=False)
 
     def structured_row(self, sid, o):
         """Whether sid is a structured session by what is known: the ACP orchestrator, a work session
