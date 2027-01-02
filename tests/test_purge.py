@@ -47,6 +47,32 @@ class Purge(Case):
         self.move("restored")
         self.assertEqual([e["type"] for e in self.read()["events"]], ["session_restored"])
 
+    def test_an_end_or_a_return_that_no_longer_holds_is_not_told(self):
+        move = lambda kind: lambda: self.move(kind)
+        second = lambda: self.started(sid="S2", key="w1")
+        end = lambda: self.run_("item.end", key="w1", **{"as": "done", "why": "done"})
+        again = lambda: self.run_("session.attach", key="w1", session="S1", role="job")
+        unseen = lambda: self.listed[0].update(trashed=False)
+        purged = lambda: self.w.on_lifecycle({"session_id": self.listed.pop(0)["id"], "kind": "deleted"})
+        for name, before, over in (("trashed again, and another session has the item", (move("trashed"), second, move("restored")), (move("trashed"),)),
+                                   ("its item ended", (move("trashed"), move("restored")), (end,)),
+                                   ("forgotten", (move("trashed"), second, move("restored")), (lambda: self.run_("session.forget", session="S1"),)),
+                                   ("purged", (move("trashed"), second, move("restored")), (purged,)),
+                                   ("unarchived", (move("archived"),), (move("unarchived"),)),
+                                   ("unarchived, in the listing", (move("archived"),), (lambda: self.w.sync_sessions(),)),
+                                   ("attached again", (move("trashed"),), (unseen, again))):
+            for given in (False, True):  # waiting, or in a reply that got lost
+                with self.subTest(name=name, given=given):
+                    self.setUp()
+                    for step in before:
+                        step()
+                    if given:
+                        self.assertTrue([e for e in self.run_("events", ack=0)["events"] if e["type"] in ("session_closed", "session_restored")])
+                    for step in over:
+                        step()
+                    told = {e["type"] for e in self.run_("events", ack=0)["events"] if e.get("session") == "S1"} - {"purge"}
+                    self.assertEqual(told, set())
+
     def test_a_batch_given_again_does_not_repeat_a_purge_that_no_longer_holds(self):
         self.move("trashed")
         self.assertIn("purge", [e["type"] for e in self.run_("events")["events"]])

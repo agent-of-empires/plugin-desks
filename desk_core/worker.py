@@ -291,9 +291,10 @@ class Worker:
         return max(live, key=lambda s: self.session_order_key(s, item)) if live else None
 
     def point_item_session(self, item):
-        """Point an item at its newest live session, or None when it has none."""
+        """Point an item at its newest live session, or None when it has none; that a live one closed is over."""
         if item is None:
             return
+        self.orch.over("session_closed", [s["session"] for s in self.live_sessions(item)], item["key"])
         newest = self.newest_live_session(item)
         sid = newest["session"] if newest else None
         if item.get("session") != sid:
@@ -347,8 +348,7 @@ class Worker:
             s = self.store.data["sessions"].get(sid) if sid else None
             if s and not self.session_is_live(s):
                 self.items_lose(sid, "session archived")
-            else:
-                self.point_item_session(it)
+            self.point_item_session(it)
 
     # cards and their record -------------------------------------------------------------------
     def close_card(self, item, closed, answer=None):
@@ -563,6 +563,7 @@ class Worker:
         watch.slim(item)
         for s in self.item_sessions(item):
             s.pop("restored", None)
+            self.orch.over("session_restored", [s["session"]])
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
@@ -2603,6 +2604,7 @@ class Worker:
         whole, until purged or restored: its container still holds the disk, so it counts and
         to_purge lists it."""
         s = self.store.data["sessions"].pop(sid, None)
+        self.orch.over("session_restored", [sid])
         self.acp_said.pop(sid, None)
         self.acp_said.pop(f"{sid}:rl", None)
         trash = self.store.data["trashed"]

@@ -553,6 +553,12 @@ class Orchestrator:
         """An event it was not told of, taken back."""
         self.st["events"] = [e for e in self.st["events"] if (e.get("type"), e.get("id")) != (kind, eid)]
 
+    def over(self, kind, sids, key=None):
+        """A session's end or return (`kind`) that no longer holds, taken back: also one given and not acknowledged."""
+        past = lambda e: e.get("type") == kind and e.get("session") in sids and key in (None, e.get("key"))
+        self.st["events"] = [e for e in self.st["events"] if not past(e)]
+        self.st["sent"] = [x for x in self.st["sent"] if x["kind"] != "events" or not past(x["entry"])]
+
     def take(self):
         """The events and notes not given to it yet, cleared: the events command gives them (deliver)."""
         evs = [{k: v for k, v in e.items() if k not in ("told", "now", "quiet")} for e in self.st["events"]]
