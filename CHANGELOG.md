@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.32.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.31.0...v0.32.0) (2027-01-02)
+
+
+### Features
+
+* **desk:** open a card's session and its panes in split view ([#344](https://github.com/agent-of-empires/plugin-desks/issues/344)) ([2ee933f](https://github.com/agent-of-empires/plugin-desks/commit/2ee933fc358cd9a2fbc542284d72ea59569c6f00))
+* **desk:** show the active card's session panes in its context area ([#346](https://github.com/agent-of-empires/plugin-desks/issues/346)) ([b32b329](https://github.com/agent-of-empires/plugin-desks/commit/b32b329656c101f312c4ef8e2d921b834b5f5022))
+
+
+### Bug Fixes
+
+* **desk:** don't interrupt the orchestrator for other people's PRs ([#360](https://github.com/agent-of-empires/plugin-desks/issues/360)) ([240355e](https://github.com/agent-of-empires/plugin-desks/commit/240355e28414efd57f3509a2a7871fd27835dbfa))
+* **desk:** keep a session's result and its end until they are read ([#359](https://github.com/agent-of-empires/plugin-desks/issues/359)) ([5726f9f](https://github.com/agent-of-empires/plugin-desks/commit/5726f9f71225839e76a56cdf650e7a739ba19922))
+* **desk:** start sessions without aoe's view flags ([#358](https://github.com/agent-of-empires/plugin-desks/issues/358)) ([79cbc4b](https://github.com/agent-of-empires/plugin-desks/commit/79cbc4be4fc9a4e0d644fc88aa1a0e942db8a22e))
+* **look:** scope the loose PRs to the desk's item repositories ([#362](https://github.com/agent-of-empires/plugin-desks/issues/362)) ([903a3fc](https://github.com/agent-of-empires/plugin-desks/commit/903a3fca1d90c547396d41adf862bfc1d2fa021e))
+* **page:** let the Done section show the cards the worker omitted ([#342](https://github.com/agent-of-empires/plugin-desks/issues/342)) ([74d9668](https://github.com/agent-of-empires/plugin-desks/commit/74d96688ce0813957dc357ad45c8e8ba9ad970a7))
+
 ## [0.31.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.30.0...v0.31.0) (2026-12-30)
 
 
