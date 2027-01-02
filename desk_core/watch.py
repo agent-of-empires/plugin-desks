@@ -441,14 +441,17 @@ def notice(repo, n, new, file=None):
 
 
 def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
-    """One github event. `sent`: the session that already has it, so only a change request still wakes.
+    """One github event. A change request and a failed check wake at once only on the maintainer's own PR or while the item
+    waits on checks. `sent`: the session that already has it, so only a change request still wakes.
     `failed`: its session did not take it, so it wakes."""
+    ours = bool(watch_of(it, repo, n).get("mine")) or on_checks(it)
     changes = any(x.get("state") == "CHANGES_REQUESTED" and x["what"] == "review" for x in new)
-    urgent = changes or failed or (not sent and any((x["what"], x.get("state")) == ("ci", "failure") or (on_checks(it) and x["what"] in RESULTS) for x in new))
+    result = any((x["what"], x.get("state")) == ("ci", "failure") or (on_checks(it) and x["what"] in RESULTS) for x in new)
+    urgent = failed or ours and (changes or result and not sent)
     w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
              **({"session": it["session"]} if it.get("session") else {}), **({"sentTo": sent} if sent else {}),
              "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
-            wake=urgent if sent else urgent or not all(map(rides, new)), urgent=urgent)
+            wake=urgent if sent else urgent or not all(rides(x, ours) for x in new), urgent=urgent)
 
 
 # what of a new thing others wrote or named: a PR names its own checks, and each result says which are still open (standing)
@@ -474,11 +477,13 @@ def as_read(st):
     return {**{k: v for k, v in st.items() if k not in said}, **({"untrusted": said} if said else {})}
 
 
-def rides(x):
-    """Whether a new thing says too little to wake the orchestrator for it alone."""
+def rides(x, ours):
+    """Whether a new thing says too little to wake the orchestrator for it alone. `ours`: as tell_orchestrator has it."""
     if x["what"] == "ci":
-        return x.get("state") == "success"
-    return x["what"] in ("pushed", "merged", "closed") or (bool(x.get("bot")) and x.get("state") != "CHANGES_REQUESTED")
+        return x.get("state") == "success" or x.get("state") == "failure" and not ours
+    if x.get("state") == "CHANGES_REQUESTED":
+        return not ours
+    return x["what"] in ("pushed", "merged", "closed") or bool(x.get("bot"))
 
 
 def tie(it):

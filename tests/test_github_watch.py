@@ -370,6 +370,21 @@ class Watch(Watched):
                          {"pr": 12, "state": "open", "ci": "failure", "approved": 0, "changes": 1})
         self.assertEqual(self.poll(), [])  # nothing new the next time
 
+    def test_a_failure_and_a_change_request_interrupt_only_on_an_own_pr_or_a_wait_for_checks(self):
+        asked, failed = review(2, "carol", "CHANGES_REQUESTED"), checks(("test", "completed", "failure"))
+        for author, waits, at_once in (("dave", False, False), ("alice", False, True), ("dave", True, True)):
+            for path, said in ((f"{P}/pulls/12/reviews?per_page=100", [asked]), (f"{P}/commits/h1/check-runs?per_page=100", failed)):
+                with self.subTest(author=author, waits=waits, path=path):
+                    self.setUp()
+                    self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": author}}
+                    if waits:
+                        self.run_("item.put", key="w1", waits={"for": "CI", "on": "checks"})
+                    self.poll()
+                    self.gh.routes[path] = said
+                    with mock.patch.object(self.w, "event") as event:
+                        self.poll()
+                    self.assertEqual([c.kwargs for c in event.call_args_list], [{"wake": at_once, "urgent": at_once}])
+
     def test_urgency_follows_what_is_new(self):
         self.poll()
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "dave", "Nice.")]
